@@ -411,10 +411,72 @@ const hubPanelModal = document.getElementById('hub-panel-modal');
 const closeHubPanelBtn = document.getElementById('close-hub-panel-btn');
 let currentPlannerView = 'plan';
 
+// Livestock: one sidebar item, one panel with tabs. Each tab is still its own
+// hub panel type (currentPlannerView is the tab's), the barn picked is shared
+// between them (animalSelectedBuilding <-> feedSelectedBuilding).
+const LIVESTOCK_VIEWS = ['animals', 'feedplan', 'breednorms'];
+const LIVESTOCK_TABS = [
+    { id: 'overview', view: 'animals', icon: 'fa-table-cells-large', label: 'livestockTabOverview' },
+    { id: 'barn', view: 'animals', icon: 'fa-warehouse', label: 'livestockTabBarn' },
+    { id: 'feed', view: 'feedplan', icon: 'fa-wheat-awn', label: 'livestockTabFeed' },
+    { id: 'breeds', view: 'breednorms', icon: 'fa-scale-balanced', label: 'livestockTabBreeds' }
+];
+let livestockLastView = 'animals';
+let livestockLastBarn = null;
+
+function livestockActiveTab() {
+    if (currentPlannerView === 'animals') return animalSelectedBuilding ? 'barn' : 'overview';
+    const tab = LIVESTOCK_TABS.find(x => x.view === currentPlannerView);
+    return tab ? tab.id : null;
+}
+
+function renderLivestockTabs() {
+    const box = document.getElementById('livestock-tabs');
+    if (!box) return;
+    const on = LIVESTOCK_VIEWS.includes(currentPlannerView);
+    box.hidden = !on;
+    if (!on) return;
+    const active = livestockActiveTab();
+    const farm = getCurrentFarm();
+    const hasBarns = !!(farm && (farm.animalBuildings || []).length);
+    box.innerHTML = LIVESTOCK_TABS.map(tab => {
+        const disabled = tab.id === 'barn' && !hasBarns;
+        return `<button type="button" role="tab" class="livestock-tab" data-tab="${tab.id}" aria-selected="${tab.id === active}"${disabled ? ' disabled' : ''}>
+            <i class="fa-solid ${tab.icon}" aria-hidden="true"></i><span>${t(tab.label)}</span></button>`;
+    }).join('');
+}
+
+function openLivestockTab(id) {
+    const farm = getCurrentFarm();
+    const barns = (farm && farm.animalBuildings) || [];
+    const barnExists = bid => bid != null && barns.some(b => b.id === bid);
+    // The barn picked in one tab stays picked in the others.
+    if (animalSelectedBuilding) livestockLastBarn = animalSelectedBuilding;
+    if (typeof feedSelectedBuilding !== 'undefined' && currentPlannerView === 'feedplan' && barnExists(feedSelectedBuilding)) livestockLastBarn = feedSelectedBuilding;
+    const tab = LIVESTOCK_TABS.find(x => x.id === id) || LIVESTOCK_TABS[0];
+    const changed = tab.view !== currentPlannerView || livestockActiveTab() !== tab.id;
+    if (tab.id === 'overview') animalSelectedBuilding = null;
+    if (tab.id === 'barn') animalSelectedBuilding = barnExists(livestockLastBarn) ? livestockLastBarn : (barns[0] && barns[0].id) || null;
+    if (tab.view === 'feedplan' && currentPlannerView !== 'feedplan') {
+        showPlannerView('feedplan');   // a fresh open of the feed planner resets its state
+        if (tab.id === 'feed' && barnExists(livestockLastBarn)) { feedSelectedBuilding = livestockLastBarn; rerenderFeedPlan(); }
+    } else {
+        openHubPanel(tab.view);
+        if (hubView) hubView.scrollTop = 0;
+    }
+    if (changed && hubView) playViewEnter(document.getElementById('hub-panel-body'));
+}
+
+document.getElementById('livestock-tabs')?.addEventListener('click', e => {
+    const btn = e.target.closest('.livestock-tab');
+    if (btn && !btn.disabled) openLivestockTab(btn.dataset.tab);
+});
+
 function setActiveSidebarItem(view) {
     currentPlannerView = view;
+    if (LIVESTOCK_VIEWS.includes(view)) livestockLastView = view;
     document.querySelectorAll('#planner-sidebar .sidebar-item[data-view]').forEach(el => {
-        el.classList.toggle('is-active', el.dataset.view === view);
+        el.classList.toggle('is-active', el.dataset.view === view || (el.dataset.view === 'livestock' && LIVESTOCK_VIEWS.includes(view)));
     });
 }
 
@@ -475,8 +537,10 @@ window.showPlannerView = function (view) {
         if (currentFarmId != null && !isEditMode) renderSeasonView();
         return;
     }
-    if (view === 'animals') animalSelectedBuilding = null;   // sidebar always opens the barn overview
-    const changed = view !== currentPlannerView;
+    // The sidebar's Livestock item opens the tab used last (a barn as its overview).
+    if (view === 'livestock') view = livestockLastView;
+    if (view === 'animals') animalSelectedBuilding = null;   // the sidebar always opens the barn overview
+    const changed = view !== currentPlannerView && !(LIVESTOCK_VIEWS.includes(view) && LIVESTOCK_VIEWS.includes(currentPlannerView));
     openHubPanel(view);
     if (hubView) hubView.scrollTop = 0;
     if (changed) playViewEnter(hubView);
@@ -1160,6 +1224,16 @@ function wireBarnPanel(bodyEl) {
             openAnimalBuilding(building.id);
         });
     });
+    // Into the other Livestock tabs, keeping this barn and herd.
+    bodyEl.querySelectorAll('.herd-norms-btn').forEach(btn => btn.addEventListener('click', () => {
+        livestockLastBarn = animalSelectedBuilding;
+        openBreedNorms(btn.dataset.subtype, parseInt(btn.dataset.age, 10) || 0);
+    }));
+    bodyEl.querySelectorAll('.barn-feed-link').forEach(btn => btn.addEventListener('click', () => {
+        const barn = ((getCurrentFarm() || {}).animalBuildings || []).find(b => String(b.id) === btn.dataset.building);
+        if (barn) livestockLastBarn = barn.id;
+        openLivestockTab('feed');
+    }));
     const back = bodyEl.querySelector('.barn-back-btn');
     if (back) back.addEventListener('click', () => {
         animalSelectedBuilding = null;
@@ -1963,6 +2037,7 @@ window.openHubPanel = function (type) {
                                 <span>${h}%</span>
                             </div>
                             ${reproStatusHtml(c, reproductionStatus(c), clusterLactationMilk(farm, animalTypeOf(c.subType), c))}
+                            ${ANIMAL_NEEDS_DATA[c.subType] ? `<button type="button" class="herd-norms-btn" data-subtype="${escapeHtml(c.subType)}" data-age="${c.age}"><i class="fa-solid fa-scale-balanced" aria-hidden="true"></i> ${t('livestockBreedLink')}</button>` : ''}
                         </div>
                     </div>`;
                 });
@@ -1972,7 +2047,8 @@ window.openHubPanel = function (type) {
 
                 // --- Feed trough: level, capacity, days left, ration ---
                 card += `<section class="barn-panel barn-panel--feed">
-                    <h4 class="barn-section-title">${t('hubFeedLevel')}</h4>`;
+                    <h4 class="barn-section-title">${t('hubFeedLevel')}
+                        <button type="button" class="barn-feed-link" data-building="${escapeHtml(String(building.id))}"><i class="fa-solid fa-wheat-awn" aria-hidden="true"></i> ${t('livestockFeedLink')}</button></h4>`;
                 if (building.food.length > 0) {
                     // Multiple feed ingredients (e.g. grass windrow + forage)
                     // share one trough, so they're combined into one gauge.
@@ -2241,6 +2317,8 @@ window.openHubPanel = function (type) {
     }
 
     setActiveSidebarItem(type);
+    if (LIVESTOCK_VIEWS.includes(type)) titleEl.textContent = t('livestockTitle');
+    renderLivestockTabs();
     if (plannerContentEl) plannerContentEl.style.display = 'none';
     if (hubView) hubView.hidden = false;
 };

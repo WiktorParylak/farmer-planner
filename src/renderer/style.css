@@ -2709,6 +2709,101 @@ th.is-sortable[aria-sort="descending"]::after {
   margin: 0;
 }
 
+/* Livestock: one panel, a tab per part (renderLivestockTabs in renderer.js) */
+.livestock-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px;
+  width: fit-content;
+  max-width: 100%;
+  margin: 14px auto 6px;
+  padding: 4px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-pill);
+  background-color: var(--color-surface-soft);
+}
+
+.livestock-tabs[hidden] {
+  display: none;
+}
+
+.livestock-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: none;
+  color: var(--color-ink-soft);
+  font-family: var(--font-body);
+  font-size: var(--fs-base);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.livestock-tab:hover:not(:disabled) {
+  color: var(--color-ink);
+  background-color: var(--color-surface);
+}
+
+.livestock-tab[aria-selected="true"] {
+  background-color: var(--color-primary);
+  color: var(--color-surface-soft);
+}
+
+.livestock-tab:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.livestock-tab:focus-visible,
+.herd-norms-btn:focus-visible,
+.barn-feed-link:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+/* From a barn into the other tabs */
+.herd-norms-btn,
+.barn-feed-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-pill);
+  background: none;
+  color: var(--color-ink-soft);
+  font-family: var(--font-body);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  cursor: pointer;
+}
+
+.herd-norms-btn {
+  grid-column: 1 / -1;
+  justify-self: start;
+  margin-top: 6px;
+}
+
+.herd-norms-btn:hover,
+.barn-feed-link:hover {
+  color: var(--color-ink);
+  border-color: var(--color-ink);
+}
+
+.barn-panel--feed .barn-section-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
 /* Tool views use the whole width; only the charts are capped in height so
    they don't blow up to a full screen on wide monitors. */
 .hub-view .balance-chart-svg {

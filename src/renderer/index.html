@@ -154,17 +154,9 @@
                         <span class="sidebar-item-label" data-i18n="hubNotes">Notes</span>
                     </button>
                     <div class="sidebar-group-title" data-i18n="navGroupFarm">Farm</div>
-                    <button type="button" class="sidebar-item sidebar-item--animals" data-view="animals" data-i18n-title="hubAnimals">
+                    <button type="button" class="sidebar-item sidebar-item--animals" data-view="livestock" data-i18n-title="livestockTitle">
                         <span class="sidebar-item-icon" aria-hidden="true"><i class="fa-solid fa-paw" aria-hidden="true"></i></span>
-                        <span class="sidebar-item-label" data-i18n="hubAnimals">Animals</span>
-                    </button>
-                    <button type="button" class="sidebar-item sidebar-item--feedplan" data-view="feedplan" data-i18n-title="hubFeedPlan">
-                        <span class="sidebar-item-icon" aria-hidden="true"><i class="fa-solid fa-wheat-awn" aria-hidden="true"></i></span>
-                        <span class="sidebar-item-label" data-i18n="hubFeedPlan">Feed planner</span>
-                    </button>
-                    <button type="button" class="sidebar-item sidebar-item--breednorms" data-view="breednorms" data-i18n-title="breedNormsTitle">
-                        <span class="sidebar-item-icon" aria-hidden="true"><i class="fa-solid fa-scale-balanced" aria-hidden="true"></i></span>
-                        <span class="sidebar-item-label" data-i18n="breedNormsTitle">Breed norms</span>
+                        <span class="sidebar-item-label" data-i18n="livestockTitle">Livestock</span>
                     </button>
                     <button type="button" class="sidebar-item sidebar-item--storage" data-view="storage" data-i18n-title="hubStorage">
                         <span class="sidebar-item-icon" aria-hidden="true"><i class="fa-solid fa-warehouse" aria-hidden="true"></i></span>
@@ -282,6 +274,7 @@
             </div>
             <section id="hub-view" class="hub-view" hidden>
                 <h2 id="hub-panel-title" class="hub-view-title">-</h2>
+                <div id="livestock-tabs" class="livestock-tabs" role="tablist" data-i18n-aria-label="livestockTitle" aria-label="Livestock" hidden></div>
                 <div id="hub-panel-body" class="hub-panel-body"></div>
             </section>
             </div>
