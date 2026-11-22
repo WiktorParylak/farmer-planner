@@ -8221,6 +8221,12 @@ button.table-chip-toggle:hover {
   cursor: pointer;
 }
 
+/* Farm settings → Farmer Planner Link: the measured young per mother. */
+.live-offspring { margin-top: 10px; font-size: var(--fs-sm); }
+.live-offspring > span { font-weight: 600; }
+.live-offspring ul { margin: 4px 0 8px; padding-left: 18px; }
+.live-offspring small { color: var(--color-ink-soft); }
+
 /* Edit mode: row with data but no field number (save refused). */
 .badge--overdue {
   background-color: var(--color-rust);

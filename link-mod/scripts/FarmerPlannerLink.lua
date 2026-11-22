@@ -3,7 +3,9 @@
 -- small files of its own in modSettings/FS25_FarmerPlannerLink/savegame<N>/:
 --   live.xml    the heartbeat: time and weather, every 10 s
 --   fields.xml  one row per owned field, only when something on them changed
---   data.xml    input prices, yield factors and recipes, only when they changed
+--   data.xml    input prices, yield factors, recipes and the animal breeds,
+--               only when they changed
+--   animals.xml the farm's barns and herds and the births seen, only when they changed
 --
 -- It stays out of the game's way:
 --   * it only reads: no game function is replaced, no event is sent, nothing is
@@ -19,8 +21,8 @@
 FarmerPlannerLink = {}
 local FPL = FarmerPlannerLink
 
-FPL.FORMAT_VERSION = 2               -- keep the same as LIVE_LINK_FORMAT in live-link.js
-FPL.modVersion = "2.0.0.0"
+FPL.FORMAT_VERSION = 3               -- keep the same as LIVE_LINK_FORMAT in live-link.js
+FPL.modVersion = "3.0.0.0"
 FPL.HEARTBEAT_MS = 10000
 FPL.SWEEP_MS = 15000                 -- all owned fields, spread over this long
 FPL.MIN_STEP_MS = 100                -- at most this often, however many fields
@@ -28,6 +30,8 @@ FPL.MAX_STEP_MS = 1000
 FPL.SLOW_MS = 60000                  -- prices and recipes
 FPL.SCALE_EVERY = 5                  -- yield factors, in rounds of SLOW_MS
 FPL.SHARE_STEP = 20                  -- harvested share in 5 % steps: not every swath is news
+FPL.ANIMALS_MS = 15000               -- barns and herds
+FPL.MAX_BIRTHS = 50                  -- births kept in animals.xml
 
 function FPL:loadMap(name)
     self.heartbeatTimer = FPL.HEARTBEAT_MS
@@ -40,6 +44,11 @@ function FPL:loadMap(name)
     self.dataRev = 0
     self.fieldsSig = nil
     self.dataSig = nil
+    self.animalsTimer = 0
+    self.animalsRev = 0
+    self.animalsSig = nil
+    self.herds = {}                  -- barn id -> the in-game month it was last read
+    self.births = {}
     self.scaleItems = nil
     self.sweep = nil
     self.dir = nil
@@ -58,6 +67,8 @@ function FPL:deleteMap()
     self.stoneQuery = nil
     self.fruitQueries = nil
     self.scaleItems = nil
+    self.herds = nil
+    self.births = nil
 end
 
 function FPL:update(dt)
@@ -79,6 +90,11 @@ function FPL:update(dt)
         if self.slowTimer >= FPL.SLOW_MS then
             self.slowTimer = 0
             self:safe("data", self.writeData, self)
+        end
+        self.animalsTimer = self.animalsTimer + dt
+        if self.animalsTimer >= FPL.ANIMALS_MS then
+            self.animalsTimer = 0
+            self:safe("animals", self.writeAnimals, self)
         end
     end
     self.heartbeatTimer = self.heartbeatTimer + dt
@@ -199,6 +215,7 @@ function FPL:writeLive()
     put(doc, "i", ROOT .. "#counter", self.counter)
     put(doc, "i", ROOT .. "#fieldsRev", self.fieldsRev)
     put(doc, "i", ROOT .. "#dataRev", self.dataRev)
+    put(doc, "i", ROOT .. "#animalsRev", self.animalsRev)
     put(doc, "i", ROOT .. "#savegameIndex", mission.missionInfo.savegameIndex or 0)
     put(doc, "i", ROOT .. "#farmId", self:getFarmId())
     put(doc, "s", ROOT .. "#mapTitle", tostring(mission.missionInfo.mapTitle or ""))
@@ -463,6 +480,7 @@ function FPL:writeData()
     self:safe("prices", self.addPrices, self, doc)
     append(doc, self.scaleItems or {})
     self:safe("productions", self.addProductions, self, doc)
+    self:safe("animalTypes", self.addAnimalTypes, self, doc)
 
     local sig = signature(doc)
     if sig == self.dataSig then
@@ -582,6 +600,287 @@ function FPL:addProductions(doc)
                 put(doc, "f", ok .. "#amount", output.amount or 0)
             end
         end
+    end
+end
+
+---------------------------------------------------------------------------
+-- Animals. data.xml gets the breeds as the game has them after every mod has
+-- loaded (prices with the economy's multiplier, the ages the dealer sells,
+-- EnhancedAnimalSystem's offspring table); animals.xml the farm's barns and
+-- herds, and a log of the births seen between two reads (the young per mother
+-- of this game with these mods, which no file says).
+
+local function call(obj, method, ...)
+    if obj == nil or type(obj[method]) ~= "function" then
+        return nil
+    end
+    local ok, value = pcall(obj[method], obj, ...)
+    if ok then
+        return value
+    end
+    return nil
+end
+
+local function number(value)
+    if type(value) == "number" then
+        return value
+    end
+    return nil
+end
+
+local function curveAt(curve, age)
+    if type(curve) ~= "table" or type(curve.get) ~= "function" then
+        return nil
+    end
+    local ok, value = pcall(curve.get, curve, age)
+    if ok then
+        return number(value)
+    end
+    return nil
+end
+
+-- Ages (months) the price curves are read at: every month while animals
+-- grow, then further apart.
+local PRICE_AGES = { 0, 1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 18, 21, 24, 30, 36, 42, 48, 60, 72, 84, 96, 120, 144, 180 }
+
+function FPL:addAnimalTypes(doc)
+    local system = g_currentMission.animalSystem
+    if system == nil or type(system.subTypes) ~= "table" then
+        return
+    end
+    local root = ROOT .. ".animals"
+    if EconomyManager ~= nil and type(EconomyManager.getPriceMultiplier) == "function" then
+        local ok, value = pcall(EconomyManager.getPriceMultiplier)
+        if ok then
+            put(doc, "f", root .. "#priceMultiplier", number(value))
+        end
+    end
+    for i, subType in ipairs(system.subTypes) do
+        local k = string.format("%s.subType(%d)", root, i - 1)
+        put(doc, "s", k .. "#name", tostring(subType.name or ""))
+        local animalType = call(system, "getTypeByIndex", subType.typeIndex)
+        if animalType ~= nil then
+            put(doc, "s", k .. "#type", tostring(animalType.name or ""))
+            put(doc, "f", k .. "#inseminationCost", number(animalType.inseminationCost))
+            put(doc, "i", k .. "#maxAge", number(animalType.maxAge))
+            put(doc, "f", k .. "#maxAgeDiePercentage", number(animalType.maxAgeDiePercentage))
+        end
+        put(doc, "b", k .. "#supportsReproduction", subType.supportsReproduction == true)
+        put(doc, "f", k .. "#reproductionMinAgeMonth", number(subType.reproductionMinAgeMonth))
+        put(doc, "f", k .. "#reproductionDurationMonth", number(subType.reproductionDurationMonth))
+        put(doc, "f", k .. "#reproductionMinHealth", number(subType.reproductionMinHealth))
+        if type(subType.malePart) == "string" then
+            put(doc, "s", k .. "#malePart", subType.malePart)
+        end
+        local n = 0
+        for _, visual in ipairs(subType.visuals or {}) do
+            if number(visual.minAge) ~= nil and visual.canBeBought ~= false then
+                put(doc, "i", string.format("%s.buyAge(%d)#age", k, n), visual.minAge)
+                n = n + 1
+            end
+        end
+        n = 0
+        for _, age in ipairs(PRICE_AGES) do
+            local buy, sell = curveAt(subType.buyPrice, age), curveAt(subType.sellPrice, age)
+            if buy ~= nil or sell ~= nil then
+                local pk = string.format("%s.price(%d)", k, n)
+                put(doc, "i", pk .. "#age", age)
+                put(doc, "f", pk .. "#buy", buy)
+                put(doc, "f", pk .. "#sell", sell)
+                put(doc, "f", pk .. "#transport", curveAt(subType.transportPrice, age))
+                n = n + 1
+            end
+        end
+        -- EnhancedAnimalSystem draws the young from this list (one entry per percent).
+        if type(subType.repoductionProbabilitiesMap) == "table" then
+            local counts, order = {}, {}
+            for _, young in ipairs(subType.repoductionProbabilitiesMap) do
+                if counts[young] == nil then
+                    counts[young] = 0
+                    table.insert(order, young)
+                end
+                counts[young] = counts[young] + 1
+            end
+            table.sort(order)
+            for j, young in ipairs(order) do
+                local ok = string.format("%s.offspring(%d)", k, j - 1)
+                put(doc, "i", ok .. "#n", young)
+                put(doc, "i", ok .. "#p", counts[young])
+            end
+        end
+    end
+end
+
+-- The farm's barns with animals.
+function FPL:getHusbandries()
+    local farmId = self:getFarmId()
+    local mission = g_currentMission
+    local sources = {}
+    if mission.husbandrySystem ~= nil then
+        table.insert(sources, call(mission.husbandrySystem, "getPlaceablesByFarm", farmId) or mission.husbandrySystem.placeables)
+    end
+    if mission.placeableSystem ~= nil then
+        table.insert(sources, mission.placeableSystem.placeables)
+    end
+    local list, seen = {}, {}
+    for _, source in ipairs(sources) do
+        for _, placeable in pairs(source or {}) do
+            if type(placeable) == "table" and not seen[placeable] and placeable.spec_husbandryAnimals ~= nil
+                and call(placeable, "getOwnerFarmId") == farmId then
+                seen[placeable] = true
+                table.insert(list, placeable)
+            end
+        end
+    end
+    return list
+end
+
+function FPL:readBarn(placeable)
+    local spec = placeable.spec_husbandryAnimals
+    local husbandry = placeable.spec_husbandry
+    local system = g_currentMission.animalSystem
+    local row = {
+        id = tostring(placeable.uniqueId or call(placeable, "getUniqueId") or ""),
+        filename = tostring(placeable.configFileName or ""),
+        name = call(placeable, "getName"),
+        numAnimals = number(call(placeable, "getNumOfAnimals")),
+        maxNumAnimals = number(call(placeable, "getMaxNumOfAnimals")),
+        productivity = number(call(placeable, "getGlobalProductionFactor")) or (husbandry ~= nil and number(husbandry.globalProductionFactor)) or nil,
+        dailyUpkeep = number(call(placeable, "getDailyUpkeep")),
+        automaticInsemination = spec.automaticInsemination,
+        clusters = {}
+    }
+    local clusters = spec.clusterSystem ~= nil and call(spec.clusterSystem, "getClusters") or {}
+    for _, cluster in ipairs(clusters) do
+        local index = cluster.subTypeIndex or call(cluster, "getSubTypeIndex")
+        local subType = system ~= nil and index ~= nil and call(system, "getSubTypeByIndex", index) or nil
+        if subType ~= nil and (cluster.numAnimals or 0) > 0 then
+            table.insert(row.clusters, {
+                subType = tostring(subType.name or ""),
+                malePart = subType.malePart,
+                numAnimals = cluster.numAnimals,
+                age = number(cluster.age) or 0,
+                health = number(cluster.health) ~= nil and math.floor(cluster.health + 0.5) or nil,
+                reproduction = number(cluster.reproduction) ~= nil and math.floor(cluster.reproduction + 0.5) or nil,
+                monthsSinceLastBirth = number(cluster.monthsSinceLastBirth),
+                hadABirth = cluster.hadABirth,
+                isInseminated = cluster.isInseminated,
+                sellPrice = number(call(cluster, "getSellPrice"))
+            })
+        end
+    end
+    return row
+end
+
+-- The in-game month since the game began: periods never repeat.
+function FPL:getMonotonicPeriod()
+    local env = g_currentMission.environment
+    local days = math.max(env.daysPerPeriod or 1, 1)
+    return math.floor(((env.currentMonotonicDay or 1) - 1) / days)
+end
+
+-- A new month since the barn was last read: mothers that just gave birth
+-- (months since the last birth back at 0) and the herds of age 0 of their
+-- breed (and of its male breed, EnhancedAnimalSystem) make one birth event.
+-- A full barn takes no young in the base game: the event says so (capped).
+function FPL:findBirths(row, period)
+    local mothers, young, males = {}, {}, {}
+    for _, c in ipairs(row.clusters) do
+        if c.age == 0 then
+            young[c.subType] = (young[c.subType] or 0) + c.numAnimals
+        elseif c.hadABirth == true and c.monthsSinceLastBirth == 0 then
+            mothers[c.subType] = (mothers[c.subType] or 0) + c.numAnimals
+            if type(c.malePart) == "string" and c.malePart ~= c.subType then
+                males[c.subType] = c.malePart
+            end
+        end
+    end
+    local capped = row.maxNumAnimals ~= nil and row.numAnimals ~= nil and row.numAnimals >= row.maxNumAnimals
+    local names = {}
+    for subType in pairs(mothers) do
+        table.insert(names, subType)
+    end
+    table.sort(names)
+    for _, subType in ipairs(names) do
+        local count = (young[subType] or 0) + (males[subType] ~= nil and (young[males[subType]] or 0) or 0)
+        table.insert(self.births, { barn = row.id, subType = subType, mothers = mothers[subType], young = count, period = period, capped = capped })
+    end
+    while #self.births > FPL.MAX_BIRTHS do
+        table.remove(self.births, 1)
+    end
+end
+
+function FPL:writeAnimals()
+    local dir = self:getDirectory()
+    if dir == nil or g_currentMission.animalSystem == nil then
+        return
+    end
+    local period = self:getMonotonicPeriod()
+    local rows = {}
+    for _, placeable in ipairs(self:getHusbandries()) do
+        local row = self:safe("barn", self.readBarn, self, placeable)
+        if row ~= nil and row.id ~= "" then
+            local before = self.herds[row.id]
+            if before ~= nil and before < period then
+                self:findBirths(row, period)
+            end
+            self.herds[row.id] = period
+            table.insert(rows, row)
+        end
+    end
+
+    local doc = newDoc()
+    put(doc, "i", ROOT .. "#farmId", self:getFarmId())
+    for i, row in ipairs(rows) do
+        local k = string.format("%s.barn(%d)", ROOT, i - 1)
+        put(doc, "s", k .. "#id", row.id)
+        put(doc, "s", k .. "#filename", row.filename)
+        if row.name ~= nil then
+            put(doc, "s", k .. "#name", tostring(row.name))
+        end
+        put(doc, "i", k .. "#numAnimals", row.numAnimals)
+        put(doc, "i", k .. "#maxNumAnimals", row.maxNumAnimals)
+        put(doc, "f", k .. "#productivity", row.productivity)
+        put(doc, "f", k .. "#dailyUpkeep", row.dailyUpkeep)
+        if row.automaticInsemination ~= nil then
+            put(doc, "b", k .. "#automaticInsemination", row.automaticInsemination == true)
+        end
+        for j, c in ipairs(row.clusters) do
+            local ck = string.format("%s.animal(%d)", k, j - 1)
+            put(doc, "s", ck .. "#subType", c.subType)
+            put(doc, "i", ck .. "#numAnimals", c.numAnimals)
+            put(doc, "i", ck .. "#age", c.age)
+            put(doc, "i", ck .. "#health", c.health)
+            put(doc, "i", ck .. "#reproduction", c.reproduction)
+            put(doc, "i", ck .. "#monthsSinceLastBirth", c.monthsSinceLastBirth)
+            if c.hadABirth ~= nil then
+                put(doc, "b", ck .. "#hadABirth", c.hadABirth == true)
+            end
+            if c.isInseminated ~= nil then
+                put(doc, "b", ck .. "#isInseminated", c.isInseminated == true)
+            end
+            put(doc, "f", ck .. "#sellPrice", c.sellPrice)
+        end
+    end
+    for i, birth in ipairs(self.births) do
+        local k = string.format("%s.births.birth(%d)", ROOT, i - 1)
+        put(doc, "s", k .. "#barn", birth.barn)
+        put(doc, "s", k .. "#subType", birth.subType)
+        put(doc, "i", k .. "#mothers", birth.mothers)
+        put(doc, "i", k .. "#young", birth.young)
+        put(doc, "i", k .. "#period", birth.period)
+        put(doc, "b", k .. "#capped", birth.capped == true)
+    end
+    local sig = signature(doc)
+    if sig == self.animalsSig then
+        return
+    end
+    self.animalsRev = self.animalsRev + 1
+    put(doc, "s", ROOT .. "#session", self.session)
+    put(doc, "i", ROOT .. "#rev", self.animalsRev)
+    if writeDoc(dir .. "animals.xml", doc) then
+        self.animalsSig = sig
+        self.heartbeatTimer = FPL.HEARTBEAT_MS
     end
 end
 

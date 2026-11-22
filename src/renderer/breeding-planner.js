@@ -51,6 +51,16 @@ function breedPlanPrices(subType) {
     return base ? { ...DEFAULT_ANIMALS[base].prices, borrowed: base } : null;
 }
 
+// The game's own prices while Farmer Planner Link runs: its curves, times what
+// it pays for the farm's herds against them (health, economy). null without.
+function breedPlanLivePrices(live, subType) {
+    const def = live && live.defs && live.defs.subTypes[subType];
+    if (!def || !def.prices) return null;
+    const factor = typeof liveAnimalPriceFactor === 'function' ? liveAnimalPriceFactor(live, subType) : 1;
+    const scale = curve => curve.map(k => ({ ageMonth: k.ageMonth, value: k.value * factor }));
+    return { buyPrice: scale(def.prices.buyPrice), sellPrice: scale(def.prices.sellPrice), transportPrice: def.prices.transportPrice, borrowed: null, live: true, factor };
+}
+
 // Average price over the year per litre (the save's economy, else the base
 // price) and the best month of it.
 function breedPlanProductPrice(farm, fillType) {
@@ -113,6 +123,15 @@ function breedPlanContext(farm, subType, barnKey) {
     });
     const rules = breedingRules(farm, subType);
     const repro = getReproductionDef(subType);
+    // Farmer Planner Link: the breed as the running game has it (display only).
+    const live = typeof liveAnimals === 'function' ? liveAnimals(farm) : null;
+    const liveDef = live && live.defs ? live.defs.subTypes[subType] || null : null;
+    if (liveDef && rules.source === 'eas' && !rules.measured && liveDef.offspring.length) {
+        const total = liveDef.offspring.reduce((s, o) => s + o.p, 0);
+        rules.perMother = liveDef.offspring.reduce((s, o) => s + o.n * o.p, 0) / total;
+        rules.liveOffspring = true;
+    }
+    const livePrices = breedPlanLivePrices(live, subType);
     const malePrices = rules.malePart && ANIMAL_NEEDS_DATA[rules.malePart] ? breedPlanPrices(rules.malePart) : null;
     // EAS: a male of the breed's malePart in the barn makes insemination free.
     const hasMale = !!(rules.malePart && barn && barn.building && (barn.building.clusters || []).some(c => {
@@ -121,7 +140,9 @@ function breedPlanContext(farm, subType, barnKey) {
     }));
     return {
         farm, subType, type, def, barn, ration, feedCost, days, productivity, places, upkeepPerPlace, buildPerPlace,
-        prices, animalPrices: breedPlanPrices(subType), malePrices, rules, hasMale,
+        prices, animalPrices: livePrices || breedPlanPrices(subType), malePrices, rules, hasMale,
+        buyAges: liveDef && liveDef.buyAges.length ? liveDef.buyAges : (def.buyAges && def.buyAges.length ? def.buyAges : [0]),
+        live: !!liveDef,
         minBreedAge: repro && repro.supported !== false ? parseFloat(repro.minAgeMonth) || 0 : null,
         pregnancyMonths: repro && repro.supported !== false ? parseFloat(repro.durationMonth) || 0 : 0,
         main: breedPlanMainProduct(subType),
@@ -141,7 +162,7 @@ function breedPlanMaxAge(ctx) {
 }
 
 function breedPlanBuyAges(ctx) {
-    const ages = (ctx.def.buyAges && ctx.def.buyAges.length ? ctx.def.buyAges : [0]).filter(a => a < breedPlanMaxAge(ctx));
+    const ages = ctx.buyAges.filter(a => a < breedPlanMaxAge(ctx));
     return ages.length ? ages : [0];
 }
 
@@ -433,7 +454,10 @@ function breedPlanHerdHtml(ctx, st, w) {
 function breedPlanSourcesHtml(ctx) {
     const notes = [];
     const r = ctx.rules;
+    if (ctx.live) notes.push(t('breedPlanSrcLive') + (ctx.animalPrices && ctx.animalPrices.live && Math.abs(ctx.animalPrices.factor - 1) > 0.005
+        ? ' ' + t('breedPlanSrcLiveFactor').replace('{pct}', Math.round(ctx.animalPrices.factor * 100)) : ''));
     if (r.measured) notes.push(t('breedPlanSrcMeasured').replace('{births}', r.measured.births).replace('{n}', breedPlanNum(r.perMother)));
+    else if (r.liveOffspring) notes.push(t('breedPlanSrcLiveEas').replace('{n}', breedPlanNum(r.perMother)));
     else if (r.source === 'eas') notes.push(t('breedPlanSrcEas').replace('{n}', breedPlanNum(r.perMother)));
     else notes.push(t('breedPlanSrcBase'));
     if (r.needsInsemination) notes.push(ctx.hasMale ? t('breedPlanSrcMale') : t('breedPlanSrcInsemination').replace('{cost}', breedPlanMoney(r.inseminationCost || 0)));
