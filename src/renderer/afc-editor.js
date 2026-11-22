@@ -1,10 +1,17 @@
-// AFC editor: a developer tool (only when IS_DEV_BUILD, i.e. `npm start`)
-// that edits what each breed eats and gives in AnimalFoodCalculator's
+// AFC editor: edits what each breed eats and gives in AnimalFoodCalculator's
 // xmls/animals.xml, inside FS25_AnimalFoodCalculator.zip in the mods folder.
 // A classic <script> after mod-manager.js; the logic is in afc-editor-core.js.
-// Opened from Settings → Developer. Every saved curve is also kept in
-// Documents\Farmer Planner\afc-editor\changes.json, to put back on a new
-// version of the mod.
+// Opened from the breeding planner (Livestock) when the farm's save has
+// AnimalFoodCalculator on, and from Settings → Developer with `npm start`.
+// Every saved curve is also kept in Documents\Farmer Planner\afc-editor\
+// changes.json, to put back on a new version of the mod.
+// Safeguards: an explanation the first time; the zip the save loads
+// (locateMod); a fixed copy of each mod version before its first change;
+// the game checked after the player confirms; leftovers of a stopped save
+// cleared; unsaved edits asked about on leaving and on closing the app;
+// values kept between 0 and 10 × the mod's or the base game's, with undo;
+// a warning when AFC doesn't follow its own curves (referenceSource);
+// the planner's curves read again after a save.
 const afcCore = require('./afc-editor-core');
 
 const afcEd = {
@@ -27,8 +34,14 @@ const afcEd = {
     count: 10,
     age: 24,
     open: new Set(),    // curve ids whose point table is open
-    closedGroups: new Set()
+    closedGroups: new Set(),
+    undo: [],           // edits before each change (JSON), the last 50
+    zipNote: null,      // translation key when the zip isn't the one the save loads
+    fromPlanner: false, // opened from the breeding planner: back to it on close
+    closingApp: false
 };
+const AFC_ED_UNDO_MAX = 50;
+const AFC_ED_MAX_FACTOR = 10;   // no value above 10 × the mod's or the base game's curve
 
 function afcEdDataPath(...parts) {
     return path.join(appDataDir, ...parts);
@@ -48,9 +61,23 @@ function afcEdWriteChanges(changes) {
     fs.writeFileSync(AFC_ED_CHANGES(), JSON.stringify(changes, null, 2), 'utf-8');
 }
 
-// The mod zip: the one picked before, else the game's mods folder (or the
-// folder gameSettings.xml points the game at).
-function afcEdFindZip() {
+// The mod zip: the copy the farm's save loads (the same search as for every
+// mod), else the one picked before, else the game's mods folder (or the
+// folder gameSettings.xml points the game at) — then with a note, as it may
+// not be the copy the game runs.
+function afcEdFindZip(farm) {
+    afcEd.zipNote = null;
+    if (farm && farm.saveGamePath) {
+        let dir = null;
+        try { dir = require('./mod-locator').locateMod(farm.saveGamePath, afcCore.AFC_EDITOR_MOD); } catch (e) { console.warn(e); }
+        if (dir) {
+            const zip = path.join(dir, afcCore.AFC_EDITOR_MOD + '.zip');
+            if (fs.existsSync(zip)) return zip;
+            afcEd.zipNote = 'afcEdUnzipped';
+            return null;
+        }
+        afcEd.zipNote = 'afcEdZipGuess';
+    }
     const saved = getSetting('afcEditorZip');
     if (saved && fs.existsSync(saved)) return saved;
     const gameDir = tlGameDir();
@@ -69,7 +96,10 @@ function afcEdLoad(zip) {
     afcEd.xml = null;
     afcEd.breeds = [];
     afcEd.edits = {};
+    afcEd.undo = [];
     if (!zip) return;
+    const left = afcCore.afcCleanLeftovers(zip);
+    if (left.length) afcEd.message = { text: t('afcEdLeftovers'), error: false };
     try {
         const r = afcCore.afcReadZip(zip);
         afcEd.xml = r.xml;
@@ -81,17 +111,37 @@ function afcEdLoad(zip) {
     if (!afcEd.breeds.some(b => b.subType === afcEd.sel)) afcEd.sel = afcEd.breeds.length ? afcEd.breeds[0].subType : null;
 }
 
-function afcEdOpen() {
-    if (!IS_DEV_BUILD) return;
+// opts: { farmId, subType, fromPlanner }.
+function afcEdOpen(opts = {}) {
     const view = document.getElementById('afced-view');
     if (!view) return;
     if (dashboardView) dashboardView.style.display = 'none';
     view.hidden = false;
     afcEd.message = null;
-    afcEdLoad(afcEdFindZip());
-    afcEdPickFarm(getSetting('afcEditorFarm'));
+    afcEd.fromPlanner = !!opts.fromPlanner;
+    const farmId = opts.farmId != null ? opts.farmId : getSetting('afcEditorFarm');
+    afcEdPickFarm(farmId);
+    afcEdLoad(afcEdFindZip(afcEd.farmCtx ? afcEd.farmCtx.farm : null));
+    if (opts.subType && afcEd.breeds.some(b => b.subType === opts.subType)) afcEd.sel = opts.subType;
     afcEdHerdDefaults();
     afcEdRender();
+}
+
+// The editor is for farms whose save runs AnimalFoodCalculator.
+function afcEdAvailable(farm) {
+    return !!(farm && farm.saveGamePath && afcActive(farm));
+}
+
+// From the breeding planner: what it does, the first time, then the editor on that breed.
+async function afcEdOpenFromPlanner(farm, subType) {
+    if (!afcEdAvailable(farm) && !IS_DEV_BUILD) return;
+    if (getSetting('afcEditorIntroSeen') !== '1') {
+        const ok = await showConfirm({ title: t('afcEdIntroTitle'), body: t('afcEdIntro'), confirmText: t('afcEdIntroGo'), icon: 'fa-sliders' });
+        if (!ok) return;
+        setSetting('afcEditorIntroSeen', '1');
+    }
+    setSetting('afcEditorFarm', farm.id);
+    afcEdOpen({ farmId: farm.id, subType, fromPlanner: true });
 }
 
 // ---------- the farm to compare with ----------
@@ -217,8 +267,34 @@ async function afcEdClose() {
     const n = afcEdChangedIds().length;
     if (n && !(await showConfirm({ title: t('afcEdTitle'), body: t('afcEdLeaveUnsaved').replace('{n}', n), danger: true }))) return;
     afcEd.edits = {};
+    afcEd.undo = [];
     document.getElementById('afced-view').hidden = true;
     if (dashboardView) dashboardView.style.display = 'flex';
+    if (afcEd.fromPlanner && typeof showPlannerView === 'function' && getCurrentFarm()) showPlannerView('breednorms');
+}
+
+// Undo: the edits as they were before each change.
+function afcEdRemember() {
+    afcEd.undo.push(JSON.stringify(afcEd.edits));
+    if (afcEd.undo.length > AFC_ED_UNDO_MAX) afcEd.undo.shift();
+}
+function afcEdUndo() {
+    if (!afcEd.undo.length) return;
+    afcEd.edits = JSON.parse(afcEd.undo.pop());
+    afcEd.message = null;
+}
+
+// The highest value a curve may take: 10 × the larger of the mod's and the base game's.
+function afcEdLimit(curve) {
+    const base = afcEdBaseKeys(afcEd.sel, curve) || [];
+    const top = Math.max(0, ...curve.keys.map(k => k.value), ...base.map(k => k.value));
+    return top > 0 ? top * AFC_ED_MAX_FACTOR : Infinity;
+}
+function afcEdTooBig(curve, keys) {
+    const limit = afcEdLimit(curve);
+    if (!keys.some(k => k.value > limit)) return false;
+    afcEd.message = { text: t('afcEdTooBig').replace('{max}', afcEdNum(limit)).replace('{x}', AFC_ED_MAX_FACTOR), error: true };
+    return true;
 }
 
 function afcEdCurve(id) {
@@ -315,7 +391,8 @@ function afcEdRenderSide() {
     });
     const dis = afcEd.busy ? 'disabled' : '';
     side.innerHTML = `
-        <p class="settings-hint">${escapeHtml(t('afcEdDevOnly'))}</p>
+        <p class="settings-hint">${escapeHtml(t('afcEdForAll'))}</p>
+        ${afcEd.zipNote ? `<p class="afced-msg is-error" role="status">${escapeHtml(t(afcEd.zipNote))}</p>` : ''}
         <div class="afced-zip">
             <strong>${escapeHtml(t('afcEdZip'))}</strong>
             <span class="afced-path">${afcEd.zip ? escapeHtml(afcEd.zip) : escapeHtml(t('afcEdNoZip'))}</span>
@@ -326,6 +403,7 @@ function afcEdRenderSide() {
         <div class="tl-row">
             <button type="button" class="settings-btn is-active" data-act="save" ${nChanged && !afcEd.busy ? '' : 'disabled'}>${escapeHtml(t('afcEdSave').replace('{n}', nChanged))}</button>
             <button type="button" class="settings-btn" data-act="discard" ${nChanged && !afcEd.busy ? '' : 'disabled'}>${escapeHtml(t('afcEdDiscard'))}</button>
+            <button type="button" class="settings-btn" data-act="undo" ${afcEd.undo.length && !afcEd.busy ? '' : 'disabled'}><i class="fa-solid fa-rotate-left" aria-hidden="true"></i> ${escapeHtml(t('afcEdUndo'))}</button>
         </div>
         <input type="text" class="afced-filter" placeholder="${escapeHtml(t('afcEdFilter'))}" value="${escapeHtml(afcEd.filter)}">
         <div class="afced-breeds">
@@ -575,8 +653,10 @@ function afcEdOnMainChange(e) {
     const keys = afcEdKeys(curve).map(k => ({ ...k }));
     const v = parseFloat(input.value);
     const row = keys[+input.dataset.row];
-    if (!row || !(v >= 0)) { afcEdRenderMain(); return; }
+    if (!row || !(v >= 0)) { afcEd.message = { text: t('afcEdNegative'), error: true }; afcEdRender(); return; }
     row[input.dataset.field] = v;
+    if (input.dataset.field === 'value' && afcEdTooBig(curve, keys)) { afcEdRender(); return; }
+    afcEdRemember();
     // Ages stay in order; two points at one age become one.
     afcEdSetKeys(curve, input.dataset.field === 'ageMonth' ? afcCore.afcCleanKeys(keys) : keys);
     afcEdRender();
@@ -592,12 +672,14 @@ function afcEdOnMainClick(e) {
     const btn = e.target.closest('[data-act]');
     if (!btn) return;
     if (btn.dataset.act === 'breed-base') {
+        afcEdRemember();
         afcEdBreedToBase(afcEd.sel, btn.dataset.group || null);
         afcEdRender();
         return;
     }
     const curve = afcEdCurve(btn.closest('[data-curve]').dataset.curve);
     const keys = afcEdKeys(curve).map(k => ({ ...k }));
+    if (['del', 'add', 'mult', 'base', 'reset'].includes(btn.dataset.act)) afcEdRemember();
     if (btn.dataset.act === 'del') {
         keys.splice(+btn.dataset.row, 1);
         afcEdSetKeys(curve, keys);
@@ -607,8 +689,9 @@ function afcEdOnMainClick(e) {
         afcEdSetKeys(curve, keys);
     } else if (btn.dataset.act === 'mult') {
         const x = parseFloat(btn.parentElement.querySelector('.afced-mult-x').value);
-        if (!(x >= 0)) return;
-        afcEdSetKeys(curve, keys.map(k => ({ ageMonth: k.ageMonth, value: Math.round(k.value * x * 10000) / 10000 })));
+        const scaled = keys.map(k => ({ ageMonth: k.ageMonth, value: Math.round(k.value * x * 10000) / 10000 }));
+        if (!(x >= 0) || afcEdTooBig(curve, scaled)) { afcEd.undo.pop(); afcEdRender(); return; }
+        afcEdSetKeys(curve, scaled);
     } else if (btn.dataset.act === 'base') {
         const base = afcEdBaseKeys(afcEd.sel, curve);
         if (!base || !base.length) return;
@@ -644,8 +727,9 @@ async function afcEdOnSideClick(e) {
     const act = btn.dataset.act;
     if (act === 'zip') await afcEdChooseZip();
     else if (act === 'save') await afcEdSave();
-    else if (act === 'discard') { afcEd.edits = {}; afcEd.message = null; }
-    else if (act === 'mine') afcEdApplyChanges(afcEdReadChanges().curves);
+    else if (act === 'discard') { afcEdRemember(); afcEd.edits = {}; afcEd.message = null; }
+    else if (act === 'undo') afcEdUndo();
+    else if (act === 'mine') { afcEdRemember(); afcEdApplyChanges(afcEdReadChanges().curves); }
     else if (act === 'export') await afcEdExport();
     else if (act === 'import') await afcEdImport();
     else if (act === 'restore') await afcEdRestore(document.querySelector('#afced-side .afced-backup').value);
@@ -685,15 +769,35 @@ async function afcEdGameClosed() {
     return false;
 }
 
+// AFC only uses its own animals.xml when its reference source is "custom":
+// otherwise the saved curves change nothing in the game.
+function afcEdSourceWarning() {
+    const afc = afcEd.farmCtx && afcEd.farmCtx.afc;
+    if (!afc || !afc.enabled || afc.referenceSource === 'custom') return '';
+    return t('afcEdSaveSourceWarn').replace('{src}', t('afcSource_' + afc.referenceSource) || afc.referenceSource);
+}
+
+// After a save or a restore: the planner and the barns read the new curves.
+function afcEdReloadFarm() {
+    const farm = getCurrentFarm();
+    if (farm && typeof loadFarmConfigs === 'function') {
+        try { loadFarmConfigs(farm); } catch (e) { console.warn('AFC editor: reload of the farm failed', e); }
+    }
+}
+
 async function afcEdSave() {
     const ids = afcEdChangedIds();
     if (!ids.length || !afcEd.zip) return;
-    if (!(await afcEdGameClosed())) return;
+    const warn = afcEdSourceWarning();
     const ok = await showConfirm({
         title: t('afcEdSaveConfirmTitle'),
         body: t('afcEdSaveConfirm').replace('{n}', ids.length).replace('{zip}', afcEd.zip).replace('{dir}', AFC_ED_BACKUPS())
+            + (warn ? '\n\n' + warn : ''),
+        danger: !!warn
     });
     if (!ok) return;
+    // The game holds the zip while it runs: checked now, right before writing.
+    if (!(await afcEdGameClosed())) return;
     const edits = {};
     ids.forEach(id => { edits[id] = afcEd.edits[id]; });
     afcEd.busy = true;
@@ -708,6 +812,7 @@ async function afcEdSave() {
         changes.updated = new Date().toISOString();
         afcEdWriteChanges(changes);
         afcEdLoad(afcEd.zip);
+        afcEdReloadFarm();
         afcEd.message = { text: t('afcEdSaved').replace('{n}', r.changed.length).replace('{file}', path.basename(backup)), error: false };
     } catch (e) {
         console.error('AFC editor: save failed', e);
@@ -738,6 +843,7 @@ async function afcEdImport() {
         afcEd.message = { text: t('afcEdImportBad'), error: true };
         return;
     }
+    afcEdRemember();
     afcEdApplyChanges(curves);
 }
 
@@ -748,14 +854,28 @@ async function afcEdRestore(backup) {
     if (!(await showConfirm({ title: t('afcEdBackups'), body, danger: true }))) return;
     if (!(await afcEdGameClosed())) return;
     try {
-        const current = afcCore.afcRestoreZip(afcEd.zip, backup, AFC_ED_BACKUPS());
+        const current = await afcCore.afcRestoreZip(afcEd.zip, backup, AFC_ED_BACKUPS());
         afcEdLoad(afcEd.zip);
+        afcEdReloadFarm();
         afcEd.message = { text: t('afcEdRestored').replace('{file}', current ? path.basename(current) : '–'), error: false };
     } catch (e) {
         console.error('AFC editor: restore failed', e);
         afcEd.message = { text: t('afcEdError').replace('{msg}', e.message), error: true };
     }
 }
+
+// Closing the app with unsaved curves: asked first (the title bar's ×, Alt+F4).
+window.addEventListener('beforeunload', e => {
+    const view = document.getElementById('afced-view');
+    if (afcEd.closingApp || !view || view.hidden || !afcEdChangedIds().length) return;
+    e.returnValue = false;
+    setTimeout(async () => {
+        const n = afcEdChangedIds().length;
+        if (!(await showConfirm({ title: t('afcEdTitle'), body: t('afcEdQuitUnsaved').replace('{n}', n), danger: true }))) return;
+        afcEd.closingApp = true;
+        ipcRenderer.send('window-close');
+    }, 0);
+});
 
 (function initAfcEditor() {
     const open = document.getElementById('afced-open-btn');

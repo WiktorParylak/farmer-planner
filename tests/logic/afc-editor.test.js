@@ -86,11 +86,37 @@ test('AFC editor: saving into the zip keeps the other files and a backup', async
     assert.strictEqual(lua.toString(), '-- lua\n'.repeat(500));
     assert.ok(!fs.existsSync(zip + '.fp-new') && !fs.existsSync(zip + '.fp-edit'), 'nothing left behind');
 
-    // A restore puts the old zip back; five backups at most.
-    afcCore.afcRestoreZip(zip, backup, backups);
+    // A restore puts the old zip back; five backups at most, and the first
+    // copy of the version, which rotation never deletes.
+    await afcCore.afcRestoreZip(zip, backup, backups);
     assert.strictEqual(afcCore.afcReadZip(zip).xml, AFC_ED_XML);
     for (let i = 0; i < 6; i++) await afcCore.afcSaveZip(zip, r.xml, backups);
-    assert.strictEqual(afcCore.afcBackupList(backups).length, 5);
+    const list = afcCore.afcBackupList(backups);
+    assert.strictEqual(list.filter(f => !afcCore.afcIsOriginal(f)).length, 5);
+    const originals = list.filter(f => afcCore.afcIsOriginal(f));
+    assert.deepStrictEqual(originals.map(f => path.basename(f)), ['FS25_AnimalFoodCalculator_original_1.2.0.1.zip']);
+    assert.strictEqual(afcCore.afcReadZip(originals[0]).xml, AFC_ED_XML, 'the mod as it was before the first change');
+});
+
+test('AFC editor: a broken backup is not restored, and leftovers of a stopped save go', async () => {
+    const zip = await afcEdTestZip();
+    const backups = path.join(tlGameDir(), 'afc-ed-backups2');
+    fs.rmSync(backups, { recursive: true, force: true });
+    fs.mkdirSync(backups, { recursive: true });
+    // A copy with one byte of the data changed: its CRC no longer matches.
+    const bad = path.join(backups, 'FS25_AnimalFoodCalculator_bad.zip');
+    const data = fs.readFileSync(zip);
+    data[60] = data[60] ^ 0xff;    // inside the first file's data
+    fs.writeFileSync(bad, data);
+    const before = fs.readFileSync(zip);
+    await assert.rejects(() => afcCore.afcRestoreZip(zip, bad, backups));
+    assert.ok(fs.readFileSync(zip).equals(before), 'the zip is untouched');
+    assert.ok(!fs.existsSync(zip + '.fp-new'));
+    // Leftovers of a save that stopped half-way.
+    fs.mkdirSync(zip + '.fp-edit', { recursive: true });
+    fs.writeFileSync(zip + '.fp-new', 'x');
+    assert.strictEqual(afcCore.afcCleanLeftovers(zip).length, 2);
+    assert.ok(!fs.existsSync(zip + '.fp-edit') && !fs.existsSync(zip + '.fp-new'));
 });
 
 test('AFC editor: a curve edited in the view counts as a change until it\'s back', async () => {
@@ -334,5 +360,83 @@ test('AFC editor: curves and whole breeds set to the base game', async () => {
         await afcEdClose();
         setSetting('afcEditorZip', null);
         fs.rmSync(zip, { force: true });
+    }
+});
+
+test('AFC editor: values stay between 0 and 10 × the curve, and every change can be undone', async () => {
+    const zip = await afcEdTestZip();
+    setSetting('afcEditorZip', zip);
+    afcEdOpen();
+    try {
+        const id = 'COW_HOLSTEIN|input|food|';
+        const card = () => document.querySelector(`#afced-main [data-curve="${id}"]`);
+        // × 1000: far over 10 × the mod's and the base game's top: refused.
+        card().querySelector('.afced-mult-x').value = '1000';
+        card().querySelector('[data-act="mult"]').click();
+        assert.deepStrictEqual(afcEdChangedIds(), [], 'too much: nothing changed');
+        assert.ok(afcEd.message && afcEd.message.error);
+        assert.strictEqual(afcEd.undo.length, 0, 'a refused change leaves nothing to undo');
+        // A value typed below 0: refused too.
+        const input = card().querySelector('.afced-in[data-field="value"]');
+        input.value = '-5';
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+        assert.deepStrictEqual(afcEdChangedIds(), []);
+        // Two changes, undone one by one.
+        card().querySelector('.afced-mult-x').value = '2';
+        card().querySelector('[data-act="mult"]').click();
+        card().querySelector('[data-act="add"]').click();
+        assert.strictEqual(afcEdKeys(afcEdCurve(id)).length, 3);
+        document.querySelector('#afced-side [data-act="undo"]').click();
+        await new Promise(r => setTimeout(r, 0));
+        assert.deepStrictEqual(afcEdKeys(afcEdCurve(id)).map(k => k.value), [20, 101]);
+        document.querySelector('#afced-side [data-act="undo"]').click();
+        await new Promise(r => setTimeout(r, 0));
+        assert.deepStrictEqual(afcEdChangedIds(), []);
+        assert.ok(document.querySelector('#afced-side [data-act="undo"]').disabled);
+    } finally {
+        afcEd.edits = {};
+        await afcEdClose();
+        setSetting('afcEditorZip', null);
+    }
+});
+
+test('AFC editor: saving warns when AFC doesn\'t follow its own file', () => {
+    const saved = afcEd.farmCtx;
+    try {
+        afcEd.farmCtx = { afc: { enabled: true, referenceSource: 'effective' } };
+        assert.ok(afcEdSourceWarning().length > 0);
+        afcEd.farmCtx = { afc: { enabled: true, referenceSource: 'custom' } };
+        assert.strictEqual(afcEdSourceWarning(), '');
+        afcEd.farmCtx = null;
+        assert.strictEqual(afcEdSourceWarning(), '');
+    } finally { afcEd.farmCtx = saved; }
+});
+
+test('AFC editor: the breeding planner opens it, with an explanation the first time', async () => {
+    const farm = await freshFarm();
+    const savedAvail = afcEdAvailable, savedConfirm = showConfirm;
+    let asked = 0;
+    try {
+        assert.ok(!afcEdAvailable(farm) || farm.saveGamePath, 'only a save with AnimalFoodCalculator');
+        assert.ok(!breedPlanSourcesHtml(breedPlanContext(farm, 'COW_HOLSTEIN', 'new')).includes('breed-plan-afc-edit') || afcEdAvailable(farm));
+        afcEdAvailable = () => true;
+        assert.ok(breedPlanSourcesHtml(breedPlanContext(farm, 'COW_HOLSTEIN', 'new')).includes('breed-plan-afc-edit'));
+        setSetting('afcEditorIntroSeen', '0');
+        showConfirm = async () => { asked++; return false; };
+        await afcEdOpenFromPlanner(farm, 'COW_HOLSTEIN');
+        assert.strictEqual(asked, 1);
+        assert.ok(document.getElementById('afced-view').hidden, 'cancelled: no editor');
+        showConfirm = async () => { asked++; return true; };
+        await afcEdOpenFromPlanner(farm, 'COW_HOLSTEIN');
+        assert.ok(!document.getElementById('afced-view').hidden);
+        await afcEdClose();
+        await afcEdOpenFromPlanner(farm, 'COW_HOLSTEIN');
+        assert.strictEqual(asked, 2, 'the explanation only once');
+        await afcEdClose();
+    } finally {
+        afcEdAvailable = savedAvail;
+        showConfirm = savedConfirm;
+        setSetting('afcEditorIntroSeen', '0');
+        setSetting('afcEditorFarm', null);
     }
 });

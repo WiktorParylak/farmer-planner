@@ -319,21 +319,66 @@ function afcReadZip(zipPath) {
     return { xml: data.toString('utf-8'), version: (descXml.match(/<version>\s*([^<]+?)\s*</) || [])[1] || '' };
 }
 
+// Backups, newest first: the first copy of every mod version
+// (…_original_<version>.zip, never deleted) and the last 5 others.
+const AFC_ORIGINAL = /^FS25_AnimalFoodCalculator_original_.*\.zip$/;
 function afcBackupList(backupDir) {
     try {
         return fs.readdirSync(backupDir).filter(f => /^FS25_AnimalFoodCalculator_.*\.zip$/.test(f)).sort().reverse()
             .map(f => path.join(backupDir, f));
     } catch { return []; }
 }
+function afcIsOriginal(file) {
+    return AFC_ORIGINAL.test(path.basename(file));
+}
 
 function afcBackupZip(zipPath, backupDir) {
     fs.mkdirSync(backupDir, { recursive: true });
+    const copy = target => {
+        fs.copyFileSync(zipPath, target);
+        if (fs.statSync(target).size !== fs.statSync(zipPath).size) throw Object.assign(new Error('Backup size mismatch'), { code: 'AFC_BACKUP' });
+    };
+    // The first time a version of the mod is changed, a copy that stays.
+    let version = '';
+    try { version = afcReadZip(zipPath).version; } catch { /* no version: no original copy */ }
+    const safe = version.replace(/[^\w.-]+/g, '_');
+    if (safe) {
+        const original = path.join(backupDir, `${AFC_EDITOR_MOD}_original_${safe}.zip`);
+        if (!fs.existsSync(original)) copy(original);
+    }
     let backup = path.join(backupDir, `${AFC_EDITOR_MOD}_${backupStamp()}.zip`);
     for (let n = 2; fs.existsSync(backup); n++) backup = path.join(backupDir, `${AFC_EDITOR_MOD}_${backupStamp()}_${n}.zip`);
-    fs.copyFileSync(zipPath, backup);
-    if (fs.statSync(backup).size !== fs.statSync(zipPath).size) throw Object.assign(new Error('Backup size mismatch'), { code: 'AFC_BACKUP' });
-    afcBackupList(backupDir).slice(AFC_EDITOR_BACKUPS_KEPT).forEach(f => { try { fs.unlinkSync(f); } catch { /* in use */ } });
+    copy(backup);
+    afcBackupList(backupDir).filter(f => !afcIsOriginal(f)).slice(AFC_EDITOR_BACKUPS_KEPT).forEach(f => { try { fs.unlinkSync(f); } catch { /* in use */ } });
     return backup;
+}
+
+// What a save that stopped half-way left next to the zip (the game closed
+// the app, power went…): the unpacked folder and the unchecked new zip.
+// -> the paths removed.
+function afcCleanLeftovers(zipPath) {
+    const gone = [];
+    [zipPath + '.fp-edit', zipPath + '.fp-new'].forEach(p => {
+        if (!fs.existsSync(p)) return;
+        try { fs.rmSync(p, { recursive: true, force: true }); gone.push(p); } catch { /* in use: next time */ }
+    });
+    return gone;
+}
+
+// Every file of a zip read through, each against its CRC.
+async function afcCheckZip(zipPath) {
+    const entries = readZipDirectory(zipPath);
+    if (!entries || !entries.size) throw Object.assign(new Error('Unreadable zip ' + zipPath), { code: 'AFC_ZIP_CHECK' });
+    const fh = await fs.promises.open(zipPath, 'r');
+    try {
+        for (const e of entries.values()) {
+            if (e.name.endsWith('/')) continue;
+            await readZipEntryChecked(zipPath, fh, e, async () => {}, null);
+        }
+    } finally {
+        await fh.close();
+    }
+    return entries;
 }
 
 // Writes `xml` as the zip's animals.xml. The caller checks that the game is
@@ -391,15 +436,21 @@ async function afcSaveZip(zipPath, xml, backupDir) {
     return backup;
 }
 
-// Puts a backup back in place of the zip (after a backup of the current one).
-function afcRestoreZip(zipPath, backupPath, backupDir) {
+// Puts a backup back in place of the zip (after a backup of the current one):
+// the backup is checked file by file (CRC) first, and the copy again before
+// it takes the zip's place.
+async function afcRestoreZip(zipPath, backupPath, backupDir) {
     afcZipEntry(backupPath);
+    await afcCheckZip(backupPath);
     const current = fs.existsSync(zipPath) ? afcBackupZip(zipPath, backupDir) : null;
     const tmp = zipPath + '.fp-new';
-    fs.copyFileSync(backupPath, tmp);
-    if (fs.statSync(tmp).size !== fs.statSync(backupPath).size) {
+    try {
+        fs.copyFileSync(backupPath, tmp);
+        if (fs.statSync(tmp).size !== fs.statSync(backupPath).size) throw Object.assign(new Error('Copy size mismatch'), { code: 'AFC_ZIP_CHECK' });
+        await afcCheckZip(tmp);
+    } catch (e) {
         try { fs.unlinkSync(tmp); } catch { /* gone */ }
-        throw Object.assign(new Error('Copy size mismatch'), { code: 'AFC_ZIP_CHECK' });
+        throw e;
     }
     fs.renameSync(tmp, zipPath);
     return current;
@@ -409,5 +460,5 @@ module.exports = {
     AFC_EDITOR_MOD, AFC_EDITOR_ENTRY, AFC_EDITOR_INPUTS, AFC_EDITOR_PRICES,
     afcParseAnimals, afcApplyEdits, afcCleanKeys, afcSameKeys,
     afcCurveFillType, afcCurveAt, afcBreedCurves, afcHerdEconomics,
-    afcReadZip, afcSaveZip, afcRestoreZip, afcBackupList
+    afcReadZip, afcSaveZip, afcRestoreZip, afcBackupList, afcIsOriginal, afcCleanLeftovers, afcCheckZip
 };

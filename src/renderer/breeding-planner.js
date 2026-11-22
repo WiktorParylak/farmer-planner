@@ -472,7 +472,10 @@ function breedPlanSourcesHtml(ctx) {
     if (ctx.upkeepPerPlace === null) notes.push(t('breedPlanSrcNoUpkeep'));
     if (afcActive(ctx.farm)) notes.push(t('breedPlanSrcAfc').replace('{x}', feedConsumptionScale(ctx.farm).toLocaleString(FIN_LOCALE(), { maximumFractionDigits: 2 })));
     if (ctx.health !== null && ctx.health < r.minHealth) notes.push(t('breedPlanSrcHealth').replace('{pct}', Math.round(r.minHealth)));
-    return `<ul class="breed-norms-notes breed-plan-sources">${notes.map(n => `<li>${escapeHtml(n)}</li>`).join('')}</ul>`;
+    // AnimalFoodCalculator in the save: its curves can be edited from here (afc-editor.js).
+    const afcEdit = typeof afcEdAvailable === 'function' && afcEdAvailable(ctx.farm)
+        ? `<button type="button" class="settings-btn breed-plan-afc-edit"><i class="fa-solid fa-sliders" aria-hidden="true"></i> ${escapeHtml(t('breedPlanEditAfc'))}</button>` : '';
+    return `<ul class="breed-norms-notes breed-plan-sources">${notes.map(n => `<li>${escapeHtml(n)}</li>`).join('')}</ul>${afcEdit}`;
 }
 
 // Everything under the breed picker that changes with the planner's state.
@@ -645,7 +648,8 @@ function wireBreedPlan(root, farm) {
         if (e.target.closest('.breed-plan-save')) { breedPlanSave(farm); redrawAll(); return; }
         if (e.target.closest('.breed-plan-remove')) { breedPlanRemove(farm); redrawAll(); return; }
         const feed = e.target.closest('.breed-plan-feed');
-        if (feed) { livestockLastBarn = feed.dataset.barn; openLivestockTab('feed'); }
+        if (feed) { livestockLastBarn = feed.dataset.barn; openLivestockTab('feed'); return; }
+        if (e.target.closest('.breed-plan-afc-edit')) afcEdOpenFromPlanner(farm, st.subType);
     });
     body.addEventListener('change', e => {
         const st = breedPlanState;
