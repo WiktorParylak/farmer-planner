@@ -106,6 +106,15 @@ function devFields() {
     ];
 }
 
+// The base game barns the test farm's barns are (data/default-barns.json).
+const DEV_BARN_FILES = [
+    '$data/placeables/rudolfHormann/cowBarnBig/cowBarnBig.xml',
+    '$data/placeables/rudolfHormann/pigBarnBig/pigBarnBig.xml',
+    '$data/placeables/rudolfHormann/chickenBarnBig/chickenBarnBig.xml',
+    '$data/placeables/rudolfHormann/sheepBarnBig/sheepBarnBig.xml',
+    '$data/placeables/rudolfHormann/horseBarnBig/horseBarnBig.xml'
+];
+
 function devAnimalBuildings() {
     return [
         {
@@ -418,6 +427,8 @@ function buildDevFarm({ pl }) {
     buildings.forEach((b, i) => {
         b.productivity = i === 0 ? 0.62 : 1;
         b.production.push({ fillType: 'STRAW', level: i === 0 ? 400 : 90000 });
+        // Price, upkeep and places, as the sync reads them from the barn's file.
+        b.placeable = typeof barnPlaceableInfo === 'function' ? barnPlaceableInfo(DEV_BARN_FILES[i], null) : null;
     });
     const totals = devTotals(buildings);
     const farm = {
@@ -483,6 +494,12 @@ function buildDevFarm({ pl }) {
         animalProduction: totals.production,
         animalBuildings: buildings,
         animalBuildingNames: { "dev-cowbarn": pl ? "Obora" : "Cow barn" },
+        // Breeding plans: the cows in the barn (the oldest due soon), and
+        // pigs for a barn not built yet (they add to the feed demand).
+        breedingPlans: [
+            { id: 'dev-plan-cows', subType: 'COW_HOLSTEIN', purpose: 'product', goal: 'profit', buyAge: 18, sellAge: 42, heads: 40, barnId: 'dev-cowbarn', barnFile: null },
+            { id: 'dev-plan-pigs', subType: 'PIG_LANDRACE', purpose: 'fattening', goal: 'profit', buyAge: 0, sellAge: 6, heads: 50, barnId: null, barnFile: 'data/placeables/brandless/animalhusbandries/pigbarn/pigbarn.xml' }
+        ],
         animalBuildingCapacities: {
             "dev-cowbarn": { __ALL_FEED__: 120000 },
             "dev-sheeppasture": { __ALL_FEED__: 20000 }

@@ -419,7 +419,7 @@ const LIVESTOCK_TABS = [
     { id: 'overview', view: 'animals', icon: 'fa-table-cells-large', label: 'livestockTabOverview' },
     { id: 'barn', view: 'animals', icon: 'fa-warehouse', label: 'livestockTabBarn' },
     { id: 'feed', view: 'feedplan', icon: 'fa-wheat-awn', label: 'livestockTabFeed' },
-    { id: 'breeds', view: 'breednorms', icon: 'fa-scale-balanced', label: 'livestockTabBreeds' }
+    { id: 'breeds', view: 'breednorms', icon: 'fa-chart-line', label: 'livestockTabBreeds' }
 ];
 let livestockLastView = 'animals';
 let livestockLastBarn = null;
@@ -1225,9 +1225,13 @@ function wireBarnPanel(bodyEl) {
         });
     });
     // Into the other Livestock tabs, keeping this barn and herd.
-    bodyEl.querySelectorAll('.herd-norms-btn').forEach(btn => btn.addEventListener('click', () => {
+    bodyEl.querySelectorAll('.herd-norms-btn:not(.herd-plan-btn)').forEach(btn => btn.addEventListener('click', () => {
         livestockLastBarn = animalSelectedBuilding;
         openBreedNorms(btn.dataset.subtype, parseInt(btn.dataset.age, 10) || 0);
+    }));
+    bodyEl.querySelectorAll('.herd-plan-btn, .herd-plan-badge').forEach(btn => btn.addEventListener('click', () => {
+        livestockLastBarn = animalSelectedBuilding;
+        openBreedPlan(btn.dataset.subtype, btn.dataset.barn);
     }));
     bodyEl.querySelectorAll('.barn-feed-link').forEach(btn => btn.addEventListener('click', () => {
         const barn = ((getCurrentFarm() || {}).animalBuildings || []).find(b => String(b.id) === btn.dataset.building);
@@ -2037,7 +2041,7 @@ window.openHubPanel = function (type) {
                                 <span>${h}%</span>
                             </div>
                             ${reproStatusHtml(c, reproductionStatus(c), clusterLactationMilk(farm, animalTypeOf(c.subType), c))}
-                            ${ANIMAL_NEEDS_DATA[c.subType] ? `<button type="button" class="herd-norms-btn" data-subtype="${escapeHtml(c.subType)}" data-age="${c.age}"><i class="fa-solid fa-scale-balanced" aria-hidden="true"></i> ${t('livestockBreedLink')}</button>` : ''}
+                            ${ANIMAL_NEEDS_DATA[c.subType] ? `<div class="herd-links">${breedPlanClusterHtml(farm, building.id, c) || (breedPlanPurposes(c.subType).length ? `<button type="button" class="herd-norms-btn herd-plan-btn" data-subtype="${escapeHtml(c.subType)}" data-barn="${escapeHtml(String(building.id))}"><i class="fa-solid fa-calendar-check" aria-hidden="true"></i> ${t('livestockPlanLink')}</button>` : '')}<button type="button" class="herd-norms-btn" data-subtype="${escapeHtml(c.subType)}" data-age="${c.age}"><i class="fa-solid fa-scale-balanced" aria-hidden="true"></i> ${t('livestockBreedLink')}</button></div>` : ''}
                         </div>
                     </div>`;
                 });
@@ -2268,6 +2272,10 @@ window.openHubPanel = function (type) {
                                 const r = barnReproSummary(building);
                                 if (!r || !r.pregnant) return '';
                                 return `<span class="barn-tile-repro"><i class="fa-solid fa-baby-carriage" aria-hidden="true"></i> ${t('reproPregnant')}: ${r.pregnant.toLocaleString(FIN_LOCALE())}${r.nextBirth !== null ? ' · ' + reproDueText(r.nextBirth) : ''}</span>`;
+                            })()}
+                            ${(() => {
+                                const due = (building.clusters || []).filter(c => { const p = breedPlanForCluster(farm, building.id, c); return p && p.months <= 2; }).length;
+                                return due ? `<span class="barn-tile-plan"><i class="fa-solid fa-calendar-check" aria-hidden="true"></i> ${t('breedPlanDueTile').replace('{n}', due)}</span>` : '';
                             })()}
                         </div>
                         <div class="barn-tile-section-label">${t('hubFeedLevel')}${warn ? `<span class="pen-warning-badge">${t('hubFeedLow')}</span>` : ''}</div>

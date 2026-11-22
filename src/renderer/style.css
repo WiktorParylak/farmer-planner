@@ -7941,6 +7941,286 @@ button.table-chip-toggle:hover {
   color: var(--color-ink-soft);
 }
 
+/* Breeding planner: the top of the Livestock panel's planner tab. */
+.breed-plan-head {
+  display: flex;
+  align-items: flex-end;
+  gap: 14px;
+  margin: 8px 0 14px;
+  text-align: left;
+}
+.breed-plan-pic { width: 64px; height: 64px; flex: none; }
+.breed-plan-breed { flex: 0 1 360px; min-width: 0; }
+.breed-plan-breed select {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 8px 10px;
+  font-family: var(--font-body);
+  font-size: var(--fs-md);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-small);
+  background-color: var(--color-surface-soft);
+  color: var(--color-ink);
+}
+.breed-plan { text-align: left; }
+.breed-plan-purposes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.breed-plan-purpose {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 2px 10px;
+  padding: 10px 14px;
+  border-radius: var(--radius-medium);
+  text-align: left;
+  font-size: var(--fs-base);
+}
+.breed-plan-purpose i { grid-row: span 2; font-size: 1.2em; color: var(--color-primary); }
+.breed-plan-purpose-name { font-weight: 700; }
+.breed-plan-purpose small { color: var(--color-ink-soft); font-size: var(--fs-2xs); }
+.breed-plan-goal {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+  font-size: var(--fs-sm);
+  color: var(--color-ink-soft);
+}
+.breed-plan-goal > span { margin-right: 4px; font-weight: 600; }
+.breed-plan-goal-btn {
+  padding: 6px 14px;
+  font-family: var(--font-body);
+  font-size: var(--fs-sm);
+  color: var(--color-ink);
+  background: var(--color-surface-soft);
+  border: 1.5px solid var(--color-border);
+  border-radius: 999px;
+  cursor: pointer;
+}
+.breed-plan-goal-btn:hover { border-color: var(--color-primary); }
+.breed-plan-goal-btn.is-active {
+  background: var(--color-primary);
+  border-color: var(--color-primary);
+  color: var(--color-surface);
+}
+.breed-plan-controls { max-width: 760px; }
+/* Chart (with the alternatives) left, money right; one column on a narrow window. */
+.breed-plan-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(340px, 2fr);
+  gap: 20px;
+  align-items: start;
+}
+@media (max-width: 1100px) {
+  .breed-plan-grid { grid-template-columns: minmax(0, 1fr); }
+}
+.breed-plan-flags {
+  position: relative;
+  height: 22px;
+}
+.breed-plan-flag {
+  position: absolute;
+  bottom: 2px;
+  transform: translateX(-50%);
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: var(--fs-2xs);
+  font-weight: 700;
+  white-space: nowrap;
+  color: var(--color-surface);
+}
+.breed-plan-flag--buy { background: var(--color-sky); }
+.breed-plan-flag--sell { background: var(--color-rust); }
+.breed-plan-svg {
+  display: block;
+  width: 100%;
+  height: 220px;
+  cursor: ew-resize;
+  touch-action: none;
+  background: var(--color-surface-alt);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-medium);
+}
+.breed-plan-svg polyline {
+  fill: none;
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+}
+.breed-plan-svg .breed-curve-food { stroke: var(--color-primary); }
+.breed-plan-svg .breed-curve-out { stroke: var(--color-accent); }
+.breed-plan-svg .breed-plan-price { stroke: var(--color-sky); stroke-dasharray: 6 4; }
+.breed-plan-window { fill: var(--color-primary); opacity: 0.12; }
+.breed-plan-handle {
+  stroke-width: 3;
+  vector-effect: non-scaling-stroke;
+}
+.breed-plan-handle--buy { stroke: var(--color-sky); }
+.breed-plan-handle--sell { stroke: var(--color-rust); }
+.breed-plan-best {
+  stroke: var(--color-ink-soft);
+  stroke-width: 1.5;
+  stroke-dasharray: 3 3;
+  vector-effect: non-scaling-stroke;
+}
+.breed-plan-dealer { fill: var(--color-sky); }
+.breed-curve-key.breed-plan-price::before { background: var(--color-sky); }
+.breed-curve-key.breed-plan-key-dealer::before { width: 7px; height: 7px; border-radius: 50%; background: var(--color-sky); }
+.breed-plan-alts { margin-top: 12px; }
+.breed-plan-alts h5,
+.breed-plan-money h5,
+.breed-plan-herd h5 {
+  margin: 0 0 6px;
+  font-size: var(--fs-2xs);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-ink-soft);
+}
+.breed-plan-alt-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.breed-plan-alt {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0 10px;
+  padding: 8px 12px;
+  font-family: var(--font-body);
+  font-size: var(--fs-sm);
+  text-align: left;
+  color: var(--color-ink);
+  background: var(--color-surface-soft);
+  border: 1.5px solid var(--color-border);
+  border-radius: var(--radius-medium);
+  cursor: pointer;
+}
+.breed-plan-alt:hover { border-color: var(--color-primary); }
+.breed-plan-alt b { font-variant-numeric: tabular-nums; }
+.breed-plan-alt small { grid-column: 2; text-align: right; color: var(--color-ink-soft); }
+.breed-plan-kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 8px;
+}
+.breed-plan-kpi {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  background: var(--color-surface-soft);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-medium);
+}
+.breed-plan-kpi span,
+.breed-plan-kpi small { font-size: var(--fs-2xs); color: var(--color-ink-soft); }
+.breed-plan-kpi b { font-size: var(--fs-lg); font-variant-numeric: tabular-nums; }
+.breed-plan-kpi--main { background: var(--color-primary-soft); border-color: var(--color-primary); }
+.breed-plan-kpi--main.is-loss { background: var(--color-rust-soft); border-color: var(--color-rust); }
+.breed-plan-kpi-action { margin: 8px 0 12px; }
+.breed-plan-best-badge { background: var(--color-primary); color: var(--color-surface); }
+.breed-plan-money {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 14px;
+}
+.breed-plan-money ul { list-style: none; margin: 0; padding: 0; }
+.breed-plan-money li,
+.breed-plan-sum {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+  padding: 4px 0;
+  font-size: var(--fs-sm);
+  border-bottom: 1px dashed var(--color-border);
+}
+.breed-plan-money li small {
+  display: block;
+  font-size: var(--fs-2xs);
+  color: var(--color-ink-faint);
+}
+.breed-plan-money b { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.breed-plan-sum { margin: 0; border-bottom: none; font-weight: 700; }
+.breed-plan-herd { margin-top: 14px; }
+.breed-plan-herd dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 6px 14px; margin: 0; }
+.breed-plan-herd dt { font-size: var(--fs-2xs); color: var(--color-ink-soft); }
+.breed-plan-herd dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
+.breed-plan-warn { margin: 8px 0 0; font-size: var(--fs-xs); color: var(--color-rust); }
+.breed-plan-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  margin: 14px 0 6px;
+}
+.breed-plan-actions-note { font-size: var(--fs-xs); color: var(--color-ink-soft); flex: 1 1 260px; }
+.breed-norms-section {
+  margin-top: 18px;
+  padding-top: 10px;
+  border-top: 1px solid var(--color-border);
+  text-align: left;
+}
+.breed-norms-section > summary {
+  cursor: pointer;
+  font-family: var(--font-display, var(--font-body));
+  font-weight: 700;
+  font-size: var(--fs-md);
+  padding: 4px 0;
+}
+.breed-norms-section > summary small {
+  margin-left: 8px;
+  font-family: var(--font-body);
+  font-weight: 400;
+  font-size: var(--fs-xs);
+  color: var(--color-ink-soft);
+}
+/* The Barn tab: a herd's links and its plan. */
+.herd-links {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+.herd-links .herd-norms-btn { margin-top: 0; grid-column: auto; }
+.herd-plan-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  font-family: var(--font-body);
+  font-size: var(--fs-xs);
+  color: var(--color-primary-dark);
+  background: var(--color-primary-soft);
+  border: 1px solid var(--color-primary);
+  border-radius: 999px;
+  cursor: pointer;
+}
+.herd-plan-badge.is-soon { color: var(--color-accent-dark); background: var(--color-accent-soft); border-color: var(--color-accent); }
+.herd-plan-badge.is-late { color: var(--color-rust); background: var(--color-rust-soft); border-color: var(--color-rust); }
+.barn-tile-plan { font-size: var(--fs-xs); color: var(--color-accent-dark); }
+.feed-planned {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 10px 0 0;
+  font-size: var(--fs-sm);
+  color: var(--color-ink-soft);
+  text-align: left;
+}
+.feed-planned-herd {
+  padding: 3px 10px;
+  font-family: var(--font-body);
+  font-size: var(--fs-xs);
+  color: var(--color-ink);
+  background: var(--color-surface-soft);
+  border: 1px dashed var(--color-primary);
+  border-radius: 999px;
+  cursor: pointer;
+}
+
 /* Edit mode: row with data but no field number (save refused). */
 .badge--overdue {
   background-color: var(--color-rust);

@@ -8,6 +8,7 @@
 // and the outputs, the barn's ration for milk, eggs and wool). EAS lactation
 // isn't in it: it depends on when each animal calved.
 let breedNormsState = { subType: null, count: 1, age: 24 };
+let breedNormsOpen = false;     // the norms section under the breeding planner
 
 // Breeds with curves, those in the farm's barns first.
 // inBarns: subType -> { heads, ageSum, barnId } (barnId = the first barn holding them).
@@ -186,7 +187,10 @@ function openBreedNorms(subType, age) {
         breedNormsState = breedNormsDefaults(farm, subType);
         if (age != null) breedNormsState.age = Math.max(0, Math.round(age));
     }
+    breedNormsOpen = true;
     showPlannerView('breednorms');
+    const section = document.querySelector('#hub-panel-body .breed-norms-section');
+    if (section) section.scrollIntoView({ block: 'start' });
 }
 
 function renderBreedNormsPanel(titleEl, bodyEl) {
@@ -195,20 +199,32 @@ function renderBreedNormsPanel(titleEl, bodyEl) {
     const { own, rest } = breedNormsBreeds(farm);
     if (!own.length && !rest.length) { bodyEl.innerHTML = `<p class="hub-panel-note">${t('breedNormsNoCurves')}</p>`; return; }
     if (!ANIMAL_NEEDS_DATA[breedNormsState.subType]) breedNormsState = breedNormsDefaults(farm, own[0] || rest[0]);
+    // The breeding planner above follows the same breed.
+    if (breedPlanState.subType !== breedNormsState.subType) breedPlanState = breedPlanDefaults(farm, breedNormsState.subType);
     const st = breedNormsState;
     const opt = s => `<option value="${escapeHtml(s)}" ${s === st.subType ? 'selected' : ''}>${escapeHtml(formatAnimalName(s))}</option>`;
     const options = (own.length ? `<optgroup label="${escapeHtml(t('breedNormsInBarns'))}">${own.map(opt).join('')}</optgroup>` : '')
         + (rest.length ? `<optgroup label="${escapeHtml(t('breedNormsAllBreeds'))}">${rest.map(opt).join('')}</optgroup>` : '');
+    const pic = animalPictureUrl(st.subType, 24);
     bodyEl.innerHTML = `<div class="breed-norms">
+        <p class="supply-intro">${t('breedPlanIntro')}</p>
+        <div class="breed-plan-head">
+            ${pic ? `<span class="animal-pic breed-plan-pic"><img src="${escapeHtml(pic)}" alt="" draggable="false"></span>` : ''}
+            <label class="settings-field breed-plan-breed"><span>${t('breedNormsBreed')}</span><select class="breed-norms-breed">${options}</select></label>
+        </div>
+        <section class="breed-plan"><div class="breed-plan-body">${breedPlanBodyHtml(farm)}</div></section>
+        <details class="breed-norms-section" ${breedNormsOpen ? 'open' : ''}>
+        <summary><i class="fa-solid fa-scale-balanced" aria-hidden="true"></i> ${t('breedNormsTitle')} <small>${t('breedNormsSummaryHint')}</small></summary>
         <p class="supply-intro">${t('breedNormsIntro')}</p>
         <div class="breed-norms-controls">
-            <label class="settings-field"><span>${t('breedNormsBreed')}</span><select class="breed-norms-breed">${options}</select></label>
             <label class="settings-field"><span>${t('breedNormsCount')}</span><input type="number" class="breed-norms-count" min="1" max="100000" step="1" value="${st.count}"></label>
             <label class="settings-field"><span>${t('breedNormsAge')}</span><input type="number" class="breed-norms-age" min="0" max="600" step="1" value="${st.age}"></label>
         </div>
         <div class="breed-norms-result">${breedNormsResultHtml(farm)}</div>
+        </details>
     </div>`;
     wireBreedNorms(bodyEl, farm);
+    wireBreedPlan(bodyEl, farm);
 }
 
 // Only the result is redrawn while typing or dragging, so the inputs keep focus.
@@ -218,12 +234,14 @@ function wireBreedNorms(root, farm) {
     const result = box.querySelector('.breed-norms-result');
     const ageInput = box.querySelector('.breed-norms-age');
     const redraw = () => { result.innerHTML = breedNormsResultHtml(farm); };
+    // A new breed redraws the whole tab: the planner, its picture and the norms.
     box.querySelector('.breed-norms-breed').addEventListener('change', e => {
         breedNormsState = breedNormsDefaults(farm, e.target.value);
-        box.querySelector('.breed-norms-count').value = breedNormsState.count;
-        ageInput.value = breedNormsState.age;
-        redraw();
+        breedPlanState = breedPlanDefaults(farm, e.target.value);
+        showPlannerView('breednorms');
     });
+    const section = box.querySelector('.breed-norms-section');
+    if (section) section.addEventListener('toggle', () => { breedNormsOpen = section.open; });
     const watch = (el, min, max, key) => el.addEventListener('input', () => {
         const v = parseInt(el.value, 10);
         if (isNaN(v)) return;

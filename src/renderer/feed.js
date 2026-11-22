@@ -883,6 +883,22 @@ function clusterYearNeed(farm, c, needType) {
     return projectedClusterMonths(c).reduce((sum, s) => sum + animalMonthNeed(farm, { ...s, subType: c.subType }, needType), 0) * c.numAnimals;
 }
 
+// Saved breeding plans (farm.breedingPlans) that add animals: a known breed,
+// and no herd of it yet in the plan's barn (a new barn always adds).
+function breedingPlansToAdd(farm) {
+    return ((farm && farm.breedingPlans) || []).filter(p => {
+        if (!p || !ANIMAL_NEEDS_DATA[p.subType] || !animalTypeOf(p.subType) || !(p.heads > 0) || !(p.sellAge > p.buyAge)) return false;
+        const barn = p.barnId != null ? (farm.animalBuildings || []).find(b => String(b.id) === String(p.barnId)) : null;
+        return !barn || !(barn.clusters || []).some(c => c.subType === p.subType);
+    });
+}
+// A year of a plan's herd: its heads spread evenly over the ages it's kept.
+function breedingPlanYearNeed(farm, p, needType) {
+    let sum = 0;
+    for (let age = p.buyAge; age < p.sellAge; age++) sum += animalMonthNeed(farm, { subType: p.subType, age }, needType);
+    return sum / (p.sellAge - p.buyAge) * FEED_PERIODS_PER_YEAR * p.heads;
+}
+
 // Output fillTypes that don't depend on how well the animals are fed.
 const FEED_UNSCALED_OUTPUT = ['MANURE', 'LIQUIDMANURE'];
 
@@ -911,6 +927,20 @@ function buildFeedDemand(farm, plan) {
         const ration = resolveRation(type, plan, b.id);
         if (ration) splitByRecipe(food, ration, byCategory);
     }));
+    // Saved breeding plans for animals the barn doesn't have yet: a herd
+    // bought at buyAge and sold at sellAge, bought again, all year round.
+    // A plan on a herd the barn has is already counted above.
+    breedingPlansToAdd(farm).forEach(p => {
+        const type = animalTypeOf(p.subType);
+        const s = bySpecies[type] || (bySpecies[type] = { head: 0, food: 0, straw: 0 });
+        const food = breedingPlanYearNeed(farm, p, 'food');
+        s.head += p.heads;
+        s.planned = (s.planned || 0) + p.heads;
+        s.food += food;
+        s.straw += breedingPlanYearNeed(farm, p, 'straw');
+        const ration = resolveRation(type, plan, p.barnId != null ? p.barnId : undefined);
+        if (ration) splitByRecipe(food, ration, byCategory);
+    });
     Object.keys(bySpecies).forEach(type => {
         const s = bySpecies[type];
         s.ration = resolveRation(type, plan);
@@ -954,13 +984,15 @@ function buildFeedSupply(farm, plan, rates) {
         if (cuts.length && uses.feed === 'ROUGHAGE') {
             const perCut = fieldExpectedYield(f, i, crop, rates, farm).litres;
             let litres = 0;
+            const rowCategories = {};
             cuts.forEach(c => {
                 const cat = CUT_USE_CATEGORY[c.use];
                 if (!cat) return;
                 byCategory[cat] = (byCategory[cat] || 0) + perCut;
+                rowCategories[cat] = (rowCategories[cat] || 0) + perCut;
                 litres += perCut;
             });
-            rows.push({ key, number: (f.number || '').toString().trim() || ('#' + (i + 1)), crop, isCatch, area, use: 'cuts', uses: [], cuts: cuts.length, litres, strawPossible: false, straw: 0 });
+            rows.push({ key, idx: i, number: (f.number || '').toString().trim() || ('#' + (i + 1)), crop, isCatch, area, use: 'cuts', uses: [], cuts: cuts.length, litres, byCategory: rowCategories, strawPossible: false, straw: 0 });
             return;
         }
 
@@ -970,6 +1002,7 @@ function buildFeedSupply(farm, plan, rates) {
         const factor = fieldExpectedYield(f, i, crop, rates, farm, 0).factor;
 
         let litres = 0;
+        const rowCategories = {};
         const category = use === 'sale' ? null : uses[use];
         if (category) {
             let rate;
@@ -978,7 +1011,7 @@ function buildFeedSupply(farm, plan, rates) {
             else rate = getCropYieldRate(crop) || 0;
             litres = area * rate * factor;
             const split = route && category !== 'ROUGHAGE' && use !== 'silage' ? route : { [category]: 1 };
-            Object.entries(split).forEach(([c, share]) => { byCategory[c] = (byCategory[c] || 0) + litres * share; });
+            Object.entries(split).forEach(([c, share]) => { byCategory[c] = (byCategory[c] || 0) + litres * share; rowCategories[c] = (rowCategories[c] || 0) + litres * share; });
         }
 
         const strawRate = plan.strawYield || cropStrawRate(crop);
@@ -986,7 +1019,7 @@ function buildFeedSupply(farm, plan, rates) {
         const straw = strawPossible && plan.strawFields[key] ? area * strawRate * factor : 0;
         if (straw > 0) byCategory.STRAW = (byCategory.STRAW || 0) + straw;
 
-        rows.push({ key, number: (f.number || '').toString().trim() || ('#' + (i + 1)), crop, isCatch, area, use, uses: Object.keys(uses), litres, strawPossible, straw });
+        rows.push({ key, idx: i, number: (f.number || '').toString().trim() || ('#' + (i + 1)), crop, isCatch, area, use, uses: Object.keys(uses), litres, byCategory: rowCategories, strawPossible, straw });
     });
     return { rows, byCategory };
 }
@@ -1001,6 +1034,58 @@ function farmAverageYieldFactor(farm, rates) {
         weighted += a * fieldYieldFactor(getFieldSoilMix(fertPlanSoilKey(f, i), rates));
     });
     return area > 0 ? weighted / area : fieldYieldFactor({});
+}
+
+// What one litre of each feed category costs the farm. Grown on its own
+// feed fields: those fields' input costs (seed, fertilizer, lime — the same
+// as Yields and prices) over the litres they give, area-weighted. Straw is a
+// by-product of grain (0). Anything not grown here: the market price of the
+// fill type it's bought as. -> { CATEGORY: { perLitre, own } }
+const FEED_CATEGORY_BUY_FILLTYPE = { GRASS: 'GRASS_WINDROW', HAY: 'DRYGRASS_WINDROW', SILAGE: 'SILAGE', STRAW: 'STRAW', MINERAL: 'MINERAL_FEED',
+    PIG_BASE: 'MAIZE', GRAIN: 'WHEAT', PROTEIN: 'SOYBEAN', EARTH: 'POTATO', OAT: 'OAT' };
+function feedCategoryCosts(farm, plan = getFeedPlan(farm)) {
+    const rates = getSupplyRates();
+    const market = getFarmMarket(farm);
+    const grown = {};
+    if (market) {
+        const lime = marketLimeByField(farm, rates);
+        buildFeedSupply(farm, plan, rates).rows.forEach(row => {
+            const field = (farm.fields || [])[row.idx];
+            if (!field || row.use === 'sale' || !row.litres) return;
+            const cost = fieldInputCostPerHa(farm, field, row.idx, row.crop, rates, market, lime);
+            if (!cost || !cost.known) return;
+            Object.entries(row.byCategory || {}).forEach(([cat, litres]) => {
+                const g = grown[cat] || (grown[cat] = { cost: 0, litres: 0 });
+                g.cost += cost.total * row.area * litres / row.litres;
+                g.litres += litres;
+            });
+        });
+    }
+    const out = {};
+    FEED_CATEGORIES.forEach(cat => {
+        if (cat === 'STRAW') { out[cat] = { perLitre: 0, own: true }; return; }
+        const g = grown[cat];
+        if (g && g.litres > 0) { out[cat] = { perLitre: g.cost / g.litres, own: true }; return; }
+        const price = market ? marketInputPrice(farm, market, FEED_CATEGORY_BUY_FILLTYPE[cat]) : null;
+        out[cat] = { perLitre: price !== null ? price / 1000 : null, own: false };
+    });
+    return out;
+}
+
+// A ration's cost per litre of food, its ingredients by recipe, and which of them are bought.
+function feedRationCost(farm, ration, costs = feedCategoryCosts(farm)) {
+    if (!ration) return null;
+    const parts = {};
+    splitByRecipe(1, ration, parts);
+    let perLitre = 0, unknown = false;
+    const items = Object.keys(parts).filter(k => parts[k] > 0).map(key => {
+        const cat = feedKeyCategory(key);
+        const c = costs[cat] || { perLitre: null, own: false };
+        if (c.perLitre === null) unknown = true;
+        else perLitre += c.perLitre * parts[key];
+        return { category: cat, share: parts[key], perLitre: c.perLitre, own: c.own };
+    });
+    return { perLitre, unknown, items };
 }
 
 // Savegame fillType -> feed category, for what's already in storage. Fresh
@@ -1609,6 +1694,14 @@ function renderFeedPlanPanel(titleEl, bodyEl, modalEl) {
             </button>`;
         });
         html += `</div>`;
+        // Breeding plans for animals not bought yet: counted in the year's need.
+        const planned = breedingPlansToAdd(farm);
+        if (planned.length) {
+            html += `<p class="feed-planned"><span>${t('feedPlannedHerds')}</span> ${planned.map(p => {
+                const barnName = p.barnId != null ? buildingDisplayName(farm, (farm.animalBuildings || []).find(b => String(b.id) === String(p.barnId)) || { name: '' }) : t('breedPlanNewBarnShort');
+                return `<button type="button" class="feed-planned-herd" data-subtype="${escapeHtml(p.subType)}" data-barn="${escapeHtml(String(p.barnId))}">${escapeHtml(formatAnimalName(p.subType))} × ${num(p.heads)} · ${escapeHtml(barnName)}</button>`;
+            }).join('')}</p>`;
+        }
 
         const barn = buildings.find(b => b.id === feedSelectedBuilding);
         const barnNeed = barnNeeds[barn.id];
@@ -2364,6 +2457,9 @@ function wireFeedPlanPanel(bodyEl) {
     bodyEl.querySelectorAll('.feed-barn-tile').forEach(el => el.addEventListener('click', () => {
         feedSelectedBuilding = el.dataset.building;
         rerenderFeedPlan();
+    }));
+    bodyEl.querySelectorAll('.feed-planned-herd').forEach(el => el.addEventListener('click', () => {
+        openBreedPlan(el.dataset.subtype, el.dataset.barn === 'null' ? null : el.dataset.barn);
     }));
     bodyEl.querySelectorAll('.feed-ration-tile[data-ration]').forEach(el => {
         const pick = () => update(p => { setBarnRation(p, feedSelectedBuilding, el.dataset.type, el.dataset.ration); });

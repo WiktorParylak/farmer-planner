@@ -39,7 +39,7 @@ test('manure for all: chickens now need straw, in the barn and in the feed plann
     const farm = await freshFarm();
     const saved = ANIMAL_NEEDS_DATA;
     const hens = { id: 'hens', clusters: [{ subType: 'CHICKEN', numAnimals: 10, age: 12, health: 100 }], food: [], production: [] };
-    const planned = () => buildFeedDemand({ ...farm, animalBuildings: [hens] }, getFeedPlan(farm)).byCategory.STRAW || 0;
+    const planned = () => buildFeedDemand({ ...farm, animalBuildings: [hens], breedingPlans: [] }, getFeedPlan(farm)).byCategory.STRAW || 0;
     try {
         ANIMAL_NEEDS_DATA = copy(DEFAULT_ANIMALS);
         assert.strictEqual(planned(), 0);
