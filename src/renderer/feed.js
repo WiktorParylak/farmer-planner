@@ -593,15 +593,33 @@ function forgetRation(plan, rationId, type) {
     }));
 }
 
-// A cluster's daily food in litres — the one formula behind the Animals view
-// and the feed planner (EAS lactation factor included).
-function clusterDailyFood(farm, type, c) {
-    return clusterDailyNeed(c, 'food') * clusterFoodFactor(farm, type, c);
+// The one formula for what animals eat and give, behind every view (Livestock
+// panel, Today, breed norms, the breeding planner). A breed's curves are
+// litres per head and in-game month; AnimalFoodCalculator's scale and EAS
+// lactation are applied here and nowhere else. A day is a month / the save's
+// days per month. s: a cluster, or one projected month of it
+// ({ subType, age, hadABirth, monthsSinceLastBirth, reproduction }).
+function animalMonthNeed(farm, s, needType) {
+    const perHead = getDailyAnimalNeed(s.subType, s.age, needType);
+    const lactation = needType === 'food' ? clusterFoodFactor(farm, animalTypeOf(s.subType), s) : 1;
+    return perHead * lactation * feedConsumptionScale(farm);
 }
 
-// A cluster's daily water / straw (or base food) in litres: per head × heads.
-function clusterDailyNeed(c, needType) {
-    return getDailyAnimalNeed(c.subType, c.age, needType) * c.numAnimals;
+// One head's output of a fill type in a month: the ration's productionWeight
+// for milk, eggs and wool (not manure), EAS lactation for milk, AFC's scale.
+function animalMonthOutput(farm, s, fillType, ration) {
+    const rate = getDailyAnimalProduction(s.subType, s.age, fillType);
+    if (!(rate > 0)) return 0;
+    const fed = FEED_UNSCALED_OUTPUT.includes(fillType) || !ration ? 1 : ration.efficiency / 100;
+    return rate * fed * clusterMilkFactor(farm, animalTypeOf(s.subType), s, fillType) * feedOutputScale(farm);
+}
+
+function clusterMonthNeed(farm, c, needType) {
+    return animalMonthNeed(farm, c, needType) * c.numAnimals;
+}
+
+function clusterDayNeed(farm, c, needType) {
+    return clusterMonthNeed(farm, c, needType) / feedDaysPerPeriod(farm);
 }
 
 // How a barn is doing, from what the save keeps about it: straw in its storage
@@ -664,13 +682,64 @@ function barnUsesNoStraw(filename, saveGamePath) {
     return barnNoStrawCache.get(file);
 }
 
-function barnCareInfo(building, manureForAll = modEnabled('manureForAll')) {
+// What a barn costs and holds, from its placeable XML: <price>, <dailyUpkeep>,
+// husbandry > animals @type @maxNumAnimals. Same regex as
+// tools/generate-default-barns.js, which bundles the base game's in
+// data/default-barns.json (the app can't count on the game's install folder).
+function readBarnPlaceableXml(xml) {
+    const text = String(xml || '');
+    const animals = text.match(/<husbandry\b[\s\S]*?<animals\b([^>]*)>/);
+    if (!animals) return null;
+    const attrOf = name => { const m = animals[1].match(new RegExp('\\b' + name + '\\s*=\\s*"([^"]*)"')); return m ? m[1] : null; };
+    const type = attrOf('type');
+    if (!type) return null;
+    const num = tag => { const m = text.match(new RegExp('<' + tag + '>\\s*([^<]*?)\\s*</' + tag + '>')); const v = m ? parseFloat(m[1]) : NaN; return isNaN(v) ? null : v; };
+    const max = parseInt(attrOf('maxNumAnimals'), 10);
+    return { price: num('price'), dailyUpkeep: num('dailyUpkeep'), animalType: type.toUpperCase(), maxNumAnimals: isNaN(max) ? null : max };
+}
+
+let DEFAULT_BARNS = null;
+function defaultBarns() {
+    if (!DEFAULT_BARNS) {
+        try { DEFAULT_BARNS = JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'default-barns.json'), 'utf-8')) || {}; }
+        catch (e) { console.warn('default-barns.json unreadable', e); DEFAULT_BARNS = {}; }
+    }
+    return DEFAULT_BARNS;
+}
+
+// A barn by the filename the save gives it ($data/... or $moddir$Mod/...), or null.
+const barnPlaceableCache = new Map();
+function barnPlaceableInfo(filename, saveGamePath) {
+    const file = String(filename || '').replace(/\\/g, '/');
+    const base = file.replace(/^\$data\//i, 'data/').toLowerCase();
+    if (defaultBarns()[base]) return { ...defaultBarns()[base], source: 'base' };
+    if (!/^\$moddir\$/i.test(file)) return null;
+    if (!barnPlaceableCache.has(file)) {
+        let info = null;
+        try {
+            const bytes = modFiles.readModFile(modFiles.findModsDirs(saveGamePath), file);
+            info = bytes ? readBarnPlaceableXml(bytes.toString('utf-8')) : null;
+        } catch (e) { console.warn(e); }
+        barnPlaceableCache.set(file, info ? { ...info, source: 'mod' } : null);
+    }
+    return barnPlaceableCache.get(file);
+}
+
+// The base game's barns for one species, cheapest first: what a new barn could be.
+function baseBarnsFor(animalType) {
+    const all = defaultBarns();
+    return Object.keys(all).filter(k => all[k].animalType === animalType && all[k].maxNumAnimals > 0)
+        .map(k => ({ filename: k, ...all[k], source: 'base' }))
+        .sort((a, b) => (a.price || 0) - (b.price || 0));
+}
+
+function barnCareInfo(building, manureForAll = modEnabled('manureForAll'), farm = getCurrentFarm()) {
     const clusters = building.clusters || [];
     const known = clusters.length > 0 && clusters.every(c => ANIMAL_NEEDS_DATA[c.subType]);
     const stored = fillType => (building.production || []).find(p => p.fillType === fillType);
     const supply = fillType => {
         const needKey = fillType === 'STRAW' ? 'straw' : 'water';
-        const daily = known ? clusters.reduce((s, c) => s + clusterDailyNeed(c, needKey), 0) : 0;
+        const daily = known ? clusters.reduce((s, c) => s + clusterDayNeed(farm, c, needKey), 0) : 0;
         const node = stored(fillType);
         // An empty storage isn't saved: a barn that needs straw and shows none has none.
         const level = node ? node.level : (fillType === 'STRAW' ? 0 : null);
@@ -731,15 +800,87 @@ function projectedClusterMonths(c) {
     return months;
 }
 
-// A cluster's litres over the coming in-game year (before AFC's scale),
-// summed over its projected months — so calves growing up and cows calving
-// count, as in AnimalFoodCalculator's yearly figure. Food includes the EAS
-// lactation factor of each month.
-function clusterYearNeed(farm, type, c, needType) {
-    return projectedClusterMonths(c).reduce((sum, s) => {
-        const perHead = getDailyAnimalNeed(c.subType, s.age, needType);
-        return sum + perHead * (needType === 'food' ? clusterFoodFactor(farm, type, s) : 1);
-    }, 0) * c.numAnimals;
+// How a breed has young, by the mods in play. Base game (also with AFC or
+// Animal Package): one young per mother, only into free places, health at
+// least minHealthFactor. EnhancedAnimalSystem: a drawn number per mother from
+// its table (the breed's own animals.xml first, then the mod's per breed, then
+// its default), only after insemination (a male of malePart in the barn, or
+// automatic insemination at inseminationCost a head), half of them males when
+// the breed has a malePart, no cap on places, no health threshold.
+// -> { source, perMother, maleShare, capByPlaces, minHealth, needsInsemination,
+//      insemination, inseminationCost, maxAge, maxAgeDiePercentage, malePart }
+function breedingRules(farm, subType) {
+    const def = ANIMAL_NEEDS_DATA[subType] || {};
+    const repro = getReproductionDef(subType) || def.reproduction || null;
+    const minHealthFactor = repro && parseFloat(repro.minHealthFactor) >= 0 ? parseFloat(repro.minHealthFactor) : 0.75;
+    const base = {
+        source: 'base', perMother: 1, maleShare: 0, capByPlaces: true, minHealth: minHealthFactor * 100,
+        needsInsemination: false, insemination: null, inseminationCost: 0, maxAge: null, maxAgeDiePercentage: 0, malePart: null
+    };
+    let rules = base;
+    const type = animalTypeOf(subType);
+    const eas = easActive(farm) && ANIMAL_MODS.eas.breeding ? ANIMAL_MODS.eas.breeding[type] : null;
+    if (eas) {
+        const pick = key => [def.eas, eas.subTypes[subType], eas.subTypes.default].map(x => x && x[key]).find(v => v !== undefined && v !== null);
+        const dist = pick('offspring');
+        const total = dist ? dist.reduce((s, k) => s + k.p, 0) : 0;
+        const malePart = pick('malePart') || null;
+        rules = {
+            source: 'eas',
+            perMother: total > 0 ? dist.reduce((s, k) => s + k.n * k.p, 0) / total : 1,
+            maleShare: malePart ? 0.5 : 0,
+            capByPlaces: false,
+            minHealth: 0,
+            needsInsemination: true,
+            insemination: pick('insemination') || null,
+            inseminationCost: eas.inseminationCost || 0,
+            maxAge: eas.maxAge || null,
+            maxAgeDiePercentage: eas.maxAgeDiePercentage || 0,
+            malePart
+        };
+    }
+    const measured = measuredOffspring(farm, subType);
+    if (measured) rules = { ...rules, perMother: measured.perMother, measured };
+    return rules;
+}
+
+// EAS: the chance (%) that one animal is in calf after insemination, by the
+// months since it last gave birth (100 before the first), minus 1 per `steps`
+// months past tooOldAge (EAS_AnimalCluster.getInseminationProbability).
+function inseminationChance(rules, s) {
+    if (!rules.insemination) return 100;
+    let p = 100;
+    const byMonth = rules.insemination.byMonth || {};
+    if (s.hadABirth && byMonth[s.monthsSinceLastBirth] !== undefined) p = byMonth[s.monthsSinceLastBirth];
+    else if (s.hadABirth) {
+        const months = Object.keys(byMonth).map(Number).filter(m => m <= s.monthsSinceLastBirth);
+        if (months.length) p = byMonth[Math.max(...months)];
+    }
+    const { tooOldAge, steps } = rules.insemination;
+    if (tooOldAge !== null && steps > 0 && s.age > tooOldAge) p -= Math.ceil((s.age - tooOldAge) / steps);
+    return Math.max(0, Math.min(100, p));
+}
+
+// Young per mother measured on this farm by Farmer Planner Link's birth log,
+// once there's enough of it and only for the animal mods it was measured with.
+const OFFSPRING_MIN_BIRTHS = 3, OFFSPRING_MIN_MOTHERS = 10;
+function animalModsKey(farm) {
+    return ['eas', 'animalPackage'].filter(id => id === 'eas' ? easActive(farm) : !!(ANIMAL_MODS && ANIMAL_MODS.animalPackageXml && ANIMAL_MODS.animalPackageXml.length)).join('+') || 'base';
+}
+function measuredOffspring(farm, subType) {
+    const all = farm && farm.offspringCalibration;
+    const m = all && all[subType];
+    if (!m || m.mods !== animalModsKey(farm)) return null;
+    if (!(m.births >= OFFSPRING_MIN_BIRTHS && m.mothers >= OFFSPRING_MIN_MOTHERS)) return null;
+    return { ...m, perMother: m.young / m.mothers };
+}
+
+// A cluster's litres over the coming in-game year, summed over its projected
+// months — so calves growing up and cows calving count, as in
+// AnimalFoodCalculator's yearly figure (AFC's scale and the EAS lactation
+// factor of each month included, see animalMonthNeed).
+function clusterYearNeed(farm, c, needType) {
+    return projectedClusterMonths(c).reduce((sum, s) => sum + animalMonthNeed(farm, { ...s, subType: c.subType }, needType), 0) * c.numAnimals;
 }
 
 // Output fillTypes that don't depend on how well the animals are fed.
@@ -758,15 +899,14 @@ function buildFeedDemand(farm, plan) {
     const byCategory = {};
     const bySpecies = {};
     let unknownSubTypes = 0;
-    const scale = feedConsumptionScale(farm);
     ((farm && farm.animalBuildings) || []).forEach(b => (b.clusters || []).forEach(c => {
         const type = animalTypeOf(c.subType);
         if (!type || !ANIMAL_NEEDS_DATA[c.subType]) { unknownSubTypes++; return; }
         const s = bySpecies[type] || (bySpecies[type] = { head: 0, food: 0, straw: 0 });
-        const food = clusterYearNeed(farm, type, c, 'food') * scale;
+        const food = clusterYearNeed(farm, c, 'food');
         s.head += c.numAnimals;
         s.food += food;
-        s.straw += clusterYearNeed(farm, type, c, 'straw') * scale;
+        s.straw += clusterYearNeed(farm, c, 'straw');
         // Each barn's own ration splits its food into ingredients.
         const ration = resolveRation(type, plan, b.id);
         if (ration) splitByRecipe(food, ration, byCategory);
@@ -1274,7 +1414,6 @@ function feedBalanceFor(category, balanceRows) {
 // bedding), plus head count per species. foodNow: this month's food, with
 // today's ages (the yearly figures age the herd month by month).
 function buildBarnFeedNeed(building, plan, farm) {
-    const scale = feedConsumptionScale(farm);
     const byCategory = {};
     const heads = {};
     let food = 0, bedding = 0, foodNow = 0;
@@ -1284,10 +1423,10 @@ function buildBarnFeedNeed(building, plan, farm) {
         heads[type] = (heads[type] || 0) + c.numAnimals;
         if (!ANIMAL_NEEDS_DATA[c.subType]) return;
         const ration = resolveRation(type, plan, building.id);
-        const f = clusterYearNeed(farm, type, c, 'food') * scale;
-        const b = clusterYearNeed(farm, type, c, 'straw') * scale;
+        const f = clusterYearNeed(farm, c, 'food');
+        const b = clusterYearNeed(farm, c, 'straw');
         food += f;
-        foodNow += clusterDailyFood(farm, type, c) * scale;
+        foodNow += clusterMonthNeed(farm, c, 'food');
         bedding += b;
         if (ration) splitByRecipe(f, ration, byCategory);
         byCategory.STRAW = (byCategory.STRAW || 0) + b;

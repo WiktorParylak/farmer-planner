@@ -98,6 +98,65 @@ function readEasLactation(mod) {
     return byType;
 }
 
+// EAS breeding rules from the same xmls/*.xml (EAS_AnimalSystem.loadSubTypeValues):
+// per animal type -> { inseminationCost, maxAge, maxAgeDiePercentage,
+// healthEmptyDiePercentage, subTypes: { default | SUBTYPE: { offspring: [{ n, p }],
+// insemination: { byMonth: { monthsSinceLastBirth: % }, tooOldAge, steps }, malePart } } }.
+function readEasBreeding(mod) {
+    const byType = {};
+    const num = (s, name) => { const v = parseFloat(attr(s, name)); return isNaN(v) ? null : v; };
+    mod.list('xmls/').filter(n => n.endsWith('.xml')).forEach(rel => {
+        const xml = readText(mod, rel);
+        if (!xml) return;
+        for (const am of xml.matchAll(/<animal\b([^>]*)>([\s\S]*?)<\/animal>/g)) {
+            const type = (attr(am[1], 'type') || '').toUpperCase();
+            if (!type) continue;
+            const entry = {
+                inseminationCost: num(am[1], 'inseminationCost'),
+                maxAge: num(am[1], 'maxAge'),
+                maxAgeDiePercentage: num(am[1], 'maxAgeDiePercentage'),
+                healthEmptyDiePercentage: num(am[1], 'healthEmptyDiePercentage'),
+                subTypes: {}
+            };
+            for (const st of am[2].matchAll(/<subType\b([^>]*?)(?:\/>|>([\s\S]*?)<\/subType>)/g)) {
+                const name = attr(st[1], 'subType');
+                if (!name) continue;
+                entry.subTypes[name] = parseEasSubTypeBody(st[2] || '', attr(st[1], 'malePart'));
+            }
+            byType[type] = entry;
+        }
+    });
+    return byType;
+}
+
+// <reproduction><key numOfAnimals probability> and <inseminationProbabilities>
+// of one subType (EAS's own files and a breed's animals.xml use the same tags).
+function parseEasSubTypeBody(body, malePart) {
+    const out = {};
+    if (malePart) out.malePart = malePart;
+    // Not the game's self-closing <reproduction minAgeMonth … />.
+    const repro = (body.match(/<reproduction\b(?:[^>]*[^/>])?>([\s\S]*?)<\/reproduction>/) || [])[1];
+    if (repro) {
+        const offspring = [...repro.matchAll(/<key\b[^>]*>/g)]
+            .map(k => ({ n: parseInt(attr(k[0], 'numOfAnimals'), 10), p: parseFloat(attr(k[0], 'probability')) }))
+            .filter(k => !isNaN(k.n) && k.p > 0);
+        if (offspring.length) out.offspring = offspring;
+    }
+    const ins = body.match(/<inseminationProbabilities\b([^>]*)>([\s\S]*?)<\/inseminationProbabilities>/);
+    if (ins) {
+        const byMonth = {};
+        for (const k of ins[2].matchAll(/<key\b[^>]*>/g)) {
+            const m = parseInt(attr(k[0], 'monthSinceLastBirth'), 10);
+            const p = parseFloat(attr(k[0], 'probability'));
+            if (!isNaN(m) && !isNaN(p)) byMonth[m] = p;
+        }
+        const tooOld = parseFloat(attr(ins[1], 'tooOldAge'));
+        const steps = parseFloat(attr(ins[1], 'steps'));
+        out.insemination = { byMonth, tooOldAge: isNaN(tooOld) ? null : tooOld, steps: isNaN(steps) ? null : steps };
+    }
+    return out;
+}
+
 // -> { daysPerPeriod, afc: null | {...}, eas: null | {...}, animalPackageXml: [] }
 // skip: Set of app mod ids switched off for the farm ('afc', 'eas', 'animalPackage').
 function readAnimalMods(careerSavegamePath, skip = new Set()) {
@@ -161,7 +220,7 @@ function readAnimalMods(careerSavegamePath, skip = new Set()) {
         let mod = null;
         try {
             mod = openSaveMod(EAS_MOD);
-            if (mod) out.eas = { lactation: readEasLactation(mod) };
+            if (mod) out.eas = { lactation: readEasLactation(mod), breeding: readEasBreeding(mod) };
         } catch (e) { console.warn('EAS lactation data unreadable', e); }
         finally { if (mod) mod.close(); }
     }
@@ -188,4 +247,4 @@ function easMilkFactor(eas, animalType, cluster) {
     return key && typeof key.milk === 'number' ? key.milk : 0;
 }
 
-module.exports = { readAnimalMods, easFoodFactor, easMilkFactor, afcShearMonths, AFC_FIRST_SHEAR_AGE };
+module.exports = { readAnimalMods, easFoodFactor, easMilkFactor, afcShearMonths, AFC_FIRST_SHEAR_AGE, parseEasSubTypeBody };

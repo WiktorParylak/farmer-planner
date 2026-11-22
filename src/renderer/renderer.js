@@ -8,7 +8,7 @@ const { readFieldSoilFromSave, readFarmlandAreas } = require('./savegame-soil');
 const animalImages = require('./animal-images');
 const modFiles = require('./mod-files');
 const { readMapCrops, readModL10n, readPfSeedRates, readMapAnimalFood } = require('./map-crops');
-const { readAnimalMods, easFoodFactor, easMilkFactor, afcShearMonths, AFC_FIRST_SHEAR_AGE } = require('./animal-mods');
+const { readAnimalMods, easFoodFactor, easMilkFactor, afcShearMonths, AFC_FIRST_SHEAR_AGE, parseEasSubTypeBody } = require('./animal-mods');
 const { readMoistureSystem, moistureYieldFactor } = require('./moisture-mod');
 const { DEV_FARM_ID, buildDevFarm } = require('./dev-farm');
 const { TRANSLATIONS, MONTH_TRANSLATIONS, CROP_NAME_TRANSLATIONS, ANIMAL_SPECIES_TRANSLATIONS, PRODUCTION_FILLTYPE_TRANSLATIONS } = require('./translations');
@@ -1871,8 +1871,8 @@ window.openHubPanel = function (type) {
                 const type = animalTypeOf(c.subType);
                 if (!type || !ANIMAL_NEEDS_DATA[c.subType]) return;
                 const ration = resolveRation(type, feedPlan, b.id);
-                if (ration) splitByRecipe(clusterDailyFood(farm, type, c), ration, farmDailyByCat);
-                farmDailyByCat.STRAW = (farmDailyByCat.STRAW || 0) + clusterDailyNeed(c, 'straw');
+                if (ration) splitByRecipe(clusterDayNeed(farm, c, 'food'), ration, farmDailyByCat);
+                farmDailyByCat.STRAW = (farmDailyByCat.STRAW || 0) + clusterDayNeed(farm, c, 'straw');
             }));
             let anyProductionFound = false;
 
@@ -1900,15 +1900,16 @@ window.openHubPanel = function (type) {
                 building.clusters.forEach(c => {
                     if (!ANIMAL_NEEDS_DATA[c.subType]) { needsKnownForAll = false; return; }
                     const animalType = animalTypeOf(c.subType);
-                    // EAS lactation: same food factor as the feed planner.
-                    const clusterFood = clusterDailyFood(farm, animalType, c);
+                    const clusterFood = clusterDayNeed(farm, c, 'food');
                     if (animalType) foodByType[animalType] = (foodByType[animalType] || 0) + clusterFood;
                     dailyNeed.food += clusterFood;
-                    dailyNeed.water += clusterDailyNeed(c, 'water');
-                    dailyNeed.straw += clusterDailyNeed(c, 'straw');
+                    dailyNeed.water += clusterDayNeed(farm, c, 'water');
+                    dailyNeed.straw += clusterDayNeed(farm, c, 'straw');
 
                     addClusterOutput(farm, building, c, feedPlan, dailyOutput);
                 });
+                // addClusterOutput gives a month.
+                Object.keys(dailyOutput).forEach(ft => { dailyOutput[ft] /= feedDaysPerPeriod(farm); });
                 if (Object.keys(dailyOutput).length > 0) anyProductionFound = true;
 
                 const combinedFoodLevel = building.food.reduce((s, f) => s + f.level, 0);
@@ -2032,7 +2033,7 @@ window.openHubPanel = function (type) {
                 card += `</section>`;
 
                 // --- How the barn is doing: productivity, straw, water ---
-                const care = barnCareInfo(building);
+                const care = barnCareInfo(building, modEnabled('manureForAll'), farm);
                 const careClass = v => (v < 3 ? 'feed-days--critical' : (v < 7 ? 'feed-days--warning' : 'feed-days--ok'));
                 const careDays = v => (v === null ? '' : `<span class="barn-stat-days ${careClass(v)}">${t('todayFeedDays').replace('{n}', Math.max(0, Math.floor(v)))}</span>`);
                 card += `<section class="barn-panel barn-panel--care">
@@ -4286,6 +4287,23 @@ function parseAnimalNeedsXml(xmlText) {
         if (Object.keys(production).length > 0) entry.production = production;
         const reproEl = subTypeEl.querySelector(':scope > reproduction');
         if (reproEl) entry.reproduction = animalImages.parseReproduction(reproEl.outerHTML);
+        // Money per animal by age, and the ages the dealer sells
+        // (<visuals><visual minAge canBeBought>; no attribute = can be bought).
+        const prices = {};
+        ['buyPrice', 'sellPrice', 'transportPrice'].forEach(tag => {
+            const curve = readCurve(subTypeEl, tag);
+            if (curve.length) prices[tag] = curve;
+        });
+        if (Object.keys(prices).length > 0) entry.prices = prices;
+        const buyAges = [...new Set(Array.from(subTypeEl.querySelectorAll(':scope > visuals > visual'))
+            .filter(v => v.getAttribute('canBeBought') !== 'false')
+            .map(v => parseFloat(v.getAttribute('minAge')))
+            .filter(a => !isNaN(a)))].sort((a, b) => a - b);
+        if (buyAges.length) entry.buyAges = buyAges;
+        // EnhancedAnimalSystem reads a breed's own offspring table and male breed
+        // from here before its defaults (originalSubTypeValues).
+        const eas = parseEasSubTypeBody(subTypeEl.innerHTML, subTypeEl.getAttribute('malePart'));
+        if (Object.keys(eas).length) entry.eas = eas;
         needs[subType] = entry;
     });
 
@@ -4328,15 +4346,9 @@ function addClusterOutput(farm, building, c, feedPlan, into) {
     if (!def || !def.production) return;
     const animalType = animalTypeOf(c.subType);
     const ration = animalType ? resolveRation(animalType, feedPlan, building.id) : null;
-    // The ration's productionWeight scales milk/eggs/wool the way
-    // the game does; manure/slurry don't depend on the feed.
-    const outputFactor = ration ? ration.efficiency / 100 : 1;
-    const scale = feedOutputScale(farm);
     Object.keys(def.production).forEach(fillType => {
-        const rate = getDailyAnimalProduction(c.subType, c.age, fillType);
-        const factor = (FEED_UNSCALED_OUTPUT.includes(fillType) ? 1 : outputFactor)
-            * clusterMilkFactor(farm, animalType, c, fillType) * scale;
-        if (rate > 0) into[fillType] = (into[fillType] || 0) + rate * c.numAnimals * factor;
+        const perHead = animalMonthOutput(farm, c, fillType, ration);
+        if (perHead > 0) into[fillType] = (into[fillType] || 0) + perHead * c.numAnimals;
     });
 }
 
@@ -4756,6 +4768,11 @@ function readGameSave(pathToFile) {
                     clusters: [], food: [], production: []
                 };
                 if (barnUsesNoStraw(building.name, pathToFile)) building.noStraw = true;
+                // Price, daily upkeep and capacity from the building's own XML.
+                const placeableInfo = barnPlaceableInfo(building.name, pathToFile);
+                if (placeableInfo) building.placeable = placeableInfo;
+                // EnhancedAnimalSystem: the barn inseminates by itself (paid per head).
+                if (clustersEl.getAttribute('automaticInsemination') === 'true') building.autoInsemination = true;
                 const husbandryEl = placeable.querySelector('husbandry');
                 const productivity = husbandryEl ? parseFloat(husbandryEl.getAttribute('globalProductionFactor')) : NaN;
                 if (isFinite(productivity)) building.productivity = productivity;

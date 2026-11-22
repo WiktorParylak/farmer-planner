@@ -17,6 +17,7 @@ Polska wersja listy zmian, pokazywana w aplikacji w oknie „Co nowego”. Wersj
 - **Bez obcych ras z AnimalFoodCalculator**: gdy źródłem jest własny animals.xml moda, rasy, których gra nie wczytała (alpaki, krowy Charolaise i inne z cudzych map), nie pojawiają się już w Normach rasy.
 - **Skalowanie mapy z 16-bitową warstwą GRLE**: mapy z nieużywanym 16-bitowym plikiem warstwy (np. `infoLayer_farmland.grle` w Kolonii 2026) kończyły skalowanie komunikatem o uszkodzonym pliku i nic nie zapisywały. Taki plik jest teraz oznaczony jako *Nieznany format pliku* i pominięty, a reszta się skaluje.
 
+- **Te same liczby paszy i produkcji wszędzie**: dzienne zapotrzebowanie budynku na paszę, wodę i słomę, na ile dni wystarczy koryto i zapas farmy, dzienna produkcja i ostrzeżenia o paszy na ekranie *Dziś* są liczone jednym sposobem, tym samym co w planerze paszy. W zapisach z więcej niż jednym dniem w miesiącu (i z mnożnikiem AnimalFoodCalculator) widok Zwierzęta liczył cały miesiąc jako dzień; teraz dzieli przez liczbę dni w miesiącu, więc jego liczby mogą wyjść niższe, a koryto wystarczy na dłużej niż wcześniej.
 ## 0.11.3 — 2026-11-14
 
 **Nowe**

@@ -115,7 +115,12 @@
           "value": 100
         }
       ]
-    }
+    },
+    "buyAges": [
+      0,
+      6,
+      18
+    ]
   },
   "COW_HOLSTEIN": {
     "food": [
@@ -233,7 +238,12 @@
           "value": 100
         }
       ]
-    }
+    },
+    "buyAges": [
+      0,
+      6,
+      18
+    ]
   },
   "COW_ANGUS": {
     "food": [
@@ -337,7 +347,12 @@
           "value": 100
         }
       ]
-    }
+    },
+    "buyAges": [
+      0,
+      6,
+      18
+    ]
   },
   "COW_LIMOUSIN": {
     "food": [
@@ -441,7 +456,12 @@
           "value": 100
         }
       ]
-    }
+    },
+    "buyAges": [
+      0,
+      6,
+      18
+    ]
   },
   "COW_WATERBUFFALO": {
     "food": [
@@ -559,7 +579,12 @@
           "value": 100
         }
       ]
-    }
+    },
+    "buyAges": [
+      0,
+      6,
+      18
+    ]
   },
   "COW_HIGHLAND_CATTLE": {
     "food": [
@@ -663,7 +688,12 @@
           "value": 100
         }
       ]
-    }
+    },
+    "buyAges": [
+      0,
+      6,
+      18
+    ]
   },
   "PIG_LANDRACE": {
     "food": [
@@ -755,7 +785,11 @@
           "value": 50
         }
       ]
-    }
+    },
+    "buyAges": [
+      0,
+      3
+    ]
   },
   "PIG_BLACK_PIED": {
     "food": [
@@ -847,7 +881,11 @@
           "value": 50
         }
       ]
-    }
+    },
+    "buyAges": [
+      0,
+      3
+    ]
   },
   "PIG_BERKSHIRE": {
     "food": [
@@ -939,7 +977,11 @@
           "value": 50
         }
       ]
-    }
+    },
+    "buyAges": [
+      0,
+      3
+    ]
   },
   "SHEEP_LANDRACE": {
     "food": [
@@ -1020,7 +1062,12 @@
           "value": 50
         }
       ]
-    }
+    },
+    "buyAges": [
+      0,
+      3,
+      8
+    ]
   },
   "SHEEP_STEINSCHAF": {
     "food": [
@@ -1101,7 +1148,12 @@
           "value": 50
         }
       ]
-    }
+    },
+    "buyAges": [
+      0,
+      3,
+      8
+    ]
   },
   "SHEEP_SWISS_MOUNTAIN": {
     "food": [
@@ -1182,7 +1234,12 @@
           "value": 50
         }
       ]
-    }
+    },
+    "buyAges": [
+      0,
+      3,
+      8
+    ]
   },
   "SHEEP_BLACK_WELSH": {
     "food": [
@@ -1263,7 +1320,12 @@
           "value": 50
         }
       ]
-    }
+    },
+    "buyAges": [
+      0,
+      3,
+      8
+    ]
   },
   "GOAT": {
     "food": [
@@ -1344,7 +1406,12 @@
           "value": 50
         }
       ]
-    }
+    },
+    "buyAges": [
+      0,
+      3,
+      8
+    ]
   },
   "HORSE_GRAY": {
     "food": [
@@ -1426,7 +1493,10 @@
           "value": 300
         }
       ]
-    }
+    },
+    "buyAges": [
+      0
+    ]
   },
   "HORSE_PINTO": {
     "food": [
@@ -1508,7 +1578,10 @@
           "value": 300
         }
       ]
-    }
+    },
+    "buyAges": [
+      0
+    ]
   },
   "HORSE_PALOMINO": {
     "food": [
@@ -1590,7 +1663,10 @@
           "value": 300
         }
       ]
-    }
+    },
+    "buyAges": [
+      0
+    ]
   },
   "HORSE_CHESTNUT": {
     "food": [
@@ -1672,7 +1748,10 @@
           "value": 300
         }
       ]
-    }
+    },
+    "buyAges": [
+      0
+    ]
   },
   "HORSE_BAY": {
     "food": [
@@ -1754,7 +1833,10 @@
           "value": 300
         }
       ]
-    }
+    },
+    "buyAges": [
+      0
+    ]
   },
   "HORSE_BLACK": {
     "food": [
@@ -1836,7 +1918,10 @@
           "value": 300
         }
       ]
-    }
+    },
+    "buyAges": [
+      0
+    ]
   },
   "HORSE_SEAL_BROWN": {
     "food": [
@@ -1918,7 +2003,10 @@
           "value": 300
         }
       ]
-    }
+    },
+    "buyAges": [
+      0
+    ]
   },
   "HORSE_DUN": {
     "food": [
@@ -2000,7 +2088,10 @@
           "value": 300
         }
       ]
-    }
+    },
+    "buyAges": [
+      0
+    ]
   },
   "CHICKEN": {
     "food": [
@@ -2064,7 +2155,11 @@
           "value": 5
         }
       ]
-    }
+    },
+    "buyAges": [
+      0,
+      6
+    ]
   },
   "CHICKEN_ROOSTER": {
     "food": [
@@ -2108,6 +2203,9 @@
           "value": 1
         }
       ]
-    }
+    },
+    "buyAges": [
+      0
+    ]
   }
 }

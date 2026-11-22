@@ -250,7 +250,7 @@ function todayLowFeedBarns(farm) {
         let daily = 0;
         b.clusters.forEach(c => {
             const type = animalTypeOf(c.subType);
-            if (type && ANIMAL_NEEDS_DATA[c.subType]) daily += clusterDailyFood(farm, type, c);
+            if (type && ANIMAL_NEEDS_DATA[c.subType]) daily += clusterDayNeed(farm, c, 'food');
         });
         if (!(daily > 0)) return;
         const level = (b.food || []).reduce((s, f) => s + (f.level || 0), 0);
@@ -262,7 +262,7 @@ function todayLowFeedBarns(farm) {
 
 // Barns short of straw or water, or with poor health or productivity.
 function todayBarnCare(farm) {
-    return (farm.animalBuildings || []).map(building => ({ building, issues: barnCareInfo(building).issues })).filter(x => x.issues.length);
+    return (farm.animalBuildings || []).map(building => ({ building, issues: barnCareInfo(building, modEnabled('manureForAll'), farm).issues })).filter(x => x.issues.length);
 }
 
 function todayBarnIssueText(issue) {

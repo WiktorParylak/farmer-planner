@@ -17,6 +17,7 @@ All notable changes to Farmer Planner. Installers for every version are on the [
 - **No foreign breeds from AnimalFoodCalculator**: with the mod's own animals.xml as the reference, breeds the game hasn't loaded (alpacas, Charolais and other cows of other maps) no longer show up in Breed norms.
 - **Map scaling with a 16-bit GRLE layer**: maps carrying an unused 16-bit layer file (such as `infoLayer_farmland.grle` in Kolonia 2026) stopped scaling with a broken-file message and kept nothing. Such a file is now marked *Unknown file format* and left out, and the rest scales.
 
+- **The same food and output figures everywhere**: a barn's daily food, water and straw, the days its trough and the farm's stock last, its daily output and Today's low-feed warnings now come from one calculation, the same as the feed planner's. On saves with more than one day per month (and AnimalFoodCalculator's scale) the Animals view counted a whole month as a day; it now divides by the days per month, so its figures can come out lower and the days a trough lasts longer than before.
 ## 0.11.3 — 2026-11-14
 
 **New**
