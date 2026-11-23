@@ -115,7 +115,10 @@ function afcEdLoad(zip) {
 function afcEdOpen(opts = {}) {
     const view = document.getElementById('afced-view');
     if (!view) return;
+    // Hide whichever screen is open (start screen or a farm) and remember it for the way back.
+    afcEd.returnTo = plannerView && plannerView.style.display !== 'none' && currentFarmId != null ? 'planner' : 'dashboard';
     if (dashboardView) dashboardView.style.display = 'none';
+    if (plannerView) plannerView.style.display = 'none';
     view.hidden = false;
     afcEd.message = null;
     afcEd.fromPlanner = !!opts.fromPlanner;
@@ -269,8 +272,11 @@ async function afcEdClose() {
     afcEd.edits = {};
     afcEd.undo = [];
     document.getElementById('afced-view').hidden = true;
-    if (dashboardView) dashboardView.style.display = 'flex';
-    if (afcEd.fromPlanner && typeof showPlannerView === 'function' && getCurrentFarm()) showPlannerView('breednorms');
+    // Back to the screen it was opened from — never the start screen over an open farm.
+    if (afcEd.returnTo === 'planner' && currentFarmId != null && plannerView) {
+        plannerView.style.display = 'flex';
+        if (afcEd.fromPlanner && typeof showPlannerView === 'function' && getCurrentFarm()) showPlannerView('breednorms');
+    } else if (dashboardView) dashboardView.style.display = 'flex';
 }
 
 // Undo: the edits as they were before each change.

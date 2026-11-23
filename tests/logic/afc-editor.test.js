@@ -440,3 +440,39 @@ test('AFC editor: the breeding planner opens it, with an explanation the first t
         setSetting('afcEditorFarm', null);
     }
 });
+
+test('AFC editor: closing it goes back to the open farm, not the start screen over it', async () => {
+    const farm = await freshFarm();
+    const zip = await FT.fakeAfcZip();
+    try {
+        afcEdOpen({ farmId: farm.id, fromPlanner: true });
+        assert.strictEqual(plannerView.style.display, 'none', 'the farm is hidden behind the editor');
+        assert.strictEqual(dashboardView.style.display, 'none');
+        afcEd.edits = {};
+        await afcEdClose();
+        assert.strictEqual(plannerView.style.display, 'flex', 'the farm is back');
+        assert.strictEqual(dashboardView.style.display, 'none', 'the start screen stays hidden');
+
+        // Opened from the start screen, it goes back there.
+        const farmId = currentFarmId;
+        plannerView.style.display = 'none';
+        dashboardView.style.display = 'flex';
+        currentFarmId = null;
+        try {
+            afcEdOpen({ farmId });
+            afcEd.edits = {};
+            await afcEdClose();
+            assert.strictEqual(dashboardView.style.display, 'flex');
+            assert.strictEqual(plannerView.style.display, 'none');
+        } finally {
+            currentFarmId = farmId;
+            dashboardView.style.display = 'none';
+            plannerView.style.display = 'flex';
+        }
+    } finally {
+        afcEd.edits = {};
+        if (!document.getElementById('afced-view').hidden) await afcEdClose();
+        setSetting('afcEditorFarm', null);
+        fs.rmSync(zip, { force: true });   // the mod manager's test counts the mods folder
+    }
+});
