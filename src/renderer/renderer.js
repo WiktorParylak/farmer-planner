@@ -1208,6 +1208,18 @@ function startBarnRename(btn) {
     input.addEventListener('blur', () => finish(true));
 }
 
+// The barn's straw switch, with a note when it differs from what was found.
+function barnStrawToggleHtml(farm, building) {
+    const on = barnGetsStraw(farm, building);
+    const own = !!(farm.barnStraw && typeof farm.barnStraw[building.id] === 'boolean');
+    const note = own ? (barnStrawDefault(building) ? t('barnStrawOffNote') : t('barnStrawOnNote')) : (on ? '' : t('barnStrawNoneFound'));
+    return `<label class="barn-straw-toggle">
+            <input type="checkbox" class="barn-straw-check" data-building="${escapeHtml(String(building.id))}" ${on ? 'checked' : ''}>
+            <span>${t('barnStrawToggle')}</span>
+        </label>
+        ${note ? `<p class="barn-straw-note">${note}${own ? ` <button type="button" class="barn-straw-reset" data-building="${escapeHtml(String(building.id))}">${t('barnStrawReset')}</button>` : ''}</p>` : ''}`;
+}
+
 function wireBarnPanel(bodyEl) {
     bodyEl.querySelectorAll('.barn-rename-btn').forEach(btn => btn.addEventListener('click', e => {
         e.stopPropagation();
@@ -1237,6 +1249,25 @@ function wireBarnPanel(bodyEl) {
         const barn = ((getCurrentFarm() || {}).animalBuildings || []).find(b => String(b.id) === btn.dataset.building);
         if (barn) livestockLastBarn = barn.id;
         openLivestockTab('feed');
+    }));
+    const strawBarn = el => {
+        const farm = getAllFarms().find(f => f.id === currentFarmId);
+        const barn = farm && (farm.animalBuildings || []).find(b => String(b.id) === el.dataset.building);
+        return barn ? { farm, barn } : null;
+    };
+    bodyEl.querySelectorAll('.barn-straw-check').forEach(el => el.addEventListener('change', () => {
+        const x = strawBarn(el);
+        if (!x) return;
+        setBarnStraw(x.farm, x.barn, el.checked);
+        saveFarmData(x.farm);
+        rerenderAnimalsKeepScroll();
+    }));
+    bodyEl.querySelectorAll('.barn-straw-reset').forEach(el => el.addEventListener('click', () => {
+        const x = strawBarn(el);
+        if (!x || !x.farm.barnStraw) return;
+        delete x.farm.barnStraw[x.barn.id];
+        saveFarmData(x.farm);
+        rerenderAnimalsKeepScroll();
     }));
     bodyEl.querySelectorAll('.barn-switch').forEach(btn => btn.addEventListener('click', () => {
         const barn = ((getCurrentFarm() || {}).animalBuildings || []).find(b => String(b.id) === btn.dataset.building);
@@ -1950,7 +1981,7 @@ window.openHubPanel = function (type) {
                 if (!type || !ANIMAL_NEEDS_DATA[c.subType]) return;
                 const ration = resolveRation(type, feedPlan, b.id);
                 if (ration) splitByRecipe(clusterDayNeed(farm, c, 'food'), ration, farmDailyByCat);
-                farmDailyByCat.STRAW = (farmDailyByCat.STRAW || 0) + clusterDayNeed(farm, c, 'straw');
+                if (barnGetsStraw(farm, b)) farmDailyByCat.STRAW = (farmDailyByCat.STRAW || 0) + clusterDayNeed(farm, c, 'straw');
             }));
             let anyProductionFound = false;
 
@@ -1968,6 +1999,7 @@ window.openHubPanel = function (type) {
                 // right point on its breed's curve (from an imported
                 // animals.xml — see Settings).
                 const dailyNeed = { food: 0, water: 0, straw: 0 };
+                const getsStraw = barnGetsStraw(farm, building);
                 let needsKnownForAll = hasAnyNeedsData;
                 // Estimated daily output (milk/eggs/wool/...), summed the
                 // same way — only populated for breeds whose imported
@@ -1982,7 +2014,7 @@ window.openHubPanel = function (type) {
                     if (animalType) foodByType[animalType] = (foodByType[animalType] || 0) + clusterFood;
                     dailyNeed.food += clusterFood;
                     dailyNeed.water += clusterDayNeed(farm, c, 'water');
-                    dailyNeed.straw += clusterDayNeed(farm, c, 'straw');
+                    if (getsStraw) dailyNeed.straw += clusterDayNeed(farm, c, 'straw');
 
                     addClusterOutput(farm, building, c, feedPlan, dailyOutput);
                 });
@@ -2130,6 +2162,7 @@ window.openHubPanel = function (type) {
                 if (care.water.level !== null) card += statRow('WATER', formatFillType('WATER'), `${num(care.water.level)} l${careDays(care.water.days)}`);
                 card += `</div>`;
                 if (care.water.level === null && care.water.daily > 0) card += `<p class="barn-empty">${t('barnWaterNotSaved')}</p>`;
+                card += barnStrawToggleHtml(farm, building);
                 card += `</section>`;
 
                 // --- Daily need ---
@@ -4445,7 +4478,10 @@ function addClusterOutput(farm, building, c, feedPlan, into) {
     if (!def || !def.production) return;
     const animalType = animalTypeOf(c.subType);
     const ration = animalType ? resolveRation(animalType, feedPlan, building.id) : null;
+    // Manure comes from the straw bedding: a barn without straw gives none.
+    const straw = barnGetsStraw(farm, building);
     Object.keys(def.production).forEach(fillType => {
+        if (fillType === 'MANURE' && !straw) return;
         const perHead = animalMonthOutput(farm, c, fillType, ration);
         if (perHead > 0) into[fillType] = (into[fillType] || 0) + perHead * c.numAnimals;
     });

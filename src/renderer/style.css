@@ -3285,6 +3285,39 @@ th.is-sortable[aria-sort="descending"]::after {
   color: var(--color-ink-faint);
 }
 
+/* Barn: does it get straw bedding (player's switch). */
+.barn-straw-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.barn-straw-toggle input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--color-primary);
+  cursor: pointer;
+}
+
+.barn-straw-note {
+  margin: 4px 0 0;
+  font-size: var(--fs-md);
+  color: var(--color-ink-soft);
+}
+
+.barn-straw-reset {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--color-primary);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
 .feed-headline {
   display: flex;
   align-items: flex-start;

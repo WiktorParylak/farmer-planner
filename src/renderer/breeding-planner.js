@@ -146,6 +146,8 @@ function breedPlanContext(farm, subType, barnKey) {
         minBreedAge: repro && repro.supported !== false ? parseFloat(repro.minAgeMonth) || 0 : null,
         pregnancyMonths: repro && repro.supported !== false ? parseFloat(repro.durationMonth) || 0 : 0,
         main: breedPlanMainProduct(subType),
+        // Manure comes from straw bedding: none in a barn that gets no straw.
+        straw: !(barn && barn.building) || barnGetsStraw(farm, barn.building),
         health: barn && barn.building ? avgHealthFromBuildings([barn.building]) : null
     };
 }
@@ -203,6 +205,7 @@ function breedPlanLife(ctx, buyAge) {
         if (ctx.feedCost) run.feedCost += food * ctx.feedCost.perLitre;
         run.upkeep += (ctx.upkeepPerPlace || 0) + ctx.buildPerPlace;
         Object.keys(ctx.def.production || {}).forEach(ft => {
+            if (ft === 'MANURE' && !ctx.straw) return;
             const manure = FEED_UNSCALED_OUTPUT.includes(ft);
             const litres = animalMonthOutput(farm, s, ft, ctx.ration) * (manure ? 1 : ctx.productivity);
             if (!(litres > 0)) return;

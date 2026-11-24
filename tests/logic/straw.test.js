@@ -60,3 +60,65 @@ test('straw: a barn without straw gets no warning, unless Manure For All gave it
     assert.strictEqual(issue(barn(), false), true);
     assert.strictEqual(issue(barn({ noStraw: true }), true), true);
 });
+
+test('straw: the player switches straw per barn, the default follows what was found', async () => {
+    const farm = await freshFarm();
+    const saved = ANIMAL_NEEDS_DATA;
+    try {
+        ANIMAL_NEEDS_DATA = copy(DEFAULT_ANIMALS);
+        const barn = { id: 'b1', clusters: [strawCow], food: [], production: [] };
+        const f = { ...farm, animalBuildings: [barn], breedingPlans: [] };
+        const straw = () => buildBarnFeedNeed(barn, getFeedPlan(farm), f).bedding;   // the ration may have straw too
+        const farmStraw = () => buildFeedDemand(f, getFeedPlan(farm)).bySpecies.COW.straw;
+        assert.ok(straw() > 0 && farmStraw() > 0, 'a normal barn takes straw');
+        setBarnStraw(f, barn, false);
+        assert.deepStrictEqual(f.barnStraw, { b1: false });
+        assert.strictEqual(straw(), 0);
+        assert.strictEqual(farmStraw(), 0);
+        assert.strictEqual(barnCareInfo(barn, false, f).straw.daily, 0);
+        setBarnStraw(f, barn, true);
+        assert.deepStrictEqual(f.barnStraw, {}, 'back to the default keeps nothing');
+        barn.noStraw = true;
+        assert.strictEqual(barnGetsStraw(f, barn, false), false, 'found without straw: none by default');
+        assert.strictEqual(straw(), 0);
+        setBarnStraw(f, barn, true);
+        assert.strictEqual(barnGetsStraw(f, barn, false), true, 'the player knows better');
+        assert.ok(straw() > 0);
+    } finally {
+        ANIMAL_NEEDS_DATA = saved;
+    }
+});
+
+test('straw: a barn without straw gives no manure', async () => {
+    const farm = await freshFarm();
+    const saved = ANIMAL_NEEDS_DATA;
+    try {
+        ANIMAL_NEEDS_DATA = copy(DEFAULT_ANIMALS);
+        const barn = { id: 'b1', clusters: [strawCow], food: [], production: [] };
+        const f = { ...farm, animalBuildings: [barn] };
+        const out = () => { const o = {}; addClusterOutput(f, barn, strawCow, getFeedPlan(farm), o); return o; };
+        assert.ok(out().MANURE > 0);
+        f.barnStraw = { b1: false };
+        assert.ok(!out().MANURE, 'no manure');
+        assert.ok(out().LIQUIDMANURE > 0, 'slurry stays');
+    } finally {
+        ANIMAL_NEEDS_DATA = saved;
+    }
+});
+
+test('straw: the barn view has the switch and it is saved with the farm', async () => {
+    const farm = await freshFarm();
+    const barn = farm.animalBuildings.find(b => (b.clusters || []).some(c => animalTypeOf(c.subType) === 'COW'));
+    assert.ok(barn, 'the test farm has cows');
+    showPlannerView('livestock');
+    openAnimalBuilding(barn.id);
+    const box = document.querySelector('#hub-panel-body .barn-straw-check');
+    assert.ok(box && box.checked);
+    box.checked = false;
+    box.dispatchEvent(new Event('change'));
+    assert.strictEqual(getCurrentFarm().barnStraw[barn.id], false);
+    assert.ok(document.querySelector('#hub-panel-body .barn-straw-reset'), 'it says it is your setting');
+    document.querySelector('#hub-panel-body .barn-straw-reset').click();
+    assert.ok(!(barn.id in getCurrentFarm().barnStraw));
+    assert.ok(document.querySelector('#hub-panel-body .barn-straw-check').checked);
+});

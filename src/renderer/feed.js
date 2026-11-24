@@ -733,6 +733,25 @@ function baseBarnsFor(animalType) {
         .sort((a, b) => (a.price || 0) - (b.price || 0));
 }
 
+// Whether a barn gets straw. The player can set it per barn (farm.barnStraw,
+// only where it differs from the default); otherwise a barn found to have no
+// straw storage gets none, unless Manure For All gives every barn one.
+function barnStrawDefault(building, manureForAll = modEnabled('manureForAll')) {
+    return !(building && building.noStraw) || !!manureForAll;
+}
+
+function barnGetsStraw(farm, building, manureForAll = modEnabled('manureForAll')) {
+    const own = farm && farm.barnStraw && building ? farm.barnStraw[building.id] : undefined;
+    return typeof own === 'boolean' ? own : barnStrawDefault(building, manureForAll);
+}
+
+function setBarnStraw(farm, building, on) {
+    if (!farm || !building) return;
+    if (!farm.barnStraw) farm.barnStraw = {};
+    if (on === barnStrawDefault(building)) delete farm.barnStraw[building.id];
+    else farm.barnStraw[building.id] = !!on;
+}
+
 function barnCareInfo(building, manureForAll = modEnabled('manureForAll'), farm = getCurrentFarm()) {
     const clusters = building.clusters || [];
     const known = clusters.length > 0 && clusters.every(c => ANIMAL_NEEDS_DATA[c.subType]);
@@ -748,8 +767,7 @@ function barnCareInfo(building, manureForAll = modEnabled('manureForAll'), farm 
     const heads = clusters.reduce((s, c) => s + c.numAnimals, 0);
     const health = heads ? clusters.reduce((s, c) => s + (c.health || 0) * c.numAnimals, 0) / heads : null;
     const productivity = typeof building.productivity === 'number' ? building.productivity : null;
-    // Manure For All gives every barn a straw storage.
-    const straw = building.noStraw && !manureForAll ? { daily: 0, level: null, days: null } : supply('STRAW');
+    const straw = barnGetsStraw(farm, building, manureForAll) ? supply('STRAW') : { daily: 0, level: null, days: null };
     const water = supply('WATER');
     const issues = [];
     if (straw.days !== null && straw.days < BARN_LOW_DAYS) issues.push({ key: 'straw', days: straw.days });
@@ -922,7 +940,7 @@ function buildFeedDemand(farm, plan) {
         const food = clusterYearNeed(farm, c, 'food');
         s.head += c.numAnimals;
         s.food += food;
-        s.straw += clusterYearNeed(farm, c, 'straw');
+        if (barnGetsStraw(farm, b)) s.straw += clusterYearNeed(farm, c, 'straw');
         // Each barn's own ration splits its food into ingredients.
         const ration = resolveRation(type, plan, b.id);
         if (ration) splitByRecipe(food, ration, byCategory);
@@ -937,7 +955,8 @@ function buildFeedDemand(farm, plan) {
         s.head += p.heads;
         s.planned = (s.planned || 0) + p.heads;
         s.food += food;
-        s.straw += breedingPlanYearNeed(farm, p, 'straw');
+        const planBarn = p.barnId != null ? (farm.animalBuildings || []).find(b => String(b.id) === String(p.barnId)) : null;
+        if (!planBarn || barnGetsStraw(farm, planBarn)) s.straw += breedingPlanYearNeed(farm, p, 'straw');
         const ration = resolveRation(type, plan, p.barnId != null ? p.barnId : undefined);
         if (ration) splitByRecipe(food, ration, byCategory);
     });
@@ -1502,6 +1521,7 @@ function buildBarnFeedNeed(building, plan, farm) {
     const byCategory = {};
     const heads = {};
     let food = 0, bedding = 0, foodNow = 0;
+    const straw = barnGetsStraw(farm, building);
     (building.clusters || []).forEach(c => {
         const type = animalTypeOf(c.subType);
         if (!type) return;
@@ -1509,12 +1529,12 @@ function buildBarnFeedNeed(building, plan, farm) {
         if (!ANIMAL_NEEDS_DATA[c.subType]) return;
         const ration = resolveRation(type, plan, building.id);
         const f = clusterYearNeed(farm, c, 'food');
-        const b = clusterYearNeed(farm, c, 'straw');
+        const b = straw ? clusterYearNeed(farm, c, 'straw') : 0;
         food += f;
         foodNow += clusterMonthNeed(farm, c, 'food');
         bedding += b;
         if (ration) splitByRecipe(f, ration, byCategory);
-        byCategory.STRAW = (byCategory.STRAW || 0) + b;
+        if (b > 0) byCategory.STRAW = (byCategory.STRAW || 0) + b;
     });
     return { byCategory, heads, food, bedding, foodNow };
 }
