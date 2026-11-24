@@ -295,7 +295,7 @@ function feedPickFillTypes() {
 // ingredients that picked it and its usual category, so nothing counts twice.
 const feedRoutesByPlan = new WeakMap();
 function feedPickRoutes(farm, plan) {
-    if (!plan || !plan.customFeeds.some(f => (f.ingredients || []).some(i => isFeedPickKey(feedIngredientKey(i))))) return null;
+    if (!plan || !(plan.customFeeds.some(f => (f.ingredients || []).some(i => isFeedPickKey(feedIngredientKey(i)))) || feedPlanHasBasePicks(plan))) return null;
     if (feedRoutesByPlan.has(plan)) return feedRoutesByPlan.get(plan);
     const need = buildFeedDemand(farm, plan).byCategory;
     const weights = {};
@@ -313,6 +313,30 @@ function feedPickRoutes(farm, plan) {
     return routes;
 }
 
+// Crops picked for a built-in ration's ingredient (chickens' grain: wheat
+// only), per species: plan.basePicks = { [type]: { [category]: [fillTypes] } }.
+function feedPlanHasBasePicks(plan) {
+    return Object.values(plan.basePicks || {}).some(cats => Object.values(cats || {}).some(l => l && l.length));
+}
+function feedBasePicks(plan, type, category) {
+    const l = plan.basePicks && plan.basePicks[type] && plan.basePicks[type][category];
+    return Array.isArray(l) ? l.filter(ft => FEED_FILLTYPE_NAME.test(ft)) : [];
+}
+function setFeedBasePicks(plan, type, category, fillTypes) {
+    const list = [...new Set(fillTypes)].filter(ft => FEED_FILLTYPE_NAME.test(ft)).sort();
+    plan.basePicks = plan.basePicks || {};
+    const cats = { ...(plan.basePicks[type] || {}) };
+    if (list.length) cats[category] = list; else delete cats[category];
+    if (Object.keys(cats).length) plan.basePicks[type] = cats; else delete plan.basePicks[type];
+}
+// What a built-in ration's ingredient can be picked from: the farm's crops
+// of its category (grain: wheat, barley, rye…), else everything pickable.
+function feedBasePickOptions(category) {
+    const all = feedPickFillTypes();
+    const own = all.filter(ft => FEED_FILLTYPE_CATEGORY[ft] === category);
+    return own.length ? own : all;
+}
+
 function defaultRationFor(type) {
     return Object.keys(ANIMAL_FOOD_GROUPS[type] || {})[0] || '';
 }
@@ -325,6 +349,7 @@ function getFeedPlan(farm) {
         // A barn without its own choice uses the species' ration above.
         barnRations: JSON.parse(JSON.stringify(saved.barnRations || {})),
         customFeeds: Array.isArray(saved.customFeeds) ? saved.customFeeds : [],
+        basePicks: JSON.parse(JSON.stringify(saved.basePicks && typeof saved.basePicks === 'object' ? saved.basePicks : {})),
         // The farm's TMR shares (tmrShares — the old fixed `tmr` key is
         // ignored), kept only while they fit the map's recipe.
         tmr: validTmrShares(saved.tmrShares) || defaultTmrShares(),
@@ -458,7 +483,10 @@ function resolveRation(type, plan, barnId) {
     if (!g) return null;
     const ingredients = g.tmr
         ? Object.keys(plan.tmr).map(category => ({ category, pct: parseFloat(plan.tmr[category]) || 0 }))
-        : g.ingredients;
+        : g.ingredients.map(i => {
+            const picks = FEED_PICK_CATEGORIES.includes(i.category) ? feedBasePicks(plan, type, i.category) : [];
+            return picks.length ? { ...i, fillTypes: picks } : i;
+        });
     return { id, name: t('feedRation_' + id), efficiency: g.efficiency, ingredients, tmr: !!g.tmr };
 }
 
@@ -1749,6 +1777,8 @@ function renderFeedPlanPanel(titleEl, bodyEl, modalEl) {
                     <button type="button" class="feed-ration-tool feed-ration-tool--danger feed-custom-delete" data-id="${f.id}" title="${t('notesDelete')}"><i class="fa-solid fa-trash-can" aria-hidden="true"></i></button></div>`;
             });
             html += `<button type="button" class="feed-ration-tile feed-ration-tile--new feed-custom-new" data-type="${type}"><i class="fa-solid fa-plus" aria-hidden="true"></i> ${t('feedCustomNew')}</button></div>`;
+            // A built-in ration: which crops its grain (protein…) is.
+            if (ration && !ration.custom && !ration.mixer && !ration.tmr) html += renderFeedBasePicks(type, ration);
             // Mixer ration: say which recipe the crop needs below follow.
             if (ration && ration.mixer) {
                 const r = ration.mixer.recipe;
@@ -2373,6 +2403,22 @@ function renderFeedPicks(ing, idx, pickNames) {
     </details>`;
 }
 
+// A built-in ration's pickable ingredients: which crops the barn gets, ticked
+// from the farm's crops of that category (none ticked = the whole category).
+function renderFeedBasePicks(type, ration) {
+    return ration.ingredients.filter(i => FEED_PICK_CATEGORIES.includes(i.category)).map(i => {
+        const picks = i.fillTypes || [];
+        const options = [...feedBasePickOptions(i.category), ...picks].filter((ft, n, a) => a.indexOf(ft) === n)
+            .map(ft => ({ ft, name: feedFillTypeName(ft) })).sort((a, b) => a.name.localeCompare(b.name, currentLang));
+        const label = t('feedCat_' + i.category).replace(/\s*\(.*\)\s*$/, '');
+        return `<div class="feed-base-picks" data-type="${type}" data-cat="${i.category}">
+            <span class="feed-base-picks-label">${escapeHtml(t('feedBasePicks').replace('{ingredient}', label))}</span>
+            <div class="feed-picks-list">${options.map(o => `<label class="feed-pick"><input type="checkbox" class="feed-base-pick" value="${escapeHtml(o.ft)}" ${picks.includes(o.ft) ? 'checked' : ''}>${escapeHtml(o.name)}</label>`).join('')}</div>
+            <p class="settings-hint">${t('feedBasePicksHint')}</p>
+        </div>`;
+    }).join('');
+}
+
 // { key: percent } -> the same rounded to 0.1 %, adding up to exactly 100
 // (largest remainder), so a list of shares never reads 99.9 % in total.
 function sharesTo100(shares) {
@@ -2488,6 +2534,10 @@ function wireFeedPlanPanel(bodyEl) {
             if (e.target === el && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); pick(); }
         });
     });
+    bodyEl.querySelectorAll('.feed-base-picks').forEach(box => box.querySelectorAll('.feed-base-pick').forEach(el => el.addEventListener('change', () => {
+        const ticked = [...box.querySelectorAll('.feed-base-pick:checked')].map(i => i.value);
+        update(p => setFeedBasePicks(p, box.dataset.type, box.dataset.cat, ticked));
+    })));
     const tmrBox = bodyEl.querySelector('.tmr-shares');
     if (tmrBox) {
         const readShares = () => Object.fromEntries([...tmrBox.querySelectorAll('.tmr-share-input')].map(i => [i.dataset.cat, parseFloat(i.value) || 0]));

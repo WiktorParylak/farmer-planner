@@ -6392,6 +6392,15 @@ select:focus-visible,
   cursor: pointer;
 }
 
+/* A built-in ration's crops (chickens' grain), under the ration tiles. */
+.feed-base-picks {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 4px 0 12px;
+}
+.feed-base-picks-label { font-weight: 600; font-size: var(--fs-sm); }
+.feed-base-picks .settings-hint { margin: 0; }
 .feed-picks-list {
   display: flex;
   flex-wrap: wrap;

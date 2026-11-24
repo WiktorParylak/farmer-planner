@@ -80,3 +80,42 @@ test('livestock: a barn starts with how long its supplies last, then the herd, r
     assert.ok(rows.includes(formatFillType('FOOD')) && rows.includes(formatFillType('LIQUIDMANURE')), rows.join(', '));
     assert.ok(!card.querySelector('.barn-panel'), 'the old panels are gone');
 });
+
+test('livestock: a built-in ration\'s grain can be one crop, picked in the feed tab', async () => {
+    const farm = await freshFarm();
+    // The coop on the built-in grain ration (the test farm gives it a custom feed).
+    let plan = getFeedPlan(farm);
+    setBarnRation(plan, 'dev-chickencoop', 'CHICKEN', 'grain');
+    saveFeedPlan(plan);
+    showPlannerView('livestock');
+    openAnimalBuilding('dev-chickencoop');
+    document.querySelector('#hub-panel-body .barn-feed-link').click();
+    const box = document.querySelector('#hub-panel-body .feed-base-picks[data-type="CHICKEN"][data-cat="GRAIN"]');
+    assert.ok(box, 'the grain ration offers its crops');
+    const wheat = box.querySelector('.feed-base-pick[value="WHEAT"]');
+    assert.ok(wheat && !wheat.checked && box.querySelector('.feed-base-pick[value="BARLEY"]'), 'grains to pick from');
+    wheat.checked = true;
+    wheat.dispatchEvent(new Event('change'));
+    plan = getFeedPlan(getCurrentFarm());
+    assert.deepStrictEqual(plan.basePicks, { CHICKEN: { GRAIN: ['WHEAT'] } }, 'saved with the farm');
+    const ration = resolveRation('CHICKEN', plan, 'dev-chickencoop');
+    assert.deepStrictEqual(ration.ingredients.map(feedIngredientKey), ['GRAIN|WHEAT']);
+    const need = buildFeedDemand(getCurrentFarm(), plan).byCategory;
+    assert.ok(need['GRAIN|WHEAT'] > 0, 'the need is wheat');
+    assert.ok(feedPickRoutes(getCurrentFarm(), plan).WHEAT['GRAIN|WHEAT'] > 0, 'wheat in store covers it');
+    // Unticked: back to any grain.
+    setFeedBasePicks(plan, 'CHICKEN', 'GRAIN', []);
+    assert.deepStrictEqual(plan.basePicks, {});
+    assert.deepStrictEqual(resolveRation('CHICKEN', plan, 'dev-chickencoop').ingredients.map(feedIngredientKey), ['GRAIN']);
+});
+
+test('livestock: the trough shows the feed by name, TMR as TMR', async () => {
+    const farm = await freshFarm();
+    farm.animalBuildings.find(b => b.id === 'dev-cowbarn').food = [{ fillType: 'FORAGE', level: 20000 }, { fillType: 'WHEAT', level: 500 }];
+    saveFarmData(farm);
+    showPlannerView('livestock');
+    openAnimalBuilding('dev-cowbarn');
+    const sub = document.querySelector('#hub-panel-body .barn-supply--feed .barn-supply-sub').textContent;
+    assert.strictEqual(sub, t('feedProduct_FORAGE') + ' + ' + feedFillTypeName('WHEAT'));
+    assert.notStrictEqual(feedFillTypeName('WHEAT'), 'WHEAT');
+});

@@ -2078,7 +2078,7 @@ window.openHubPanel = function (type) {
                 if (building.food.length > 0) {
                     if (!(combinedCap > 0)) anyMissingCapacity = true;
                     const { pct, cls: barClass, title: barTitle } = gauge;
-                    const feedTypesLabel = building.food.map(f => formatFillType(f.fillType)).join(' + ');
+                    const feedTypesLabel = building.food.map(f => feedFillTypeName(f.fillType)).join(' + ');
                     const capInput = `<input type="text" class="feed-capacity-input" value="${combinedCap || ''}" placeholder="?"
                                 data-building="${building.id}" data-filltype="${ANIMAL_FEED_CAPACITY_KEY}" aria-label="${escapeHtml(t('barnTroughCapacity'))}"
                                 onchange="updateBuildingCapacity(this)">`;
