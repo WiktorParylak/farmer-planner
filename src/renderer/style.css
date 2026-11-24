@@ -6394,13 +6394,62 @@ select:focus-visible,
 
 /* A built-in ration's crops (chickens' grain), under the ration tiles. */
 .feed-base-picks {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin: 4px 0 12px;
+  align-self: stretch;
+  margin: 10px 0 4px;
+  text-align: left;
 }
-.feed-base-picks-label { font-weight: 600; font-size: var(--fs-sm); }
-.feed-base-picks .settings-hint { margin: 0; }
+
+.feed-base-picks-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.feed-base-picks-label {
+  margin-right: 4px;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--color-ink-soft);
+}
+
+.feed-base-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
+  border: 1.5px solid var(--color-border);
+  border-radius: var(--radius-pill);
+  background-color: var(--color-surface);
+  color: var(--color-ink);
+  font-family: var(--font-body);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.feed-base-chip:hover { border-color: var(--color-primary); }
+
+.feed-base-chip.is-on {
+  border-color: var(--color-primary);
+  background-color: var(--color-primary-soft, var(--color-surface-soft));
+  color: var(--color-primary-dark, var(--color-primary));
+}
+
+.feed-base-chip:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.feed-base-chip i { font-size: 0.85em; }
+
+.feed-base-picks-hint {
+  max-width: 70ch;
+  margin: 6px 0 0;
+  font-size: var(--fs-sm);
+  line-height: 1.4;
+  color: var(--color-ink-faint);
+}
 .feed-picks-list {
   display: flex;
   flex-wrap: wrap;

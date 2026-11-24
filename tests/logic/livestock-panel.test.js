@@ -92,10 +92,13 @@ test('livestock: a built-in ration\'s grain can be one crop, picked in the feed 
     document.querySelector('#hub-panel-body .barn-feed-link').click();
     const box = document.querySelector('#hub-panel-body .feed-base-picks[data-type="CHICKEN"][data-cat="GRAIN"]');
     assert.ok(box, 'the grain ration offers its crops');
-    const wheat = box.querySelector('.feed-base-pick[value="WHEAT"]');
-    assert.ok(wheat && !wheat.checked && box.querySelector('.feed-base-pick[value="BARLEY"]'), 'grains to pick from');
-    wheat.checked = true;
-    wheat.dispatchEvent(new Event('change'));
+    assert.strictEqual(box.querySelector('.feed-base-chip[data-ft=""]').getAttribute('aria-pressed'), 'true', 'any grain to start with');
+    const wheat = box.querySelector('.feed-base-chip[data-ft="WHEAT"]');
+    assert.ok(wheat && wheat.getAttribute('aria-pressed') === 'false' && box.querySelector('.feed-base-chip[data-ft="BARLEY"]'), 'grains to pick from');
+    wheat.click();
+    const after = document.querySelector('#hub-panel-body .feed-base-picks[data-cat="GRAIN"]');
+    assert.strictEqual(after.querySelector('.feed-base-chip[data-ft="WHEAT"]').getAttribute('aria-pressed'), 'true');
+    assert.strictEqual(after.querySelector('.feed-base-chip[data-ft=""]').getAttribute('aria-pressed'), 'false');
     plan = getFeedPlan(getCurrentFarm());
     assert.deepStrictEqual(plan.basePicks, { CHICKEN: { GRAIN: ['WHEAT'] } }, 'saved with the farm');
     const ration = resolveRation('CHICKEN', plan, 'dev-chickencoop');

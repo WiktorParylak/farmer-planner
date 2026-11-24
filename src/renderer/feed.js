@@ -2411,10 +2411,14 @@ function renderFeedBasePicks(type, ration) {
         const options = [...feedBasePickOptions(i.category), ...picks].filter((ft, n, a) => a.indexOf(ft) === n)
             .map(ft => ({ ft, name: feedFillTypeName(ft) })).sort((a, b) => a.name.localeCompare(b.name, currentLang));
         const label = t('feedCat_' + i.category).replace(/\s*\(.*\)\s*$/, '');
-        return `<div class="feed-base-picks" data-type="${type}" data-cat="${i.category}">
-            <span class="feed-base-picks-label">${escapeHtml(t('feedBasePicks').replace('{ingredient}', label))}</span>
-            <div class="feed-picks-list">${options.map(o => `<label class="feed-pick"><input type="checkbox" class="feed-base-pick" value="${escapeHtml(o.ft)}" ${picks.includes(o.ft) ? 'checked' : ''}>${escapeHtml(o.name)}</label>`).join('')}</div>
-            <p class="settings-hint">${t('feedBasePicksHint')}</p>
+        const chip = (value, name, on) => `<button type="button" class="feed-base-chip ${on ? 'is-on' : ''}" data-ft="${escapeHtml(value)}" aria-pressed="${on}">${on ? '<i class="fa-solid fa-check" aria-hidden="true"></i>' : ''}${escapeHtml(name)}</button>`;
+        return `<div class="feed-base-picks" role="group" aria-label="${escapeHtml(t('feedBasePicks').replace('{ingredient}', label))}" data-type="${type}" data-cat="${i.category}">
+            <div class="feed-base-picks-row">
+                <span class="feed-base-picks-label">${escapeHtml(t('feedBasePicks').replace('{ingredient}', label))}</span>
+                ${chip('', t('feedBasePicksAny'), !picks.length)}
+                ${options.map(o => chip(o.ft, o.name, picks.includes(o.ft))).join('')}
+            </div>
+            <p class="feed-base-picks-hint">${t('feedBasePicksHint')}</p>
         </div>`;
     }).join('');
 }
@@ -2534,9 +2538,11 @@ function wireFeedPlanPanel(bodyEl) {
             if (e.target === el && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); pick(); }
         });
     });
-    bodyEl.querySelectorAll('.feed-base-picks').forEach(box => box.querySelectorAll('.feed-base-pick').forEach(el => el.addEventListener('change', () => {
-        const ticked = [...box.querySelectorAll('.feed-base-pick:checked')].map(i => i.value);
-        update(p => setFeedBasePicks(p, box.dataset.type, box.dataset.cat, ticked));
+    // A crop chip toggles that crop; "any" clears the picks.
+    bodyEl.querySelectorAll('.feed-base-picks').forEach(box => box.querySelectorAll('.feed-base-chip').forEach(el => el.addEventListener('click', () => {
+        const on = [...box.querySelectorAll('.feed-base-chip.is-on[data-ft]:not([data-ft=""])')].map(c => c.dataset.ft);
+        const next = !el.dataset.ft ? [] : (on.includes(el.dataset.ft) ? on.filter(ft => ft !== el.dataset.ft) : [...on, el.dataset.ft]);
+        update(p => setFeedBasePicks(p, box.dataset.type, box.dataset.cat, next));
     })));
     const tmrBox = bodyEl.querySelector('.tmr-shares');
     if (tmrBox) {

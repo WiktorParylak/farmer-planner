@@ -31,6 +31,7 @@ const VIEWS = {
     'breeding-planner': `openBreedPlan('COW_HOLSTEIN', 'dev-cowbarn')`,
     'breeding-planner-pigs': `openBreedPlan('PIG_LANDRACE', null)`,
     'feed-plan': `showPlannerView('feedplan')`,
+    'feed-plan-grain': `showPlannerView('feedplan'); document.querySelector('#hub-panel-body .feed-barn-tile[data-building="dev-chickencoop"]').click()`,
     'feed-plan-mixer': `showPlannerView('feedplan'); (document.querySelector('#hub-panel-body .mixer') || document.querySelector('#hub-panel-body .feed-ing-grid')).scrollIntoView({ block: 'start' })`,
     'feed-plan-bottom': `showPlannerView('feedplan'); (() => { const d = document.querySelector('#hub-panel-body .feed-settings'); d.open = true; setTimeout(() => document.querySelector('#hub-panel-body .feed-notes').scrollIntoView({ block: 'end' }), 50); })()`,
     'storage': `document.querySelector('.sidebar-item[data-view="storage"]').click()`,

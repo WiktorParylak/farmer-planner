@@ -206,6 +206,13 @@ Wpisy, które gracze widzą przy starcie aplikacji (raz) i pod przyciskiem „Ak
 ## Konwencje
 
 - Styl kodu: dopasuj się do otoczenia w `renderer.js` (4 spacje, `function`, bez klas/modułów ES, DOM przez `document.getElementById`).
+- **UI nowej funkcji ma wyglądać jak reszta aplikacji, nie jak surowy HTML.** Zanim dodasz kontrolkę, znajdź podobną już istniejącą
+  (kafle dawek `.feed-ration-tile`, chipy, `.barn-straw-toggle`, sekcje `.barn-section`, `.hub-panel-subtitle`) i użyj jej klas
+  albo tych samych tokenów (`--color-*`, `--radius-*`, `--fs-*`, `--font-body`); żadnych gołych checkboxów ani kolorów wpisanych na sztywno.
+  Trzymaj się wytycznych z umiejętności `better-ui` / `better-layout` / `better-writing` (wyrównanie do lewej, czytelna hierarchia,
+  krótkie teksty, tekst się zawija i nie wychodzi poza panel, widoczny fokus, `aria-pressed`/`aria-label`).
+  Nowy widok lub stan dopisz do `tests/screens.js` i **obejrzyj jego zrzut** z `npm run test:screens` (en/pl/de) przed commitem —
+  sam zielony test nie wystarczy.
 - Commity: krótki tytuł po angielsku w trybie rozkazującym („Show the in-game day next to the month in the header").
 - Nie commituj binariów (instalatorów, zipów, PDF-ów z materiałami do KingMods) — należą do GitHub Releases albo poza repo.
 
