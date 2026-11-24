@@ -588,6 +588,8 @@ const UI = {
     breedPlanDealerAges: "Alter beim Händler",
     breedPlanChartHint: "Kauf- oder Verkaufslinie ziehen",
     breedPlanNoWindow: "Kein Ergebnis für dieses Alter.",
+    breedPlanFlip: "In deinem Spiel bringt {breed} beim Verkauf mehr, als es kostet (mit {age} M.: Kauf {buy}, Verkauf {sell}), daher wirkt Kaufen und sofort Verkaufen am besten. Das sind wohl die Preise eines Mods, kein Weg zu verdienen.",
+    breedPlanCapSell: "Verkauf höchstens zum Kaufpreis rechnen",
     breedPlanPerPlace: "Ein Stallplatz pro Monat",
     breedPlanProductPerMonth: "{product} pro Monat",
     breedPlanYoungPerYear: "Jungtiere pro Jahr",

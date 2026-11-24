@@ -93,6 +93,45 @@ function breedPlanBarnName(filename) {
     return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
+// Places in a barn and its daily upkeep: the running game's (Farmer Planner
+// Link — mods that raise animal limits change them), else the barn's file,
+// and never fewer places than the animals it holds now.
+function breedPlanBarnPlaces(barn, live) {
+    const liveBarn = barn && barn.barnId != null && live && live.barns ? live.barns.find(b => b.id === String(barn.barnId)) : null;
+    if (liveBarn && liveBarn.maxNumAnimals > 0) return { places: liveBarn.maxNumAnimals, upkeep: liveBarn.dailyUpkeep, live: true };
+    const pl = barn && barn.placeable;
+    let places = pl && pl.maxNumAnimals > 0 ? pl.maxNumAnimals : null;
+    const heads = barn && barn.building ? (barn.building.clusters || []).reduce((s, c) => s + c.numAnimals, 0) : 0;
+    if (places !== null && heads > places) places = heads;
+    return { places, upkeep: pl && pl.dailyUpkeep !== null && pl.dailyUpkeep !== undefined ? pl.dailyUpkeep : null, live: false };
+}
+
+// The ages both price curves name.
+function breedPlanPriceAges(p) {
+    return [...new Set([...p.buyPrice, ...p.sellPrice].map(k => k.ageMonth))].sort((a, b) => a - b);
+}
+
+// The first age the dealer sells at for which selling the animal straight
+// back pays more than it cost, transport both ways counted (a mod's prices,
+// most likely; the base game's sell curve only passes the buy curve at ages
+// the dealer doesn't sell): { age, buy, sell } with transport, or null.
+function breedPlanPriceFlip(p, buyAges) {
+    if (!p || !p.buyPrice || !p.sellPrice || !p.buyPrice.length || !p.sellPrice.length) return null;
+    const tr = age => (p.transportPrice && p.transportPrice.length ? interpolateNeedCurve(p.transportPrice, age) : 0);
+    for (const age of (buyAges && buyAges.length ? buyAges : [0])) {
+        const buy = interpolateNeedCurve(p.buyPrice, age) + tr(age);
+        const sell = interpolateNeedCurve(p.sellPrice, age) - tr(age);
+        if (sell > buy + 0.5) return { age, buy, sell };
+    }
+    return null;
+}
+
+// The same prices with the sell price never above the buy price at an age.
+function breedPlanCapSell(p) {
+    const sellPrice = breedPlanPriceAges(p).map(age => ({ ageMonth: age, value: Math.min(interpolateNeedCurve(p.sellPrice, age), interpolateNeedCurve(p.buyPrice, age)) }));
+    return { ...p, sellPrice, capped: true };
+}
+
 // Everything a run needs, worked out once for a breed, a barn and a farm.
 function breedPlanContext(farm, subType, barnKey) {
     const type = animalTypeOf(subType);
@@ -107,9 +146,10 @@ function breedPlanContext(farm, subType, barnKey) {
     const ownProd = own.map(b => b.productivity).filter(p => p !== null);
     const productivity = barn && barn.productivity !== null ? barn.productivity
         : (ownProd.length ? ownProd.reduce((s, p) => s + p, 0) / ownProd.length : 1);
+    const live = typeof liveAnimals === 'function' ? liveAnimals(farm) : null;
     const pl = barn && barn.placeable;
-    const places = pl && pl.maxNumAnimals > 0 ? pl.maxNumAnimals : null;
-    const upkeepPerPlace = pl && places && pl.dailyUpkeep !== null ? pl.dailyUpkeep * days / places : null;
+    const { places, upkeep } = breedPlanBarnPlaces(barn, live);
+    const upkeepPerPlace = places && upkeep !== null ? upkeep * days / places : null;
     const buildPerPlace = barn && barn.isNew && pl && places && pl.price ? pl.price / (BREED_PLAN_NEW_BARN_YEARS * FEED_PERIODS_PER_YEAR) / places : 0;
     const outputs = Object.keys(def.production || {});
     const prices = {};
@@ -124,7 +164,6 @@ function breedPlanContext(farm, subType, barnKey) {
     const rules = breedingRules(farm, subType);
     const repro = getReproductionDef(subType);
     // Farmer Planner Link: the breed as the running game has it (display only).
-    const live = typeof liveAnimals === 'function' ? liveAnimals(farm) : null;
     const liveDef = live && live.defs ? live.defs.subTypes[subType] || null : null;
     if (liveDef && rules.source === 'eas' && !rules.measured && liveDef.offspring.length) {
         const total = liveDef.offspring.reduce((s, o) => s + o.p, 0);
@@ -132,6 +171,12 @@ function breedPlanContext(farm, subType, barnKey) {
         rules.liveOffspring = true;
     }
     const livePrices = breedPlanLivePrices(live, subType);
+    // Prices that sell an animal above what it costs at the same age make
+    // "buy and sell at once" the best plan; the player can level them.
+    const gamePrices = livePrices || breedPlanPrices(subType);
+    const buyAges = liveDef && liveDef.buyAges.length ? liveDef.buyAges : (def.buyAges && def.buyAges.length ? def.buyAges : [0]);
+    const priceFlip = breedPlanPriceFlip(gamePrices, buyAges);
+    const animalPrices = priceFlip && getSetting('breedPlanCapSell') ? breedPlanCapSell(gamePrices) : gamePrices;
     const malePrices = rules.malePart && ANIMAL_NEEDS_DATA[rules.malePart] ? breedPlanPrices(rules.malePart) : null;
     // EAS: a male of the breed's malePart in the barn makes insemination free.
     const hasMale = !!(rules.malePart && barn && barn.building && (barn.building.clusters || []).some(c => {
@@ -140,8 +185,8 @@ function breedPlanContext(farm, subType, barnKey) {
     }));
     return {
         farm, subType, type, def, barn, ration, feedCost, days, productivity, places, upkeepPerPlace, buildPerPlace,
-        prices, animalPrices: livePrices || breedPlanPrices(subType), malePrices, rules, hasMale,
-        buyAges: liveDef && liveDef.buyAges.length ? liveDef.buyAges : (def.buyAges && def.buyAges.length ? def.buyAges : [0]),
+        prices, animalPrices, priceFlip, malePrices, rules, hasMale,
+        buyAges,
         live: !!liveDef,
         minBreedAge: repro && repro.supported !== false ? parseFloat(repro.minAgeMonth) || 0 : null,
         pregnancyMonths: repro && repro.supported !== false ? parseFloat(repro.durationMonth) || 0 : 0,
@@ -446,6 +491,19 @@ function breedPlanWarnings(ctx, st, w) {
     return notes;
 }
 
+// The game sells this breed above what it costs at some age: said in the
+// verdict, with a switch to count the sale at most at the buy price.
+function breedPlanFlipHtml(ctx) {
+    const f = ctx.priceFlip;
+    if (!f) return '';
+    return `<div class="breed-plan-flip">
+            <p><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> ${escapeHtml(t('breedPlanFlip')
+                .replace('{breed}', formatAnimalName(ctx.subType)).replace('{age}', f.age)
+                .replace('{buy}', breedPlanMoney(f.buy)).replace('{sell}', breedPlanMoney(f.sell)))}</p>
+            <label class="breed-plan-cap"><input type="checkbox" class="breed-plan-cap-sell" ${ctx.animalPrices && ctx.animalPrices.capped ? 'checked' : ''}> ${t('breedPlanCapSell')}</label>
+        </div>`;
+}
+
 // The verdict, first thing in the result: what the plan earns over its whole
 // cycle (buy to sell, all its heads), and the best window over the same months
 // — a shorter cycle earns less once but turns over more often.
@@ -487,6 +545,7 @@ function breedPlanVerdictHtml(ctx, st, w, opt) {
                 ${goalLine}
             </div>
             ${bestHtml ? `<div class="breed-plan-verdict-side">${bestHtml}</div>` : ''}
+            ${breedPlanFlipHtml(ctx)}
             ${warnings.length ? `<ul class="breed-plan-verdict-warn">${warnings.map(n => `<li><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> ${escapeHtml(n)}</li>`).join('')}</ul>` : ''}
         </div>`;
 }
@@ -570,7 +629,11 @@ function breedPlanBodyHtml(farm) {
             <p class="breed-plan-goal-note">${breedPlanGoalNoteHtml(ctx, st)}</p>
         </div>`;
     const { own, fresh } = breedPlanBarnOptions(farm, st.subType);
-    const barnOpt = b => `<option value="${escapeHtml(b.key)}" ${ctx.barn && b.key === ctx.barn.key ? 'selected' : ''}>${escapeHtml(b.name)}${b.placeable && b.placeable.maxNumAnimals ? ` (${b.placeable.maxNumAnimals})` : ''}</option>`;
+    const live = typeof liveAnimals === 'function' ? liveAnimals(farm) : null;
+    const barnOpt = b => {
+        const places = breedPlanBarnPlaces(b, live).places;
+        return `<option value="${escapeHtml(b.key)}" ${ctx.barn && b.key === ctx.barn.key ? 'selected' : ''}>${escapeHtml(b.name)}${places ? ` (${places})` : ''}</option>`;
+    };
     const barnSelect = `<select class="breed-plan-barn">${own.length ? `<optgroup label="${escapeHtml(t('breedPlanOwnBarns'))}">${own.map(barnOpt).join('')}</optgroup>` : ''}${fresh.length ? `<optgroup label="${escapeHtml(t('breedPlanNewBarns'))}">${fresh.map(barnOpt).join('')}</optgroup>` : ''}</select>`;
     const buyOpts = breedPlanBuyAges(ctx).map(a => `<option value="${a}" ${a === st.buyAge ? 'selected' : ''}>${a}</option>`).join('');
     const saved = breedPlanSaved(farm, st.subType, ctx.barn ? ctx.barn.barnId : null);
@@ -754,6 +817,10 @@ function wireBreedPlan(root, farm) {
             const saved = breedPlanSaved(farm, st.subType, ctx.barn ? ctx.barn.barnId : null);
             if (saved) Object.assign(st, { purpose: saved.purpose, goal: saved.goal, buyAge: saved.buyAge, sellAge: saved.sellAge, heads: saved.heads });
             else breedPlanPickBest(farm, st);
+            redrawAll();
+        } else if (e.target.matches('.breed-plan-cap-sell')) {
+            setSetting('breedPlanCapSell', e.target.checked);
+            breedPlanPickBest(farm, st);
             redrawAll();
         } else if (e.target.matches('.breed-plan-buy')) {
             st.buyAge = parseInt(e.target.value, 10) || 0;

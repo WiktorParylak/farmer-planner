@@ -180,3 +180,34 @@ test('breeding planner: the goal says what the other goal costs a year', async (
     else assert.ok(note.includes(breedPlanMoney((p.perMonth - m.perMonth) * 12 * 10)), note);
     assert.strictEqual(breedPlanGoalNoteHtml(ctx, { ...st, purpose: 'fattening' }), '');
 });
+
+test('breeding planner: prices that sell above the buy price are found, and can be levelled', async () => {
+    const sane = { buyPrice: [{ ageMonth: 0, value: 500 }, { ageMonth: 24, value: 2000 }], sellPrice: [{ ageMonth: 0, value: 400 }, { ageMonth: 24, value: 1700 }] };
+    assert.strictEqual(breedPlanPriceFlip(sane), null);
+    // Like BULL_ANGUS in a modded game: the sale above the purchase.
+    const flip = { buyPrice: [{ ageMonth: 0, value: 550 }, { ageMonth: 24, value: 3500 }], sellPrice: [{ ageMonth: 0, value: 800 }, { ageMonth: 24, value: 6300 }], transportPrice: [{ ageMonth: 0, value: 75 }] };
+    const f = breedPlanPriceFlip(flip, [0, 5, 15, 28]);
+    assert.deepStrictEqual([f.age, f.buy, f.sell], [0, 625, 725], 'transport both ways counted');
+    // The base game: the sell curve passes the buy curve only where the dealer sells none.
+    for (const st of ['COW_ANGUS', 'PIG_LANDRACE']) assert.strictEqual(breedPlanPriceFlip(DEFAULT_ANIMALS[st].prices, DEFAULT_ANIMALS[st].buyAges), null, st);
+    const capped = breedPlanCapSell(flip);
+    assert.ok(capped.capped);
+    assert.strictEqual(breedPlanPriceFlip(capped), null);
+    assert.strictEqual(interpolateNeedCurve(capped.sellPrice, 24), 3500);
+    // The verdict says so, with the switch.
+    const farm = await freshFarm();
+    const ctx = { ...breedPlanContext(farm, 'COW_HOLSTEIN', 'barn:dev-cowbarn'), priceFlip: f, animalPrices: flip };
+    const box = document.createElement('div');
+    box.innerHTML = breedPlanFlipHtml(ctx);
+    assert.ok(box.querySelector('.breed-plan-cap-sell') && !box.querySelector('.breed-plan-cap-sell').checked);
+    assert.strictEqual(breedPlanFlipHtml({ ...ctx, priceFlip: null }), '');
+});
+
+test('breeding planner: a barn has the game\'s places, never fewer than the animals in it', () => {
+    const barn = { barnId: 'p1', placeable: { maxNumAnimals: 7, dailyUpkeep: 1 }, building: { clusters: [{ subType: 'BULL_ANGUS', numAnimals: 24, age: 14 }] } };
+    assert.strictEqual(breedPlanBarnPlaces(barn, null).places, 24, 'the file says 7, the barn holds 24');
+    const live = { barns: [{ id: 'p1', maxNumAnimals: 30, dailyUpkeep: 1.07 }] };
+    assert.deepStrictEqual(breedPlanBarnPlaces(barn, live), { places: 30, upkeep: 1.07, live: true });
+    const small = { ...barn, building: { clusters: [{ subType: 'BULL_ANGUS', numAnimals: 3, age: 14 }] } };
+    assert.strictEqual(breedPlanBarnPlaces(small, null).places, 7);
+});
