@@ -65,3 +65,18 @@ test('livestock: the barn view switches to another barn in place', async () => {
     assert.strictEqual(document.querySelector('#hub-panel-body .barn-switch[aria-current="true"]').dataset.building, String(barns[1].id));
     assert.ok(!document.querySelector('#hub-panel-body .barn-back-btn'), 'no back button any more');
 });
+
+test('livestock: a barn starts with how long its supplies last, then the herd, ration and daily balance', async () => {
+    const farm = await freshFarm();
+    const barn = farm.animalBuildings.find(b => (b.clusters || []).some(c => animalTypeOf(c.subType) === 'COW'));
+    showPlannerView('livestock');
+    openAnimalBuilding(barn.id);
+    const card = document.querySelector('#hub-panel-body .barn-detail');
+    const order = [...card.querySelectorAll(':scope > section')].map(s => [...s.classList].find(c => c !== 'barn-section' && c.endsWith('-section')));
+    assert.deepStrictEqual(order, ['barn-supplies-section', 'barn-herd-section', 'barn-ration-section', 'barn-balance-section']);
+    assert.ok(card.querySelector('.barn-supply--feed .feed-days-value'), 'days of feed, big');
+    assert.ok(card.querySelector('.barn-supply--straw .barn-straw-check'), 'straw tile has its switch');
+    const rows = [...card.querySelectorAll('.barn-balance tbody tr')].map(r => r.querySelector('th').textContent.trim());
+    assert.ok(rows.includes(formatFillType('FOOD')) && rows.includes(formatFillType('LIQUIDMANURE')), rows.join(', '));
+    assert.ok(!card.querySelector('.barn-panel'), 'the old panels are gone');
+});

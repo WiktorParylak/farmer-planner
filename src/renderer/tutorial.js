@@ -600,10 +600,8 @@ const TUTORIAL_CHAPTERS = [
             }, '1000'),
             tutInfo('k11', () => tutPenPart(1, '.feed-gauge')),
             tutInfo('k12', () => [tutPenPart(2, '.herd-card'), tutPenPart(2, '.feed-gauge'), tutPenPart(2, '.feed-days')].filter(Boolean)),
-            tutInfo('k13', () => tutPenPart(0, '.barn-panel--need')),
-            tutInfo('k21', () => tutPenPart(0, '.barn-panel--repro')),
-            tutInfo('k14', () => tutPenPart(0, '.barn-panel--stored')),
-            tutInfo('k15', () => tutPenPart(0, '.barn-panel--output')),
+            tutInfo('k21', () => tutPenPart(0, '.barn-repro')),
+            tutInfo('k13', () => tutPenPart(0, '.barn-balance-section')),
             tutInfo('k16', () => { tutAnimalsOverview(); const charts = tqa('#hub-panel-body .trend-card, #hub-panel-body .fin-chart'); return charts.length ? charts.slice(0, 3) : null; }),
             // The Livestock panel's Breed norms tab.
             hubOpen('k22', 'breednorms'),

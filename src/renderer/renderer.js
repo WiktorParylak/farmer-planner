@@ -1255,6 +1255,15 @@ function wireBarnPanel(bodyEl) {
         const barn = farm && (farm.animalBuildings || []).find(b => String(b.id) === el.dataset.building);
         return barn ? { farm, barn } : null;
     };
+    // The trough capacity is set once: a pencil opens the field.
+    bodyEl.querySelectorAll('.feed-capacity-edit').forEach(btn => btn.addEventListener('click', () => {
+        const field = btn.parentElement.querySelector('.feed-capacity-field');
+        if (!field) return;
+        btn.hidden = true;
+        field.hidden = false;
+        const input = field.querySelector('input');
+        if (input) { input.focus(); input.select(); }
+    }));
     bodyEl.querySelectorAll('.barn-straw-check').forEach(el => el.addEventListener('change', () => {
         const x = strawBarn(el);
         if (!x) return;
@@ -2032,16 +2041,11 @@ window.openHubPanel = function (type) {
                 const heads = building.clusters.reduce((s, c) => s + c.numAnimals, 0);
                 const avgHealth = avgHealthFromBuildings([building]) ?? 0;
                 const num = n => Math.round(n).toLocaleString(FIN_LOCALE());
-                const statRow = (fillType, label, value) => `
-                    <div class="barn-stat">
-                        <span class="barn-stat-icon barn-stat-icon--${fillIconTone(fillType)}" aria-hidden="true"><i class="fa-solid ${fillIcon(fillType)}" aria-hidden="true"></i></span>
-                        <span class="barn-stat-label">${label}</span>
-                        <span class="barn-stat-value">${value}</span>
-                    </div>`;
 
                 card += `<div class="pen-card barn-detail ${warn ? 'barn-detail--warning' : ''}">`;
+                const care = barnCareInfo(building, modEnabled('manureForAll'), farm);
 
-                // --- Hero: picture of the main breed, name, head count, health ---
+                // --- Hero: picture of the main breed, name, head count, health, productivity ---
                 const mainCluster = building.clusters.slice().sort((a, b) => b.numAnimals - a.numAnimals)[0];
                 card += `<header class="barn-hero">
                     ${animalPictureHtml(mainCluster, 'barn-hero-pic')}
@@ -2050,14 +2054,78 @@ window.openHubPanel = function (type) {
                         <div class="barn-hero-meta">
                             <span><strong>${num(heads)}</strong> ${t('barnHeads')}</span>
                             <span>${t('hubHealth')}: <strong>${Math.round(avgHealth)}%</strong></span>
+                            ${care.productivity !== null ? `<span>${t('barnProductivity')}: <strong>${Math.round(care.productivity * 100)}%</strong></span>` : ''}
                         </div>
                     </div>
                     ${warn ? `<span class="pen-warning-badge barn-hero-badge"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> ${t('hubFeedLow')}</span>` : ''}
                 </header>`;
 
-                // --- Herd: one card per group (breed + age), with its picture ---
-                card += `<section class="barn-section">
-                    <h4 class="barn-section-title">${t('barnHerd')}</h4>
+                // --- Supplies: how many days the feed, straw and water last ---
+                const daysTone = d => (d === null ? '' : (d < 3 ? 'feed-days--critical' : (d < 7 ? 'feed-days--warning' : 'feed-days--ok')));
+                const supplyTile = (kind, fillType, days, body) => `
+                    <div class="barn-supply barn-supply--${kind} ${daysTone(days)}">
+                        <div class="barn-supply-head">
+                            <span class="barn-stat-icon barn-stat-icon--${fillIconTone(fillType)}" aria-hidden="true"><i class="fa-solid ${fillIcon(fillType)}" aria-hidden="true"></i></span>
+                            <span class="barn-supply-name">${kind === 'feed' ? t('hubFeedLevel') : formatFillType(fillType)}</span>
+                        </div>
+                        ${days !== null ? `<div class="barn-supply-days feed-days"><span class="feed-days-value">${Math.max(0, Math.floor(days))}</span><span class="feed-days-label">${t('barnSupplyDays')}</span></div>` : ''}
+                        ${body}
+                    </div>`;
+                card += `<section class="barn-section barn-supplies-section">
+                    <h4 class="barn-section-title">${t('barnSupplies')}</h4>
+                    <div class="barn-supplies">`;
+                // Feed: the trough (several ingredients share it, so one gauge).
+                if (building.food.length > 0) {
+                    if (!(combinedCap > 0)) anyMissingCapacity = true;
+                    const { pct, cls: barClass, title: barTitle } = gauge;
+                    const feedTypesLabel = building.food.map(f => formatFillType(f.fillType)).join(' + ');
+                    const capInput = `<input type="text" class="feed-capacity-input" value="${combinedCap || ''}" placeholder="?"
+                                data-building="${building.id}" data-filltype="${ANIMAL_FEED_CAPACITY_KEY}" aria-label="${escapeHtml(t('barnTroughCapacity'))}"
+                                onchange="updateBuildingCapacity(this)">`;
+                    card += supplyTile('feed', 'FOOD', gauge.days, `
+                        <div class="barn-supply-level"><strong>${num(combinedFoodLevel)} l</strong>${combinedCap ? ` / ${num(combinedCap)} l` : ''}</div>
+                        <div class="feed-gauge"${barTitle ? ` title="${escapeHtml(barTitle)}"` : ''}>
+                            <div class="pen-bar-track"><div class="pen-bar-fill ${barClass}" style="width:${pct}%"></div></div>
+                            ${combinedCap ? `<span class="feed-gauge-pct">${Math.round((combinedFoodLevel / combinedCap) * 100)}%</span>` : ''}
+                        </div>
+                        <div class="barn-supply-sub">${escapeHtml(feedTypesLabel)}</div>
+                        <div class="feed-capacity ${combinedCap ? '' : 'feed-capacity--open'}">
+                            <span>${t('barnTroughCapacity')}</span>
+                            ${combinedCap
+                                ? `<button type="button" class="feed-capacity-edit" aria-label="${escapeHtml(t('barnEditCapacity'))}" title="${escapeHtml(t('barnEditCapacity'))}"><i class="fa-solid fa-pen" aria-hidden="true"></i></button><span class="feed-capacity-field" hidden>${capInput} l</span>`
+                                : `<span class="feed-capacity-field">${capInput} l</span>`}
+                        </div>`);
+                } else {
+                    card += supplyTile('feed', 'FOOD', null, `<p class="barn-empty">${t('hubNoFeedTracked')}</p>`);
+                }
+                // Straw: only for a barn that gets it, with the switch either way.
+                const strawOn = barnGetsStraw(farm, building);
+                card += supplyTile('straw', 'STRAW', strawOn ? care.straw.days : null, `
+                    ${strawOn
+                        ? `<div class="barn-supply-level"><strong>${num(care.straw.level || 0)} l</strong></div>${care.straw.daily > 0 ? `<div class="barn-supply-sub">${num(care.straw.daily)} l${t('perDayShort')}</div>` : ''}`
+                        : `<p class="barn-empty">${t('barnNoStraw')}</p>`}
+                    ${barnStrawToggleHtml(farm, building)}`);
+                // Water: the save keeps no level for some barns, then only the need.
+                if (care.water.level !== null || care.water.daily > 0) {
+                    card += supplyTile('water', 'WATER', care.water.days, care.water.level !== null
+                        ? `<div class="barn-supply-level"><strong>${num(care.water.level)} l</strong></div>${care.water.daily > 0 ? `<div class="barn-supply-sub">${num(care.water.daily)} l${t('perDayShort')}</div>` : ''}`
+                        : `<div class="barn-supply-level"><strong>${num(care.water.daily)} l</strong>${t('perDayShort')}</div><div class="barn-supply-sub">${t('barnWaterNotSaved')}</div>`);
+                }
+                card += `</div></section>`;
+
+                // --- Herd: one card per group (breed + age), reproduction in the heading ---
+                const repro = barnReproSummary(building);
+                const reproChips = repro ? [
+                    `<span class="barn-chip barn-chip--repro"><i class="fa-solid fa-baby-carriage" aria-hidden="true"></i> ${t('reproPregnant')}: ${num(repro.pregnant)}${repro.pregnant && repro.nextBirth !== null ? ' · ' + reproDueText(repro.nextBirth) : ''}</span>`,
+                    repro.ready ? `<span class="barn-chip"><i class="fa-solid fa-circle-check" aria-hidden="true"></i> ${t('repro_ready')}: ${num(repro.ready)}</span>` : '',
+                    repro.waiting ? `<span class="barn-chip barn-chip--warn" title="${escapeHtml(t('reproWaitingHint'))}"><i class="fa-solid fa-circle-pause" aria-hidden="true"></i> ${t('repro_waiting')}: ${num(repro.waiting)}</span>` : '',
+                    repro.young ? `<span class="barn-chip"><i class="fa-solid fa-hourglass-half" aria-hidden="true"></i> ${t('reproTooYoung')}: ${num(repro.young)}</span>` : ''
+                ].join('') : '';
+                card += `<section class="barn-section barn-herd-section">
+                    <div class="barn-section-head">
+                        <h4 class="barn-section-title">${t('barnHerd')}</h4>
+                        ${reproChips ? `<div class="barn-repro">${reproChips}</div>` : ''}
+                    </div>
                     <div class="herd-grid">`;
                 building.clusters.slice().sort((a, b) => b.age - a.age).forEach(c => {
                     const h = Math.round(c.health || 0);
@@ -2079,53 +2147,22 @@ window.openHubPanel = function (type) {
                 });
                 card += `</div></section>`;
 
-                card += `<div class="barn-columns">`;
-
-                // --- Feed trough: level, capacity, days left, ration ---
-                card += `<section class="barn-panel barn-panel--feed">
-                    <h4 class="barn-section-title">${t('hubFeedLevel')}
-                        <button type="button" class="barn-feed-link" data-building="${escapeHtml(String(building.id))}"><i class="fa-solid fa-wheat-awn" aria-hidden="true"></i> ${t('livestockFeedLink')}</button></h4>`;
-                if (building.food.length > 0) {
-                    // Multiple feed ingredients (e.g. grass windrow + forage)
-                    // share one trough, so they're combined into one gauge.
-                    const feedTypesLabel = building.food.map(f => formatFillType(f.fillType)).join(' + ');
-                    if (!(combinedCap > 0)) anyMissingCapacity = true;
-                    const { pct, cls: barClass, title: barTitle } = gauge;
-                    const daysLeft = gauge.days;
-                    const daysClass = daysLeft === null ? '' : (daysLeft < 3 ? 'feed-days--critical' : (daysLeft < 7 ? 'feed-days--warning' : 'feed-days--ok'));
-
-                    card += `<div class="feed-headline">
-                            <div class="feed-amount">
-                                <span class="feed-amount-value">${num(combinedFoodLevel)} l</span>
-                                <span class="feed-amount-types">${escapeHtml(feedTypesLabel)}</span>
-                            </div>
-                            ${daysLeft !== null ? `<div class="feed-days ${daysClass}"><span class="feed-days-value">${Math.max(0, Math.floor(daysLeft))}</span><span class="feed-days-label">${t('barnDaysLeft')}</span></div>` : ''}
-                        </div>
-                        <div class="feed-gauge"${barTitle ? ` title="${escapeHtml(barTitle)}"` : ''}>
-                            <div class="pen-bar-track"><div class="pen-bar-fill ${barClass}" style="width:${pct}%"></div></div>
-                            ${combinedCap ? `<span class="feed-gauge-pct">${Math.round((combinedFoodLevel / combinedCap) * 100)}%</span>` : ''}
-                        </div>
-                        <label class="feed-capacity">
-                            <span>${t('barnTroughCapacity')}</span>
-                            <input type="text" class="feed-capacity-input" value="${combinedCap || ''}" placeholder="?"
-                                data-building="${building.id}" data-filltype="${ANIMAL_FEED_CAPACITY_KEY}"
-                                onchange="updateBuildingCapacity(this)">
-                            <span>l</span>
-                        </label>`;
-                } else {
-                    card += `<p class="barn-empty">${t('hubNoFeedTracked')}</p>`;
-                }
-
-                // Chosen ration per species in this building: picker + the
-                // daily need split into its ingredients, with how long the
-                // farm's stock of each ingredient lasts.
-                Object.keys(foodByType).forEach(animalType => {
+                // --- Ration: picker per species + the daily need split into its
+                // ingredients, with how long the farm's stock of each lasts. ---
+                const rationTypes = Object.keys(foodByType).filter(type => resolveRation(type, feedPlan, building.id));
+                card += `<section class="barn-section barn-ration-section">
+                    <div class="barn-section-head">
+                        <h4 class="barn-section-title">${t('hubRation')}</h4>
+                        <button type="button" class="barn-feed-link" data-building="${escapeHtml(String(building.id))}"><i class="fa-solid fa-wheat-awn" aria-hidden="true"></i> ${t('livestockFeedLink')}</button>
+                    </div>`;
+                if (!rationTypes.length) card += `<p class="barn-empty">${t('barnNeedsUnknown')}</p>`;
+                rationTypes.forEach(animalType => {
                     const ration = resolveRation(animalType, feedPlan, building.id);
-                    if (!ration) return;
                     const parts = {};
                     splitByRecipe(foodByType[animalType], ration, parts);
-                    card += `<div class="barn-subtitle">${t('hubRation')}${Object.keys(foodByType).length > 1 ? ' · ' + t('feedAnimal_' + animalType) : ''}</div>
-                        <select class="pen-ration-select barn-ration-select" data-type="${animalType}" data-barn="${escapeHtml(String(building.id))}">${feedRationOptionsHtml(animalType, feedPlan, ration.id)}</select>
+                    card += `<div class="barn-ration">
+                        ${rationTypes.length > 1 ? `<div class="barn-ration-species">${t('feedAnimal_' + animalType)}</div>` : ''}
+                        <select class="pen-ration-select barn-ration-select" data-type="${animalType}" data-barn="${escapeHtml(String(building.id))}" aria-label="${escapeHtml(t('hubRation'))}">${feedRationOptionsHtml(animalType, feedPlan, ration.id)}</select>
                         <div class="ration-list">`;
                     Object.keys(parts).filter(cat => parts[cat] > 0).forEach(cat => {
                         const stockL = feedStockCat[cat] || 0;
@@ -2140,99 +2177,39 @@ window.openHubPanel = function (type) {
                             ${stockNote}
                         </div>`;
                     });
-                    card += `</div>`;
+                    card += `</div></div>`;
                 });
                 card += `</section>`;
 
-                // --- How the barn is doing: productivity, straw, water ---
-                const care = barnCareInfo(building, modEnabled('manureForAll'), farm);
-                const careClass = v => (v < 3 ? 'feed-days--critical' : (v < 7 ? 'feed-days--warning' : 'feed-days--ok'));
-                const careDays = v => (v === null ? '' : `<span class="barn-stat-days ${careClass(v)}">${t('todayFeedDays').replace('{n}', Math.max(0, Math.floor(v)))}</span>`);
-                card += `<section class="barn-panel barn-panel--care">
-                    <h4 class="barn-section-title">${t('barnCareTitle')}</h4>
-                    <div class="barn-stat-list">`;
-                if (care.productivity !== null) {
-                    card += `<div class="barn-stat">
-                        <span class="barn-stat-icon barn-stat-icon--product" aria-hidden="true"><i class="fa-solid fa-gauge-high" aria-hidden="true"></i></span>
-                        <span class="barn-stat-label">${t('barnProductivity')}</span>
-                        <span class="barn-stat-value">${Math.round(care.productivity * 100)}%</span>
-                    </div>`;
+                // --- Daily balance: what goes in and out each day, what's in the barn now ---
+                const storedHere = {};
+                building.production.filter(p => p.fillType !== 'STRAW' && p.fillType !== 'WATER').forEach(p => { storedHere[p.fillType] = (storedHere[p.fillType] || 0) + p.level; });
+                const balanceRows = [];
+                if (needsKnownForAll) {
+                    if (dailyNeed.food > 0) balanceRows.push({ ft: 'FOOD', use: dailyNeed.food });
+                    if (dailyNeed.water > 0) balanceRows.push({ ft: 'WATER', use: dailyNeed.water });
+                    if (dailyNeed.straw > 0) balanceRows.push({ ft: 'STRAW', use: dailyNeed.straw });
                 }
-                if (care.straw.daily > 0) card += statRow('STRAW', formatFillType('STRAW'), `${num(care.straw.level)} l${careDays(care.straw.days)}`);
-                if (care.water.level !== null) card += statRow('WATER', formatFillType('WATER'), `${num(care.water.level)} l${careDays(care.water.days)}`);
-                card += `</div>`;
-                if (care.water.level === null && care.water.daily > 0) card += `<p class="barn-empty">${t('barnWaterNotSaved')}</p>`;
-                card += barnStrawToggleHtml(farm, building);
-                card += `</section>`;
-
-                // --- Daily need ---
-                card += `<section class="barn-panel barn-panel--need">
-                    <h4 class="barn-section-title">${t('hubDailyNeed')}</h4>`;
-                if (needsKnownForAll && (dailyNeed.food > 0 || dailyNeed.water > 0 || dailyNeed.straw > 0)) {
-                    card += `<div class="barn-stat-list">`;
-                    if (dailyNeed.food > 0) card += statRow('FOOD', formatFillType('FOOD'), `${num(dailyNeed.food)} l${t('perDayShort')}`);
-                    if (dailyNeed.water > 0) card += statRow('WATER', formatFillType('WATER'), `${num(dailyNeed.water)} l${t('perDayShort')}`);
-                    if (dailyNeed.straw > 0) card += statRow('STRAW', formatFillType('STRAW'), `${num(dailyNeed.straw)} l${t('perDayShort')}`);
-                    card += `</div>`;
+                const outFts = [...Object.keys(dailyOutput), ...Object.keys(storedHere).filter(ft => !(ft in dailyOutput))];
+                outFts.forEach(ft => balanceRows.push({ ft, give: dailyOutput[ft], stored: storedHere[ft] }));
+                card += `<section class="barn-section barn-balance-section">
+                    <h4 class="barn-section-title">${t('barnBalance')}</h4>`;
+                if (balanceRows.length) {
+                    const cell = (v, suffix) => (v > 0 ? `${num(v)} l${suffix}` : '<span class="barn-balance-none">–</span>');
+                    card += `<table class="barn-balance">
+                        <thead><tr><td></td><th scope="col">${t('barnBalanceUses')}</th><th scope="col">${t('barnBalanceGives')}</th><th scope="col">${t('barnBalanceStored')}</th></tr></thead>
+                        <tbody>${balanceRows.map(r => `<tr>
+                            <th scope="row"><span class="barn-balance-name"><span class="barn-stat-icon barn-stat-icon--${fillIconTone(r.ft)}" aria-hidden="true"><i class="fa-solid ${fillIcon(r.ft)}" aria-hidden="true"></i></span> ${formatFillType(r.ft)}</span></th>
+                            <td>${cell(r.use, t('perDayShort'))}</td>
+                            <td>${cell(r.give, t('perDayShort'))}</td>
+                            <td>${cell(r.stored, '')}</td>
+                        </tr>`).join('')}</tbody>
+                    </table>`;
                 } else {
                     card += `<p class="barn-empty">${t('barnNeedsUnknown')}</p>`;
                 }
                 card += `</section>`;
 
-                // --- Reproduction: pregnant / ready / too young, next birth ---
-                const repro = barnReproSummary(building);
-                if (repro) {
-                    const reproRow = (icon, tone, label, value) => `
-                        <div class="barn-stat">
-                            <span class="barn-stat-icon barn-stat-icon--${tone}" aria-hidden="true"><i class="fa-solid ${icon}" aria-hidden="true"></i></span>
-                            <span class="barn-stat-label">${label}</span>
-                            <span class="barn-stat-value">${value}</span>
-                        </div>`;
-                    card += `<section class="barn-panel barn-panel--repro">
-                        <h4 class="barn-section-title">${t('barnReproduction')}</h4>`;
-                    if (repro.pregnant > 0) {
-                        card += `<div class="repro-headline">
-                            <div class="feed-amount">
-                                <span class="feed-amount-value">${num(repro.pregnant)} / ${num(repro.females)}</span>
-                                <span class="feed-amount-types">${t('reproPregnantOf')}</span>
-                            </div>
-                            ${repro.nextBirth !== null ? `<div class="feed-days repro-due"><span class="feed-days-value">${repro.nextBirth <= 0 ? '0' : '~' + repro.nextBirth}</span><span class="feed-days-label">${t('reproMonthsToBirth')}</span></div>` : ''}
-                        </div>`;
-                    }
-                    card += `<div class="barn-stat-list">`;
-                    card += reproRow('fa-baby-carriage', 'repro', t('reproPregnant'), num(repro.pregnant));
-                    if (repro.ready) card += reproRow('fa-circle-check', 'product', t('repro_ready'), num(repro.ready));
-                    if (repro.waiting) card += reproRow('fa-circle-pause', 'feed', t('repro_waiting'), num(repro.waiting));
-                    if (repro.young) card += reproRow('fa-hourglass-half', 'water', t('reproTooYoung'), num(repro.young));
-                    card += `</div>`;
-                    if (repro.waiting) card += `<p class="barn-empty">${t('reproWaitingHint')}</p>`;
-                    card += `</section>`;
-                }
-
-                // --- Estimated daily output ---
-                if (Object.keys(dailyOutput).length > 0) {
-                    card += `<section class="barn-panel barn-panel--output">
-                        <h4 class="barn-section-title">${t('hubEstDailyOutput')}</h4>
-                        <div class="barn-stat-list">`;
-                    Object.keys(dailyOutput).forEach(fillType => {
-                        card += statRow(fillType, formatFillType(fillType), `${num(dailyOutput[fillType])} l${t('perDayShort')}`);
-                    });
-                    card += `</div></section>`;
-                }
-
-                // --- Stored in the building right now ---
-                const storedHere = building.production.filter(p => p.fillType !== 'STRAW' && p.fillType !== 'WATER');
-                if (storedHere.length > 0) {
-                    card += `<section class="barn-panel barn-panel--stored">
-                        <h4 class="barn-section-title">${t('hubStoredProduction')}</h4>
-                        <div class="barn-stat-list">`;
-                    storedHere.forEach(p => {
-                        card += statRow(p.fillType, formatFillType(p.fillType), `${num(p.level)} l`);
-                    });
-                    card += `</div></section>`;
-                }
-
-                card += `</div>`; // .barn-columns
                 card += `</div>`; // .pen-card
                 cards[building.id] = card;
                 summaries[building.id] = { lowFeed, noFeedAtAll, combinedFoodLevel, combinedCap,

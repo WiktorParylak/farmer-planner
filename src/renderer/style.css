@@ -2794,14 +2794,6 @@ th.is-sortable[aria-sort="descending"]::after {
   border-color: var(--color-ink);
 }
 
-.barn-panel--feed .barn-section-title {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
 /* Tool views use the whole width; only the charts are capped in height so
    they don't blow up to a full screen on wide monitors. */
 .hub-view .balance-chart-svg {
@@ -3253,30 +3245,214 @@ th.is-sortable[aria-sort="descending"]::after {
   height: 6px;
 }
 
-/* Feed / need / output / stored panels */
-.barn-columns {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
-  gap: 18px;
-  align-items: start;
+/* Barn: section heading with things next to it (reproduction chips, links). */
+.barn-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin-bottom: 12px;
 }
 
-.barn-panel {
+.barn-section-head .barn-section-title {
+  margin: 0;
+}
+
+/* Barn: how long feed, straw and water last, the first thing to read. */
+.barn-supplies {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 14px;
+  align-items: stretch;
+}
+
+.barn-supply {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: 20px 22px;
+  gap: 8px;
+  padding: 16px 18px;
+  border-radius: var(--radius-medium);
+  background-color: var(--color-surface-soft);
+  border: 1px solid var(--color-border);
+  border-top-width: 4px;
+}
+
+.barn-supply.feed-days--ok { border-top-color: var(--color-primary); }
+.barn-supply.feed-days--warning { border-top-color: var(--color-accent); }
+.barn-supply.feed-days--critical { border-top-color: var(--color-rust); }
+
+/* The tile only carries the tone on its top edge; the days badge has the fill. */
+.barn-supply.feed-days--ok,
+.barn-supply.feed-days--warning,
+.barn-supply.feed-days--critical {
+  background-color: var(--color-surface-soft);
+  color: inherit;
+}
+
+.barn-supply.feed-days--ok .barn-supply-days { background-color: var(--color-primary-soft); color: var(--color-primary-dark); }
+.barn-supply.feed-days--warning .barn-supply-days { background-color: var(--color-accent-soft); color: var(--color-accent-dark); }
+.barn-supply.feed-days--critical .barn-supply-days { background-color: var(--color-rust-soft); color: var(--color-rust); }
+
+.barn-supply-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.barn-supply-name {
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--color-ink-soft);
+}
+
+.barn-supply-days {
+  flex-direction: row;
+  align-items: baseline;
+  align-self: flex-start;
+  gap: 8px;
+}
+
+.barn-supply-level {
+  font-size: var(--fs-md);
+  color: var(--color-ink-soft);
+}
+
+.barn-supply-level strong {
+  font-family: var(--font-mono);
+  font-size: var(--fs-xl);
+  color: var(--color-ink);
+}
+
+.barn-supply-sub {
+  font-size: var(--fs-md);
+  color: var(--color-ink-soft);
+}
+
+.feed-capacity-edit {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-small);
+  background: none;
+  color: var(--color-ink-soft);
+  cursor: pointer;
+}
+
+.feed-capacity-edit:hover {
+  background-color: var(--color-primary-soft);
+  color: var(--color-primary-dark);
+}
+
+.feed-capacity-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.feed-capacity-field[hidden] {
+  display: none;
+}
+
+/* Barn: reproduction of the whole herd as chips next to its heading. */
+.barn-repro {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.barn-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background-color: var(--color-surface-soft);
+  border: 1px solid var(--color-border);
+  font-size: var(--fs-md);
+  color: var(--color-ink-soft);
+}
+
+.barn-chip--repro i { color: #9A3F68; }
+.barn-chip--warn { color: var(--color-accent-dark); border-color: var(--color-accent); }
+
+/* Barn: the ration, one block per species. */
+.barn-ration-section,
+.barn-balance-section {
+  padding: 18px 20px;
   border-radius: var(--radius-medium);
   background-color: var(--color-surface-soft);
   border: 1px solid var(--color-border);
 }
 
-.barn-panel .barn-section-title {
-  margin: 0;
+.barn-ration {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 640px;
 }
 
-.barn-panel--feed {
-  grid-row: span 2;
+.barn-ration + .barn-ration {
+  margin-top: 16px;
+}
+
+.barn-ration-species {
+  font-weight: 700;
+}
+
+/* Barn: daily balance, one row per fill type. */
+.barn-balance {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--fs-md);
+}
+
+.barn-balance th,
+.barn-balance td {
+  padding: 8px 10px;
+  border-bottom: 1px dashed var(--color-border);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.barn-balance thead th {
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-ink-soft);
+}
+
+.barn-balance tbody th {
+  text-align: left;
+  font-weight: 600;
+}
+
+.barn-balance-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.barn-balance tbody tr:last-child th,
+.barn-balance tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.barn-balance-none {
+  color: var(--color-ink-faint);
+}
+
+.barn-balance .barn-stat-icon {
+  width: 28px;
+  height: 28px;
+  font-size: var(--fs-sm);
 }
 
 .barn-empty {
@@ -3290,7 +3466,8 @@ th.is-sortable[aria-sort="descending"]::after {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-top: 12px;
+  margin-top: auto;
+  padding-top: 8px;
   font-weight: 600;
   cursor: pointer;
 }
@@ -3425,18 +3602,7 @@ th.is-sortable[aria-sort="descending"]::after {
   box-shadow: 0 0 0 3px var(--color-primary-soft);
 }
 
-.barn-subtitle {
-  margin-top: 6px;
-  padding-top: 14px;
-  border-top: 1px solid var(--color-border);
-  font-size: var(--fs-sm);
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--color-ink-soft);
-}
-
-.barn-panel .barn-ration-select {
+.barn-ration-select {
   width: 100%;
   padding: 9px 12px;
   font-family: var(--font-body);
@@ -3489,23 +3655,6 @@ th.is-sortable[aria-sort="descending"]::after {
 
 .ration-stock.feed-days--ok {
   background-color: var(--color-primary-soft);
-}
-
-.barn-stat-list {
-  display: flex;
-  flex-direction: column;
-}
-
-.barn-stat {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 9px 0;
-  border-bottom: 1px dashed var(--color-border);
-}
-
-.barn-stat:last-child {
-  border-bottom: none;
 }
 
 .barn-stat-icon {
@@ -3568,18 +3717,6 @@ th.is-sortable[aria-sort="descending"]::after {
   color: var(--color-ink-faint);
 }
 
-.repro-headline {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-}
-
-.feed-days.repro-due {
-  background-color: rgba(176, 80, 122, 0.14);
-  color: #9A3F68;
-}
-
 .barn-tile-repro {
   font-size: var(--fs-base);
   font-weight: 600;
@@ -3588,20 +3725,6 @@ th.is-sortable[aria-sort="descending"]::after {
 
 .barn-tile-repro i {
   width: 18px;
-}
-
-.barn-stat-label {
-  flex: 1;
-  font-size: var(--fs-lg);
-  color: var(--color-ink);
-}
-
-.barn-stat-value {
-  font-family: var(--font-mono);
-  font-size: var(--fs-xl);
-  font-weight: 700;
-  color: var(--color-ink);
-  white-space: nowrap;
 }
 
 .barn-notes {
