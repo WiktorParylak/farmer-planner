@@ -8225,6 +8225,89 @@ button.table-chip-toggle:hover {
   color: var(--color-surface);
 }
 .breed-plan-controls { max-width: 760px; }
+/* "What do you keep them for?" over the purpose tiles. */
+.breed-plan-question {
+  margin: 4px 0 10px;
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--color-ink-soft);
+}
+.breed-plan-goal-note {
+  flex-basis: 100%;
+  margin: 2px 0 8px;
+  font-size: var(--fs-sm);
+  color: var(--color-ink-soft);
+}
+.breed-plan-goal-note:empty { display: none; }
+/* The verdict: what the whole cycle earns, the best plan next to it. */
+.breed-plan-verdict {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px 28px;
+  margin: 12px 0 18px;
+  padding: 18px 22px;
+  border-radius: var(--radius-large);
+  border: 1.5px solid var(--color-border);
+  border-left-width: 6px;
+  background: var(--color-surface-soft);
+}
+.breed-plan-verdict.is-good { border-left-color: var(--color-primary); background: var(--color-primary-soft); }
+.breed-plan-verdict.is-meh { border-left-color: var(--color-accent); background: var(--color-accent-soft); }
+.breed-plan-verdict.is-loss { border-left-color: var(--color-rust); background: var(--color-rust-soft); }
+.breed-plan-verdict > p { margin: 0; grid-column: 1 / -1; }
+.breed-plan-verdict-main,
+.breed-plan-verdict-side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+}
+.breed-plan-verdict-label {
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  color: var(--color-ink-soft);
+}
+.breed-plan-verdict.is-good .breed-plan-verdict-main .breed-plan-verdict-label i { color: var(--color-primary); }
+.breed-plan-verdict.is-meh .breed-plan-verdict-main .breed-plan-verdict-label i { color: var(--color-accent-dark); }
+.breed-plan-verdict.is-loss .breed-plan-verdict-main .breed-plan-verdict-label i { color: var(--color-rust); }
+.breed-plan-verdict-value {
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: var(--fs-6xl);
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-ink);
+}
+.breed-plan-verdict.is-loss .breed-plan-verdict-value { color: var(--color-rust); }
+.breed-plan-verdict-sub { font-size: var(--fs-sm); color: var(--color-ink-soft); }
+.breed-plan-verdict-best { font-size: var(--fs-base); }
+.breed-plan-verdict-best b { font-size: var(--fs-xl); font-variant-numeric: tabular-nums; }
+.breed-plan-verdict-diff { color: var(--color-primary-dark); font-weight: 700; }
+.breed-plan-verdict-side .breed-plan-best-btn { margin-top: 6px; }
+.breed-plan-verdict-warn {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--fs-sm);
+  color: var(--color-rust);
+}
+@media (max-width: 900px) {
+  .breed-plan-verdict { grid-template-columns: minmax(0, 1fr); }
+}
+/* Folded details: money a head, where the numbers come from. */
+.breed-plan-fold { margin-top: 12px; }
+.breed-plan-fold > summary {
+  cursor: pointer;
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  color: var(--color-ink-soft);
+}
+.breed-plan-fold > summary:hover { color: var(--color-ink); }
+.breed-plan-fold[open] > summary { margin-bottom: 8px; }
 /* Chart (with the alternatives) left, money right; one column on a narrow window. */
 .breed-plan-grid {
   display: grid;
@@ -8331,9 +8414,6 @@ button.table-chip-toggle:hover {
 .breed-plan-kpi span,
 .breed-plan-kpi small { font-size: var(--fs-2xs); color: var(--color-ink-soft); }
 .breed-plan-kpi b { font-size: var(--fs-lg); font-variant-numeric: tabular-nums; }
-.breed-plan-kpi--main { background: var(--color-primary-soft); border-color: var(--color-primary); }
-.breed-plan-kpi--main.is-loss { background: var(--color-rust-soft); border-color: var(--color-rust); }
-.breed-plan-kpi-action { margin: 8px 0 12px; }
 .breed-plan-best-badge { background: var(--color-primary); color: var(--color-surface); }
 .breed-plan-money {
   display: grid;
@@ -8362,7 +8442,6 @@ button.table-chip-toggle:hover {
 .breed-plan-herd dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 6px 14px; margin: 0; }
 .breed-plan-herd dt { font-size: var(--fs-2xs); color: var(--color-ink-soft); }
 .breed-plan-herd dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
-.breed-plan-warn { margin: 8px 0 0; font-size: var(--fs-xs); color: var(--color-rust); }
 .breed-plan-actions {
   display: flex;
   flex-wrap: wrap;

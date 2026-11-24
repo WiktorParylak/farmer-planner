@@ -107,7 +107,7 @@ test('breeding planner: the tab shows the planner with the breed norms under it,
     assert.strictEqual(currentPlannerView, 'breednorms');
     const body = document.getElementById('hub-panel-body');
     assert.ok(body.querySelector('.breed-plan .breed-plan-svg'), 'the life chart');
-    assert.ok(body.querySelector('.breed-plan-kpi--main'), 'the result');
+    assert.ok(body.querySelector('.breed-plan-verdict .breed-plan-verdict-value'), 'the verdict');
     assert.ok(body.querySelector('.breed-norms-section .breed-norms-result'), 'the breed norms below');
     assert.strictEqual(body.querySelector('.breed-norms-breed').value, 'SHEEP_LANDRACE');
     // Dragging the sell line moves the sell age.
@@ -139,4 +139,44 @@ test('breeding planner: a herd with a plan shows when to sell in the Barn tab', 
     assert.strictEqual(currentPlannerView, 'breednorms');
     assert.strictEqual(breedPlanState.subType, 'COW_HOLSTEIN');
     assert.strictEqual(breedPlanState.sellAge, 42, 'the saved plan, not a new optimum');
+});
+
+test('breeding planner: the verdict says what the whole cycle earns and compares the best plan over the same months', async () => {
+    const farm = await freshFarm();
+    const ctx = breedPlanContext(farm, 'COW_HOLSTEIN', 'barn:dev-cowbarn');
+    const st = { subType: 'COW_HOLSTEIN', purpose: 'product', goal: 'profit', heads: 4, barn: 'barn:dev-cowbarn' };
+    const opt = breedPlanOptimize(ctx, st.purpose, st.goal);
+    const box = document.createElement('div');
+    // The best plan: its own badge, the money of the cycle for all heads.
+    const best = breedPlanEvaluate(ctx, opt.best.buyAge, opt.best.sellAge);
+    box.innerHTML = breedPlanVerdictHtml(ctx, st, best, opt);
+    assert.ok(box.querySelector('.breed-plan-best-badge'));
+    assert.ok(!box.querySelector('.breed-plan-best-btn'));
+    assert.strictEqual(box.querySelector('.breed-plan-verdict-value').textContent, breedPlanMoney(Math.abs(best.profit * 4)));
+    // A longer plan: the best one over the same months, with the difference.
+    const w = breedPlanEvaluate(ctx, opt.best.buyAge, opt.best.sellAge + 30);
+    box.innerHTML = breedPlanVerdictHtml(ctx, st, w, opt);
+    assert.ok(box.querySelector('.breed-plan-best-btn'));
+    const same = opt.best.perMonth * w.months * 4;
+    assert.ok(box.querySelector('.breed-plan-verdict-best b').textContent.includes(breedPlanMoney(same)));
+    assert.ok(box.querySelector('.breed-plan-verdict-diff').textContent.includes(breedPlanMoney(Math.abs(same - w.profit * 4))));
+    // A loss says so.
+    const loss = breedPlanEvaluate(ctx, opt.best.buyAge, opt.best.buyAge + 1);
+    if (loss && loss.profit < 0) {
+        box.innerHTML = breedPlanVerdictHtml(ctx, st, loss, opt);
+        assert.ok(box.querySelector('.breed-plan-verdict.is-loss'));
+        assert.ok(box.textContent.includes(t('breedPlanVerdictLose')));
+    }
+});
+
+test('breeding planner: the goal says what the other goal costs a year', async () => {
+    const farm = await freshFarm();
+    const ctx = breedPlanContext(farm, 'COW_HOLSTEIN', 'barn:dev-cowbarn');
+    const st = { purpose: 'product', goal: 'profit', heads: 10 };
+    const p = breedPlanOptimize(ctx, 'product', 'profit').best;
+    const m = breedPlanOptimize(ctx, 'product', 'product').best;
+    const note = breedPlanGoalNoteHtml(ctx, st);
+    if (p.buyAge === m.buyAge && p.sellAge === m.sellAge) assert.strictEqual(note, t('breedPlanGoalSame'));
+    else assert.ok(note.includes(breedPlanMoney((p.perMonth - m.perMonth) * 12 * 10)), note);
+    assert.strictEqual(breedPlanGoalNoteHtml(ctx, { ...st, purpose: 'fattening' }), '');
 });

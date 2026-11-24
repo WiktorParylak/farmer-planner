@@ -382,9 +382,10 @@ function breedPlanChartHtml(ctx, st, best, maxAge) {
     </figure>`;
 }
 
-// The money of one window as two lists (in / out) and the headline figures.
-function breedPlanCardsHtml(ctx, st, w, best) {
-    if (!w) return `<p class="hub-panel-note">${t('breedPlanNoWindow')}</p>`;
+// The details under the verdict: smaller figures, then the money of one head
+// (in / out) folded away, open or closed as the player left it.
+function breedPlanCardsHtml(ctx, st, w) {
+    if (!w) return '';
     const row = (label, v, sub) => v ? `<li><span>${escapeHtml(label)}${sub ? `<small>${escapeHtml(sub)}</small>` : ''}</span><b>${breedPlanMoney(v)}</b></li>` : '';
     const mainL = ctx.main ? w.product[ctx.main] || 0 : 0;
     const manureL = (w.product.MANURE || 0) + (w.product.LIQUIDMANURE || 0);
@@ -405,30 +406,102 @@ function breedPlanCardsHtml(ctx, st, w, best) {
         row(t('breedPlanUpkeep'), w.upkeep, ctx.barn && ctx.barn.isNew ? t('breedPlanUpkeepNew').replace('{years}', BREED_PLAN_NEW_BARN_YEARS) : t('breedPlanUpkeepSub')),
         row(t('breedPlanInsemination'), w.insemination, '')
     ].join('');
-    const isBest = best && best.buyAge === w.buyAge && best.sellAge === w.sellAge;
-    const vsBest = !isBest && best ? `<button type="button" class="btn btn-secondary breed-plan-best-btn">${escapeHtml(t('breedPlanSetBest')
-        .replace('{buy}', best.buyAge).replace('{sell}', best.sellAge))}</button>` : `<span class="badge breed-plan-best-badge">${t('breedPlanIsBest')}</span>`;
-    const productKpi = ctx.main ? `<div class="breed-plan-kpi"><span>${escapeHtml(t('breedPlanProductPerMonth').replace('{product}', formatFillType(ctx.main)))}</span><b>${breedPlanNum(w.mainPerMonth)} l</b></div>` : '';
-    const youngKpi = w.young ? `<div class="breed-plan-kpi"><span>${t('breedPlanYoungPerYear')}</span><b>${breedPlanNum(w.youngPerMonth * 12)}</b></div>` : '';
-    return `<div class="breed-plan-kpis">
-            <div class="breed-plan-kpi breed-plan-kpi--main ${w.profit < 0 ? 'is-loss' : ''}"><span>${t('breedPlanPerPlace')}</span><b>${breedPlanMoney(w.perMonth)}</b><small>${t('breedPlanPerPlaceSub')}</small></div>
-            <div class="breed-plan-kpi"><span>${t('breedPlanProfitHead').replace('{months}', w.months)}</span><b>${breedPlanMoney(w.profit)}</b></div>
-            ${productKpi}${youngKpi}
-        </div>
-        <div class="breed-plan-kpi-action">${vsBest}</div>
-        <div class="breed-plan-money">
-            <div><h5>${t('breedPlanIncome')}</h5><ul>${income}</ul><p class="breed-plan-sum"><span>${t('breedPlanTotal')}</span><b>${breedPlanMoney(w.income)}</b></p></div>
-            <div><h5>${t('breedPlanCosts')}</h5><ul>${costs}</ul><p class="breed-plan-sum"><span>${t('breedPlanTotal')}</span><b>${breedPlanMoney(w.costs)}</b></p></div>
+    const kpi = (label, value) => `<div class="breed-plan-kpi"><span>${escapeHtml(label)}</span><b>${value}</b></div>`;
+    const kpis = [
+        kpi(t('breedPlanPerPlace'), breedPlanMoney(w.perMonth)),
+        ctx.main ? kpi(t('breedPlanProductPerMonth').replace('{product}', formatFillType(ctx.main)), `${breedPlanNum(w.mainPerMonth)} l`) : '',
+        w.young ? kpi(t('breedPlanYoungPerYear'), breedPlanNum(w.youngPerMonth * 12)) : ''
+    ].join('');
+    const open = !!getSetting('breedPlanMoneyOpen');
+    return `<div class="breed-plan-kpis">${kpis}</div>
+        <details class="breed-plan-fold" data-setting="breedPlanMoneyOpen"${open ? ' open' : ''}>
+            <summary>${t('breedPlanMoneyFold')}</summary>
+            <div class="breed-plan-money">
+                <div><h5>${t('breedPlanIncome')}</h5><ul>${income}</ul><p class="breed-plan-sum"><span>${t('breedPlanTotal')}</span><b>${breedPlanMoney(w.income)}</b></p></div>
+                <div><h5>${t('breedPlanCosts')}</h5><ul>${costs}</ul><p class="breed-plan-sum"><span>${t('breedPlanTotal')}</span><b>${breedPlanMoney(w.costs)}</b></p></div>
+            </div>
+        </details>`;
+}
+
+// A window's goal figure (money, litres of the product or young) for the
+// plan's heads over a number of months.
+function breedPlanGoalAmount(w, st, months) {
+    return breedPlanScore(w, st.purpose, st.goal) * months * st.heads;
+}
+
+function breedPlanGoalText(ctx, st, v) {
+    if (st.goal === 'product' && st.purpose === 'product') return `${breedPlanNum(v)} l`;
+    if (st.goal === 'product' && st.purpose === 'breeding') return t('breedPlanYoungN').replace('{n}', breedPlanNum(v));
+    return breedPlanMoney(v);
+}
+
+const breedPlanSigned = (ctx, st, v) => (v >= 0 ? '+' : '−') + breedPlanGoalText(ctx, st, Math.abs(v));
+
+// What can go wrong with the plan, said at the top.
+function breedPlanWarnings(ctx, st, w) {
+    const notes = [];
+    if (ctx.places && st.heads > ctx.places) notes.push(t('breedPlanOverPlaces').replace('{n}', ctx.places));
+    if (w && ctx.rules.source === 'eas' && w.young && !ctx.rules.capByPlaces) notes.push(t('breedPlanEasCrowd'));
+    if (ctx.health !== null && ctx.health < ctx.rules.minHealth && st.purpose === 'breeding') notes.push(t('breedPlanSrcHealth').replace('{pct}', Math.round(ctx.rules.minHealth)));
+    return notes;
+}
+
+// The verdict, first thing in the result: what the plan earns over its whole
+// cycle (buy to sell, all its heads), and the best window over the same months
+// — a shorter cycle earns less once but turns over more often.
+function breedPlanVerdictHtml(ctx, st, w, opt) {
+    if (!w) return `<div class="breed-plan-verdict is-loss"><p>${t('breedPlanNoWindow')}</p></div>`;
+    const best = opt.best;
+    const isBest = !!best && best.buyAge === w.buyAge && best.sellAge === w.sellAge;
+    const mine = breedPlanGoalAmount(w, st, w.months);
+    const theirs = best ? breedPlanGoalAmount(best, st, w.months) : mine;
+    const close = !best || isBest || (theirs > 0 ? mine >= theirs * 0.9 : mine >= theirs);
+    const tone = w.profit < 0 ? 'is-loss' : (close ? 'is-good' : 'is-meh');
+    const icon = w.profit < 0 ? 'fa-circle-exclamation' : (close ? 'fa-circle-check' : 'fa-circle-info');
+    const total = w.profit * st.heads;
+    const sub = t('breedPlanVerdictSub').replace('{buy}', w.buyAge).replace('{sell}', w.sellAge)
+        .replace('{heads}', st.heads.toLocaleString(FIN_LOCALE())).replace('{months}', w.months);
+    const goalName = st.purpose === 'fattening' ? '' : t('breedPlanGoal_' + st.goal + '_' + st.purpose).replace('{product}', ctx.main ? formatFillType(ctx.main) : '');
+    // With "most product / young" as the goal, that amount is said too.
+    const goalLine = st.goal === 'product' && st.purpose !== 'fattening'
+        ? `<span class="breed-plan-verdict-sub">${escapeHtml(goalName)}: <b>${breedPlanGoalText(ctx, st, mine)}</b></span>` : '';
+    let bestHtml = '';
+    if (best && isBest) {
+        bestHtml = `<span class="badge breed-plan-best-badge"><i class="fa-solid fa-trophy" aria-hidden="true"></i> ${t('breedPlanIsBest')}</span>
+            ${goalName ? `<span class="breed-plan-verdict-sub">${t('breedPlanVerdictBy').replace('{goal}', escapeHtml(goalName))}</span>` : ''}`;
+    } else if (best) {
+        const cycles = w.months / best.months;
+        bestHtml = `<span class="breed-plan-verdict-label">${t('breedPlanVerdictBest').replace('{buy}', best.buyAge).replace('{sell}', best.sellAge)}${goalName ? ` · ${escapeHtml(goalName)}` : ''}</span>
+            <span class="breed-plan-verdict-best">${t('breedPlanVerdictSameTime').replace('{months}', w.months)
+                .replace('{cycles}', cycles.toLocaleString(FIN_LOCALE(), { maximumFractionDigits: 1 }))}
+                <b>≈ ${breedPlanGoalText(ctx, st, theirs)}</b> <span class="breed-plan-verdict-diff">(${breedPlanSigned(ctx, st, theirs - mine)})</span></span>
+            <button type="button" class="btn btn-secondary breed-plan-best-btn">${escapeHtml(t('breedPlanSetBest').replace('{buy}', best.buyAge).replace('{sell}', best.sellAge))}</button>`;
+    }
+    const warnings = breedPlanWarnings(ctx, st, w);
+    return `<div class="breed-plan-verdict ${tone}">
+            <div class="breed-plan-verdict-main">
+                <span class="breed-plan-verdict-label"><i class="fa-solid ${icon}" aria-hidden="true"></i> ${t(total < 0 ? 'breedPlanVerdictLose' : 'breedPlanVerdictEarn')}</span>
+                <b class="breed-plan-verdict-value">${breedPlanMoney(Math.abs(total))}</b>
+                <span class="breed-plan-verdict-sub">${sub}</span>
+                ${st.heads > 1 ? `<span class="breed-plan-verdict-sub">${t('breedPlanVerdictPerHead').replace('{money}', breedPlanMoney(w.profit))}</span>` : ''}
+                ${goalLine}
+            </div>
+            ${bestHtml ? `<div class="breed-plan-verdict-side">${bestHtml}</div>` : ''}
+            ${warnings.length ? `<ul class="breed-plan-verdict-warn">${warnings.map(n => `<li><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> ${escapeHtml(n)}</li>`).join('')}</ul>` : ''}
         </div>`;
 }
 
-function breedPlanAltHtml(alternatives, st, best) {
-    if (!alternatives.length || !best) return '';
+// Other good windows: what one cycle earns, and the difference to your plan
+// over your plan's months.
+function breedPlanAltHtml(ctx, alternatives, st, w) {
+    if (!alternatives.length) return '';
+    const mine = w ? breedPlanGoalAmount(w, st, w.months) : null;
     const items = alternatives.map(a => {
-        const d = best.score ? Math.round((a.score / best.score - 1) * 100) : 0;
+        const cycle = st.goal === 'profit' || st.purpose === 'fattening' ? breedPlanMoney(a.profit * st.heads) : breedPlanGoalText(ctx, st, breedPlanGoalAmount(a, st, a.months));
+        const diff = mine !== null ? breedPlanGoalAmount(a, st, w.months) - mine : null;
         return `<button type="button" class="breed-plan-alt" data-buy="${a.buyAge}" data-sell="${a.sellAge}">
             <span>${escapeHtml(t('breedPlanAltWindow').replace('{buy}', a.buyAge).replace('{sell}', a.sellAge))}</span>
-            <b>${breedPlanMoney(a.perMonth)}</b><small>${d >= 0 ? '+' : '−'}${Math.abs(d)} %</small></button>`;
+            <b>${cycle}</b>${diff !== null ? `<small title="${escapeHtml(t('breedPlanAltDiffHint').replace('{months}', w.months))}">${breedPlanSigned(ctx, st, diff)}</small>` : ''}</button>`;
     }).join('');
     return `<div class="breed-plan-alts"><h5>${t('breedPlanAlternatives')}</h5><div class="breed-plan-alt-row">${items}</div></div>`;
 }
@@ -443,13 +516,9 @@ function breedPlanHerdHtml(ctx, st, w) {
     ];
     if (ctx.main) lines.push([formatFillType(ctx.main), `${breedPlanNum(year(w.product[ctx.main] || 0))} l`]);
     lines.push([t('breedPlanHerdBuys'), breedPlanNum(st.heads / w.months * FEED_PERIODS_PER_YEAR)]);
-    const notes = [];
-    if (ctx.places && st.heads > ctx.places) notes.push(t('breedPlanOverPlaces').replace('{n}', ctx.places));
-    if (ctx.rules.source === 'eas' && w.young && !ctx.rules.capByPlaces) notes.push(t('breedPlanEasCrowd'));
     return `<div class="breed-plan-herd">
         <h5>${t('breedPlanHerdTitle').replace('{n}', st.heads.toLocaleString(FIN_LOCALE()))}</h5>
         <dl>${lines.map(([k, v]) => `<div><dt>${escapeHtml(k)}</dt><dd>${v}</dd></div>`).join('')}</dl>
-        ${notes.map(n => `<p class="breed-plan-warn"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> ${escapeHtml(n)}</p>`).join('')}
     </div>`;
 }
 
@@ -498,6 +567,7 @@ function breedPlanBodyHtml(farm) {
     const goals = st.purpose === 'fattening' ? '' : `<div class="breed-plan-goal" role="group" aria-label="${escapeHtml(t('breedPlanGoal'))}">
             <span>${t('breedPlanGoal')}</span>
             ${BREED_PLAN_GOALS.map(g => `<button type="button" class="breed-plan-goal-btn ${g === st.goal ? 'is-active' : ''}" data-goal="${g}" aria-pressed="${g === st.goal}">${escapeHtml(t('breedPlanGoal_' + g + '_' + st.purpose).replace('{product}', productName))}</button>`).join('')}
+            <p class="breed-plan-goal-note">${breedPlanGoalNoteHtml(ctx, st)}</p>
         </div>`;
     const { own, fresh } = breedPlanBarnOptions(farm, st.subType);
     const barnOpt = b => `<option value="${escapeHtml(b.key)}" ${ctx.barn && b.key === ctx.barn.key ? 'selected' : ''}>${escapeHtml(b.name)}${b.placeable && b.placeable.maxNumAnimals ? ` (${b.placeable.maxNumAnimals})` : ''}</option>`;
@@ -510,7 +580,8 @@ function breedPlanBodyHtml(farm) {
         ${ctx.barn && ctx.barn.barnId != null ? `<button type="button" class="btn btn-secondary breed-plan-feed" data-barn="${escapeHtml(String(ctx.barn.barnId))}"><i class="fa-solid fa-wheat-awn" aria-hidden="true"></i> ${t('breedPlanFeedLink')}</button>` : ''}
         <span class="breed-plan-actions-note">${saved ? t('breedPlanSavedNote') : t('breedPlanSaveNote')}</span>
     </div>`;
-    return `<div class="breed-plan-purposes">${purposeTiles}</div>
+    return `<h4 class="breed-plan-question">${t('breedPlanPurposeQuestion')}</h4>
+        <div class="breed-plan-purposes">${purposeTiles}</div>
         ${goals}
         <div class="breed-norms-controls breed-plan-controls">
             <label class="settings-field"><span>${t('breedPlanBarn')}</span>${barnSelect}</label>
@@ -522,14 +593,35 @@ function breedPlanBodyHtml(farm) {
         ${actions}`;
 }
 
-// The part redrawn on every drag step.
+// The part redrawn on every drag step: the verdict, the chart with the other
+// good windows, the details, and where the numbers come from (folded).
 function breedPlanLiveHtml(ctx, st, opt) {
     const w = breedPlanEvaluate(ctx, st.buyAge, st.sellAge);
-    return `<div class="breed-plan-grid">
-            <div class="breed-plan-chart-col">${breedPlanChartHtml(ctx, st, opt.best, opt.maxAge)}${breedPlanAltHtml(opt.alternatives, st, opt.best)}</div>
-            <div class="breed-plan-result">${breedPlanCardsHtml(ctx, st, w, opt.best)}${breedPlanHerdHtml(ctx, st, w)}</div>
+    const open = !!getSetting('breedPlanSourcesOpen');
+    return `${breedPlanVerdictHtml(ctx, st, w, opt)}
+        <div class="breed-plan-grid">
+            <div class="breed-plan-chart-col">${breedPlanChartHtml(ctx, st, opt.best, opt.maxAge)}${breedPlanAltHtml(ctx, opt.alternatives, st, w)}</div>
+            <div class="breed-plan-result">${breedPlanCardsHtml(ctx, st, w)}${breedPlanHerdHtml(ctx, st, w)}</div>
         </div>
-        ${breedPlanSourcesHtml(ctx)}`;
+        <details class="breed-plan-fold" data-setting="breedPlanSourcesOpen"${open ? ' open' : ''}>
+            <summary>${t('breedPlanSourcesFold')}</summary>
+            ${breedPlanSourcesHtml(ctx)}
+        </details>`;
+}
+
+// Under the goal buttons: what the other goal costs or gives, a year for the
+// plan's heads, so the choice says what it changes.
+function breedPlanGoalNoteHtml(ctx, st) {
+    if (st.purpose === 'fattening') return '';
+    const profit = breedPlanOptimize(ctx, st.purpose, 'profit').best;
+    const most = breedPlanOptimize(ctx, st.purpose, 'product').best;
+    if (!profit || !most) return '';
+    if (profit.buyAge === most.buyAge && profit.sellAge === most.sellAge) return t('breedPlanGoalSame');
+    const lost = (profit.perMonth - most.perMonth) * FEED_PERIODS_PER_YEAR * st.heads;
+    return t('breedPlanGoalTrade_' + st.purpose)
+        .replace('{mbuy}', most.buyAge).replace('{msell}', most.sellAge)
+        .replace('{money}', breedPlanMoney(Math.max(0, lost)))
+        .replace('{pbuy}', profit.buyAge).replace('{psell}', profit.sellAge);
 }
 
 // The age under a point of the chart (clientX), in whole months.
@@ -673,13 +765,23 @@ function wireBreedPlan(root, farm) {
         const st = breedPlanState;
         const v = parseInt(e.target.value, 10);
         if (isNaN(v)) return;
-        if (e.target.matches('.breed-plan-heads')) { st.heads = Math.min(100000, Math.max(1, v)); redrawLive(); }
+        if (e.target.matches('.breed-plan-heads')) {
+            st.heads = Math.min(100000, Math.max(1, v));
+            redrawLive();
+            const note = body.querySelector('.breed-plan-goal-note');
+            if (note) note.innerHTML = breedPlanGoalNoteHtml(breedPlanContext(farm, st.subType, st.barn), st);
+        }
         else if (e.target.matches('.breed-plan-sell')) {
             const svg = body.querySelector('.breed-plan-svg');
             const max = svg ? parseFloat(svg.dataset.maxAge) : BREED_PLAN_MAX_MONTHS;
             if (v > st.buyAge && v <= max) { st.sellAge = v; redrawLive(); }
         }
     });
+    // Folded parts (money, sources) stay as the player left them. toggle doesn't bubble.
+    body.addEventListener('toggle', e => {
+        const d = e.target;
+        if (d && d.matches && d.matches('details.breed-plan-fold') && d.dataset.setting) setSetting(d.dataset.setting, d.open);
+    }, true);
     // Drag the handle nearest to the pointer; the chart is drawn again on every move.
     body.addEventListener('pointerdown', e => {
         const svg = e.target.closest('.breed-plan-svg');
