@@ -2354,7 +2354,6 @@ th.is-sortable[aria-sort="descending"]::after {
 .exit-btn,
 .settings-btn,
 .notes-add-btn,
-.barn-back-btn,
 .tutorial-prev-btn,
 .tutorial-next-btn,
 .replay-tutorial-btn,
@@ -2431,7 +2430,6 @@ th.is-sortable[aria-sort="descending"]::after {
 .edit-season-btn:hover,
 .edit-crop:hover,
 .settings-btn:hover,
-.barn-back-btn:hover,
 .tutorial-prev-btn:hover,
 .replay-tutorial-btn:hover,
 .note-edit-add-item-btn:hover {
@@ -2979,16 +2977,78 @@ th.is-sortable[aria-sort="descending"]::after {
   text-transform: uppercase;
 }
 
-.barn-detail-bar {
+/* Barn view: every barn as a button, to switch in place. */
+.barn-switcher {
   display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
   width: 100%;
-  margin-bottom: 8px;
+  margin-bottom: 16px;
 }
 
-.barn-back-btn {
+.barn-switch {
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  min-height: 44px;
+  padding: 4px 12px 4px 4px;
+  border-radius: var(--radius-medium);
+  border: 1.5px solid var(--color-border);
+  background-color: var(--color-surface-soft);
+  color: var(--color-ink);
+  font-family: var(--font-body);
+  font-size: var(--fs-base);
+  cursor: pointer;
+  transition: border-color var(--motion-fast) var(--ease-out),
+    background-color var(--motion-fast) var(--ease-out);
+}
+
+.barn-switch:hover {
+  border-color: var(--color-primary);
+}
+
+.barn-switch--active {
+  border-color: var(--color-primary);
+  background-color: var(--color-primary-soft);
+  box-shadow: 0 0 0 1px var(--color-primary);
+}
+
+.barn-switch-pic {
+  width: 34px;
+  height: 34px;
+}
+
+.barn-switch-pic.animal-pic--icon {
+  font-size: var(--fs-lg);
+}
+
+.barn-switch-name {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: var(--fs-lg);
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+}
+
+.barn-switch-heads {
+  color: var(--color-ink-soft);
+  font-variant-numeric: tabular-nums;
+}
+
+.barn-switch-dot {
+  flex-shrink: 0;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background-color: var(--color-primary);
+}
+
+.barn-switch-dot--warning {
+  background-color: var(--color-accent);
+}
+
+.barn-switch-dot--critical {
+  background-color: var(--color-rust);
 }
 
 

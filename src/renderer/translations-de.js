@@ -512,7 +512,6 @@ const UI = {
     manureLetter: "M",
     fertilizerLetter: "D",
     navPlan: "Plan",
-    barnAllBuildings: "Alle Gebäude",
     barnOpenDetails: "Details",
     barnRename: "Umbenennen",
     barnHeads: "Tiere",

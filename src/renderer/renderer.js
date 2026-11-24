@@ -1238,12 +1238,12 @@ function wireBarnPanel(bodyEl) {
         if (barn) livestockLastBarn = barn.id;
         openLivestockTab('feed');
     }));
-    const back = bodyEl.querySelector('.barn-back-btn');
-    if (back) back.addEventListener('click', () => {
-        animalSelectedBuilding = null;
-        openHubPanel('animals');
-        if (hubView) hubView.scrollTop = 0;
-    });
+    bodyEl.querySelectorAll('.barn-switch').forEach(btn => btn.addEventListener('click', () => {
+        const barn = ((getCurrentFarm() || {}).animalBuildings || []).find(b => String(b.id) === btn.dataset.building);
+        if (!barn || barn.id === animalSelectedBuilding) return;
+        livestockLastBarn = barn.id;
+        openAnimalBuilding(barn.id);
+    }));
 }
 
 // =============================================================
@@ -2212,9 +2212,22 @@ window.openHubPanel = function (type) {
 
             if (selected) {
                 // --- One barn, full detail ---
-                html += `<div class="barn-detail-bar">
-                    <button type="button" class="barn-back-btn"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i> ${t('barnAllBuildings')}</button>
-                </div>`;
+                // Every barn as a button: switch barns here, no trip back to the overview.
+                html += `<nav class="barn-switcher" aria-label="${escapeHtml(t('animBuildings'))}">${buildings.map(b => {
+                    const sum = summaries[b.id];
+                    const days = sum.dailyFood > 0 ? sum.combinedFoodLevel / sum.dailyFood : null;
+                    const tone = sum.noFeedAtAll || (days !== null && days < 3) ? 'critical' : ((sum.lowFeed || (days !== null && days < 7)) ? 'warning' : 'ok');
+                    const toneLabel = sum.noFeedAtAll ? t('hubNoFeedTracked') : (days !== null ? `${Math.max(0, Math.floor(days))} ${t('hubDaysRemaining')}` : '');
+                    const main = b.clusters.slice().sort((x, y) => y.numAnimals - x.numAnimals)[0];
+                    const heads = b.clusters.reduce((s, c) => s + c.numAnimals, 0);
+                    const current = b.id === selected.id;
+                    return `<button type="button" class="barn-switch ${current ? 'barn-switch--active' : ''}" data-building="${escapeHtml(String(b.id))}"${current ? ' aria-current="true"' : ''}${toneLabel ? ` title="${escapeHtml(t('hubFeedLevel') + ': ' + toneLabel)}"` : ''}>
+                        ${animalPictureHtml(main, 'barn-switch-pic')}
+                        <span class="barn-switch-name">${escapeHtml(buildingDisplayName(farm, b))}</span>
+                        <span class="barn-switch-heads">× ${heads.toLocaleString(FIN_LOCALE())}</span>
+                        <span class="barn-switch-dot barn-switch-dot--${tone}" aria-hidden="true"></span>
+                    </button>`;
+                }).join('')}</nav>`;
                 html += cards[selected.id];
 
                 // How the numbers are worked out — folded away so the card stays readable.

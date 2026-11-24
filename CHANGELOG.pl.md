@@ -15,6 +15,7 @@ Polska wersja listy zmian, pokazywana w aplikacji w oknie „Co nowego”. Wersj
 
 **Zmiany**
 - **Kolumna *Dalej* zamiast *Orka/Bezorka***: tabela planu nie ma już kolumny orki (orkę albo bezorkę ustawiasz w oknie pola albo paskiem kilku pól). Jej miejsce zajmuje *Dalej*: następna praca na polu, przeniesiona spod *Obsiane* / *Do obsiania*, i plakietka mówiąca, kiedy pole przejdzie na następną uprawę.
+- **Przełączanie budynków w zakładce *Budynek***: widok budynku zaczyna się od przycisku dla każdego budynku (obrazek, nazwa, liczba zwierząt i kropka poziomu paszy), więc inny budynek jest o jedno kliknięcie, bez wracania do *Przeglądu*. Nie ma już przycisku *Wszystkie budynki* — od tego jest zakładka *Przegląd*.
 
 **Poprawki**
 - **AnimalFoodCalculator skaluje też to, co dają zwierzęta**: mleko, jaja, wełna, obornik i gnojowica są teraz mnożone przez mnożnik moda (np. × dni w miesiącu w trybie auto) tak jak w grze i idą za krzywymi wybranego w modzie źródła, nie tylko pasza, woda i słoma.

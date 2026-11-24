@@ -15,6 +15,7 @@ All notable changes to Farmer Planner. Installers for every version are on the [
 
 **Changed**
 - **A *Next crop* column in place of *Tillage***: the plan table no longer has the tillage column (plowed or no-till is set in the field window or with the bar for several fields). Its place goes to *Next crop*, with the field's next job, moved out from under *Sown* / *To plant*, and the badge saying when the field moves on to its next crop.
+- **Switch barns in the *Barn* tab**: the barn view starts with a button for every barn (picture, name, head count and a dot for its feed level), so another barn is one click away instead of a trip back to *Overview*. The *All buildings* button is gone; the *Overview* tab does that.
 
 **Fixed**
 - **AnimalFoodCalculator also scales what the animals give**: milk, eggs, wool, manure and slurry are now multiplied by the mod's scale (e.g. × days per month in auto mode) the way the game does, and follow the curves of the mod's reference source, not just food, water and straw.

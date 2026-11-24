@@ -49,3 +49,19 @@ test('livestock: the barn picked stays picked in the feed tab and back', async (
     assert.strictEqual(currentPlannerView, 'breednorms');
     assert.strictEqual(breedNormsState.subType, norms.dataset.subtype);
 });
+
+test('livestock: the barn view switches to another barn in place', async () => {
+    const farm = await freshFarm();
+    const barns = farm.animalBuildings.filter(b => (b.clusters || []).length);
+    assert.ok(barns.length >= 2);
+    showPlannerView('livestock');
+    openAnimalBuilding(barns[0].id);
+    const switches = [...document.querySelectorAll('#hub-panel-body .barn-switch')];
+    assert.strictEqual(switches.length, farm.animalBuildings.length, 'one button per barn');
+    assert.strictEqual(document.querySelector('#hub-panel-body .barn-switch[aria-current="true"]').dataset.building, String(barns[0].id));
+    switches.find(b => b.dataset.building === String(barns[1].id)).click();
+    assert.strictEqual(animalSelectedBuilding, barns[1].id);
+    assert.strictEqual(document.querySelector('#livestock-tabs .livestock-tab[aria-selected="true"]').dataset.tab, 'barn');
+    assert.strictEqual(document.querySelector('#hub-panel-body .barn-switch[aria-current="true"]').dataset.building, String(barns[1].id));
+    assert.ok(!document.querySelector('#hub-panel-body .barn-back-btn'), 'no back button any more');
+});
