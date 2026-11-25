@@ -4718,6 +4718,7 @@ Object.assign(TRANSLATIONS.en, {
     yrSave: "Save as image",
     yrSaved: "Image saved",
     yrSaveError: "The image could not be saved.",
+    fireworksCountdown: "New Year in {time}",
 });
 Object.assign(TRANSLATIONS.pl, {
     holidaySettingLabel: "Świąteczny wygląd",
@@ -4809,6 +4810,7 @@ Object.assign(TRANSLATIONS.pl, {
     yrSave: "Zapisz jako obrazek",
     yrSaved: "Obrazek zapisany",
     yrSaveError: "Nie udało się zapisać obrazka.",
+    fireworksCountdown: "Do Nowego Roku: {time}",
 });
 
 // Months are stored internally in English everywhere (CROP_CALENDAR keys,

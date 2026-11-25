@@ -13395,3 +13395,61 @@ button.mm-badge {
 @media (prefers-reduced-motion: reduce) {
   .yr-slide.is-entering { animation: none; }
 }
+
+/* ---- New Year (fireworks.js) ---- */
+.fireworks-canvas {
+  position: fixed;
+  top: 38px;
+  left: 0;
+  width: 100%;
+  height: calc(100% - 38px);
+  z-index: 990;
+  pointer-events: none;
+}
+.fireworks-canvas[hidden] { display: none; }
+.fireworks-banner {
+  position: fixed;
+  left: 50%;
+  top: 30%;
+  z-index: 991;
+  transform: translate(-50%, -50%) scale(0.9);
+  padding: 14px 30px;
+  border-radius: var(--radius-pill);
+  background: rgba(18, 36, 31, 0.82);
+  border: 2px solid #D9B14A;
+  color: #FBF7EC;
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: 40px;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.4s var(--ease-out), transform 0.4s var(--ease-out);
+}
+.fireworks-banner.is-shown {
+  opacity: 1;
+  transform: translate(-50%, -50%) scale(1);
+}
+.fireworks-countdown {
+  position: fixed;
+  top: 50px;
+  left: 50%;
+  z-index: 991;
+  transform: translateX(-50%);
+  padding: 6px 16px;
+  border-radius: var(--radius-pill);
+  background: #8A1C23;
+  border: 1.5px solid #D9B14A;
+  color: #FBF7EC;
+  font-family: var(--font-mono);
+  font-weight: 600;
+  font-size: var(--fs-md);
+  pointer-events: none;
+  box-shadow: var(--shadow-hover);
+}
+.fireworks-countdown[hidden] { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  .fireworks-banner { transition: none; }
+}

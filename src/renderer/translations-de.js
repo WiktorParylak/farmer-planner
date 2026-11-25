@@ -2385,6 +2385,7 @@ const UI = {
     yrSave: "Als Bild speichern",
     yrSaved: "Bild gespeichert",
     yrSaveError: "Das Bild konnte nicht gespeichert werden.",
+    fireworksCountdown: "Neujahr in {time}",
 };
 
 // Display-only name dictionaries (see translations.js for how they're used).

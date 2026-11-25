@@ -230,3 +230,35 @@ test('year review: opens on the test farm from 27 December and draws every card'
     }
     assert.strictEqual(document.getElementById('year-review-btn').hidden, true);
 });
+
+test('new year: a countdown from 23:55, fireworks at the first start on 1 January, once', async () => {
+    assert.strictEqual(fireworksCountdown(new Date(2026, 11, 31, 23, 54, 0)), null);
+    assert.strictEqual(fireworksCountdown(new Date(2026, 11, 31, 23, 55, 0)), 300);
+    assert.strictEqual(fireworksCountdown(new Date(2026, 11, 31, 23, 59, 58)), 2);
+    assert.strictEqual(fireworksCountdown(new Date(2027, 0, 1, 0, 0, 1)), null);
+    assert.strictEqual(fireworksDueAtStart(new Date(2027, 0, 1, 10), null), true);
+    assert.strictEqual(fireworksDueAtStart(new Date(2027, 0, 1, 10), '2027'), false, 'already shown');
+    assert.strictEqual(fireworksDueAtStart(new Date(2027, 0, 1, 21), null), false, 'too late in the day');
+    assert.strictEqual(fireworksDueAtStart(new Date(2027, 0, 2, 10), null), false);
+    try {
+        setSetting('fireworksShown', '');
+        fireworks.sessionYear = null;
+        holidaySetPreview(true, holidayDevDate('12-31T23:58'));
+        fireworksTick();
+        assert.strictEqual(document.getElementById('fireworks-countdown').hidden, false);
+        assert.ok(/\d:\d\d/.test(document.getElementById('fireworks-countdown').textContent));
+        HOLIDAY.offset += 3 * 60 * 1000;   // past midnight
+        fireworksTick();
+        assert.strictEqual(document.getElementById('fireworks-countdown').hidden, true);
+        assert.ok(fireworks.banner && fireworks.banner.textContent.includes(String(holidayNow().getFullYear())), 'the greeting');
+        assert.strictEqual(fireworks.sessionYear, holidayNow().getFullYear());
+        assert.strictEqual(getSetting('fireworksShown'), '', 'a preview leaves the real one');
+        fireworksStop();
+        holidaySetPreview(false);
+        assert.strictEqual(document.getElementById('fireworks-countdown').hidden, true);
+    } finally {
+        fireworksStop();
+        fireworks.sessionYear = null;
+        holidayReset();
+    }
+});
