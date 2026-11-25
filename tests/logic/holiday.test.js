@@ -171,3 +171,62 @@ test('holiday scene: the tractor is the logo\'s with a tree, snow piles up and s
         Object.assign(d, { ground: saved.ground, cap: saved.cap, card: saved.card, cardAt: saved.cardAt, bits: [] });
     }
 });
+
+test('year review: counts the calendar year from the months and the field log', () => {
+    assert.strictEqual(yearReviewYear(new Date(2026, 11, 28)), 2026);
+    assert.strictEqual(yearReviewYear(new Date(2027, 0, 10)), 2026);
+    const row = (period, at, extra = {}) => ({ period, month: 'MARCH', gameYear: 1, gameDay: period * 3 + 1, recordedAt: at, balance: 1000 * period, animals: 0, ...extra });
+    const rows = [
+        row(1, '2025-12-30T10:00:00Z', { balance: 500 }),
+        row(2, '2026-01-05T10:00:00Z', { animals: 10, financeDays: { 7: { harvestIncome: 3000, purchaseSeeds: -500 } } }),
+        row(3, '2026-06-01T10:00:00Z', { animals: 25 }),
+        row(4, '2026-12-20T10:00:00Z', { animals: 20, balance: 9000 }),
+        row(5, '2027-01-02T10:00:00Z', { balance: 99999 })
+    ];
+    const log = { events: [
+        { day: 2, id: '1', type: 'harvest', crop: 'WHEAT', ha: 9 },          // 2025: before
+        { day: 6, id: '1', type: 'harvest', crop: 'WHEAT', ha: 5 },
+        { day: 8, id: '2', type: 'harvest', crop: 'BARLEY', ha: 2 },
+        { day: 9, id: '2', type: 'sow', crop: 'CANOLA', ha: 2 },
+        { day: 12, id: '3', type: 'harvest', crop: 'BARLEY', ha: 4 },
+        { day: 14, id: '3', type: 'harvest', crop: 'WHEAT', ha: 1 }          // 2027: after
+    ] };
+    const s = yearReviewStats(rows, log, 2026);
+    assert.strictEqual(s.months, 3);
+    assert.strictEqual(s.balanceStart, 500, 'the last month before the year');
+    assert.strictEqual(s.balanceEnd, 9000);
+    assert.strictEqual(s.money.income, 3000);
+    assert.strictEqual(s.money.cost, 500);
+    assert.strictEqual(s.fields.harvested, 11);
+    assert.deepStrictEqual(s.fields.topCrops.map(c => c.crop), ['BARLEY', 'WHEAT']);
+    assert.strictEqual(s.fields.sown, 2);
+    assert.strictEqual(s.fields.worked, 3);
+    assert.deepStrictEqual(s.animals, { now: 20, start: 0, most: 25 });
+    assert.strictEqual(yearReviewStats(rows, null, 2020), null, 'no months that year');
+    assert.strictEqual(yearReviewStats(rows, null, 2026).fields, null, 'no field log');
+});
+
+test('year review: opens on the test farm from 27 December and draws every card', async () => {
+    const farm = await freshFarm();
+    try {
+        holidaySetPreview(true, new Date(2026, 11, 20, 12).toISOString());
+        assert.strictEqual(document.getElementById('year-review-btn').hidden, true, 'not before 27 December');
+        holidaySetPreview(true, new Date(2026, 11, 28, 12).toISOString());
+        assert.strictEqual(document.getElementById('year-review-btn').hidden, false);
+        assert.strictEqual(document.getElementById('year-review-side').hidden, false, 'in the sidebar of the farm too');
+        openYearReview(farm.id);
+        assert.ok(yearReview.slides.length >= 4, 'months, fields, money, animals, the card');
+        for (let i = 0; i < yearReview.slides.length; i++) {
+            const text = document.getElementById('yr-body').textContent;
+            assert.ok(!/undefined|NaN|\{[a-z]+\}/i.test(text), text);
+            if (i < yearReview.slides.length - 1) document.getElementById('yr-next').click();
+        }
+        assert.ok(document.getElementById('yr-card'), 'the card to save');
+        assert.strictEqual(document.getElementById('yr-save').hidden, false);
+        assert.strictEqual(document.getElementById('yr-next').hidden, true);
+    } finally {
+        closeModal(document.getElementById('year-review-modal'));
+        holidayReset();
+    }
+    assert.strictEqual(document.getElementById('year-review-btn').hidden, true);
+});

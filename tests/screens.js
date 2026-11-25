@@ -52,6 +52,8 @@ const VIEWS = {
     'holiday-advent-tip': `holidaySetPreview(true, holidayDevDate('12-24')); exitBtn.click(); setTimeout(() => { openAdventCalendar(); adventRenderDoor(15); }, 100)`,
     'holiday-start-scene': `holidaySetPreview(true, holidayDevDate('12-20')); exitBtn.click(); setTimeout(() => { holidayDrift.ground = holidayDrift.ground.map((v, i) => 8 + 20 * Math.abs(Math.sin(i / 9))); holidayDrift.cap = holidayDrift.cap.map((v, i) => 6 + 8 * Math.abs(Math.sin(i / 5))); holidayTractorDrive(); holidayTractor.el.style.animationDelay = '-5s'; }, 400)`,
     'holiday-timeline': `holidaySetPreview(true, holidayDevDate('12-20')); document.querySelector('#fields-view-switch [data-view="timeline"]').click()`,
+    'holiday-year-review': `holidaySetPreview(true, holidayDevDate('12-28')); openYearReview(getCurrentFarm().id); yearReviewGo(1)`,
+    'holiday-year-card': `holidaySetPreview(true, holidayDevDate('12-28')); openYearReview(getCurrentFarm().id); yearReviewGo(9)`,
     'holiday-plan': `holidaySetPreview(true, holidayDevDate('12-15'))`,
     'holiday-livestock': `holidaySetPreview(true, holidayDevDate('12-28')); showPlannerView('livestock')`,
     'afc-editor': `exitBtn.click(); FT.fakeAfcZip().then(() => { setSetting('afcEditorFarm', DEV_FARM_ID); afcEdOpen(); afcEd.sel = 'SHEEP_LANDRACE'; afcEdApplyChanges({ 'SHEEP_LANDRACE|input|food|': afcEdCurve('SHEEP_LANDRACE|input|food|').keys.map(k => ({ ageMonth: k.ageMonth, value: k.value * 1.5 })) }); afcEdRender(); })`

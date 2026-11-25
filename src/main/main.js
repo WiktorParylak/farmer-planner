@@ -200,6 +200,15 @@ function createWindow() {
   // Native save/open dialogs — used for exporting/importing farm backups.
   ipcMain.handle('show-save-dialog', (event, options) => dialog.showSaveDialog(win, options));
   ipcMain.handle('show-open-dialog', (event, options) => dialog.showOpenDialog(win, options));
+  // A part of the page as PNG bytes (the year review's "Save as image").
+  ipcMain.handle('capture-rect', async (event, rect) => {
+    const r = rect && {
+      x: Math.max(0, Math.round(rect.x)), y: Math.max(0, Math.round(rect.y)),
+      width: Math.max(1, Math.round(rect.width)), height: Math.max(1, Math.round(rect.height))
+    };
+    const image = await win.webContents.capturePage(r || undefined);
+    return image.toPNG();
+  });
 
   // The renderer's recent warnings/errors (uncaught ones included) for the
   // diagnostic file. Kept here so DevTools still shows where each came from.
