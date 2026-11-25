@@ -47,6 +47,9 @@ const VIEWS = {
     'mod-manager': `FT.fakeMods(); mm.tab = 'mods'; exitBtn.click(); setTimeout(() => document.getElementById('modmanager-btn').click(), 100)`,
     'mod-manager-compare': `FT.fakeMods(); FT.fakeSave(); mm.tab = 'compare'; exitBtn.click(); setTimeout(() => document.getElementById('modmanager-btn').click(), 100)`,
     'holiday-start': `holidaySetPreview(true, holidayDevDate('12-15')); exitBtn.click()`,
+    'holiday-advent': `holidaySetPreview(true, holidayDevDate('12-15')); setSetting('advent' + holidayNow().getFullYear(), '[6, 9]'); exitBtn.click(); setTimeout(openAdventCalendar, 100)`,
+    'holiday-advent-door': `holidaySetPreview(true, holidayDevDate('12-24')); exitBtn.click(); setTimeout(() => { openAdventCalendar(); adventRenderDoor(24); }, 100)`,
+    'holiday-advent-tip': `holidaySetPreview(true, holidayDevDate('12-24')); exitBtn.click(); setTimeout(() => { openAdventCalendar(); adventRenderDoor(15); }, 100)`,
     'holiday-plan': `holidaySetPreview(true, holidayDevDate('12-15'))`,
     'holiday-livestock': `holidaySetPreview(true, holidayDevDate('12-28')); showPlannerView('livestock')`,
     'afc-editor': `exitBtn.click(); FT.fakeAfcZip().then(() => { setSetting('afcEditorFarm', DEV_FARM_ID); afcEdOpen(); afcEd.sel = 'SHEEP_LANDRACE'; afcEdApplyChanges({ 'SHEEP_LANDRACE|input|food|': afcEdCurve('SHEEP_LANDRACE|input|food|').keys.map(k => ({ ageMonth: k.ageMonth, value: k.value * 1.5 })) }); afcEdRender(); })`
@@ -126,7 +129,7 @@ module.exports = async function ({ win, js, wait, consoleErrors, repo }) {
                 await wait(250);
                 const { issues, cut } = await js(CHECK);
                 // Looking at a screen must not change the farm.
-                if (await js('getCurrentFarm() && JSON.stringify(getCurrentFarm().fields)') !== fieldsBefore && name !== 'start-screen' && name !== 'holiday-start' && !name.startsWith('mod-manager') && !name.startsWith('news') && name !== 'afc-editor') issues.push('opening it changed the fields');
+                if (await js('getCurrentFarm() && JSON.stringify(getCurrentFarm().fields)') !== fieldsBefore && name !== 'start-screen' && !name.startsWith('holiday-start') && !name.startsWith('holiday-advent') && !name.startsWith('mod-manager') && !name.startsWith('news') && name !== 'afc-editor') issues.push('opening it changed the fields');
                 consoleErrors.filter(e => !/ResizeObserver loop/.test(e)).forEach(e => issues.push('console error: ' + e));
                 // The first capture after a change can return the frame before it.
                 // Two painted frames first (capped, a hidden page paints none).

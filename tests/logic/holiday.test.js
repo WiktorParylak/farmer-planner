@@ -97,3 +97,47 @@ test('holiday: the snow setting and the start-up animation setting are separate'
         holidayReset();
     }
 });
+
+test('advent: a door opens on its day, the opened ones are remembered per year', async () => {
+    try {
+        const dec = d => new Date(2026, 11, d, 12);
+        assert.strictEqual(adventUnlocked(10, dec(9)), false);
+        assert.strictEqual(adventUnlocked(10, dec(10)), true);
+        assert.strictEqual(adventUnlocked(6, new Date(2027, 0, 2)), false, 'only in December');
+        assert.strictEqual(ADVENT_DAYS.length, 19);
+        assert.deepStrictEqual(ADVENT_ORDER.slice().sort((a, b) => a - b), ADVENT_DAYS.map(d => d.day));
+        ['en', 'pl', 'de'].forEach(lang => ADVENT_DAYS.forEach(d => {
+            assert.ok(TRANSLATIONS[lang]['advent' + d.day + 'Title'] && TRANSLATIONS[lang]['advent' + d.day + 'Body'], lang + ' ' + d.day);
+        }));
+
+        setSetting('advent2026', '[]');
+        holidaySetPreview(true, new Date(2026, 11, 8, 12).toISOString());
+        const btn = document.getElementById('advent-btn');
+        assert.strictEqual(btn.hidden, false, 'the gift on the start screen');
+        assert.strictEqual(document.getElementById('advent-badge').textContent, '3', '6, 7 and 8 are waiting');
+
+        openAdventCalendar();
+        const doors = document.querySelectorAll('#advent-grid .advent-door');
+        assert.strictEqual(doors.length, 19);
+        assert.strictEqual(document.querySelectorAll('#advent-grid .advent-door.is-locked').length, 16);
+        assert.ok(document.querySelector('#advent-grid .advent-door[data-day="8"]').classList.contains('is-today'));
+        assert.strictEqual(adventOpenDoor(9), false, 'tomorrow stays shut');
+        document.querySelector('#advent-grid .advent-door[data-day="7"]').click();
+        await waitFor(() => !document.getElementById('advent-door').hidden, 'the door');
+        assert.strictEqual(document.querySelector('.advent-door-title').textContent, t('advent7Title'));
+        assert.ok(document.querySelector('[data-advent="show"]'), 'Show me, with a farm there');
+        assert.deepStrictEqual(adventOpenedDays(2026), [7]);
+        assert.strictEqual(document.getElementById('advent-badge').textContent, '2');
+        document.querySelector('[data-advent="back"]').click();
+        assert.ok(document.querySelector('#advent-grid .advent-door[data-day="7"]').classList.contains('is-open'));
+        assert.deepStrictEqual(adventOpenedDays(2027), [], 'another year starts closed');
+
+        holidaySetPreview(true, new Date(2026, 11, 27, 12).toISOString());
+        assert.strictEqual(btn.hidden, true, 'gone after Christmas');
+    } finally {
+        closeModal(document.getElementById('advent-modal'));
+        setSetting('advent2026', '[]');
+        holidayReset();
+    }
+    assert.strictEqual(document.getElementById('advent-btn').hidden, true);
+});

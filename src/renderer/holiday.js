@@ -244,6 +244,8 @@ function holidayExtrasUpdate(period) {
 // Developer preview: on whatever the date, optionally at a chosen moment.
 function holidaySetPreview(on, isoDate) {
     HOLIDAY.preview = !!on;
+    // Without a date, outside the period: 15 December, so the calendar has doors open.
+    if (on && !isoDate && !holidayPeriod(new Date())) isoDate = holidayDevDate('12-15');
     HOLIDAY.offset = on && isoDate ? new Date(isoDate).getTime() - Date.now() : 0;
     applyHoliday();
 }

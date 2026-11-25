@@ -55,6 +55,7 @@
                     </div>
                 </div>
                 <div class="start-tools">
+                    <button type="button" id="advent-btn" class="settings-btn tramlines-btn holiday-advent-btn" hidden><i class="fa-solid fa-gift" aria-hidden="true"></i> <span data-i18n="adventBtn">Advent calendar</span><span id="advent-badge" class="news-badge" hidden></span></button>
                     <button type="button" id="news-btn" class="settings-btn tramlines-btn news-open-btn"><i class="fa-solid fa-newspaper" aria-hidden="true"></i> <span data-i18n="newsBtn">News</span><span id="news-badge" class="news-badge" hidden></span></button>
                     <button type="button" id="tramlines-btn" class="settings-btn tramlines-btn"><i class="fa-solid fa-road" aria-hidden="true"></i> <span data-i18n="tlTitle">Tramlines</span></button>
                     <button type="button" id="mapscale-btn" class="settings-btn tramlines-btn"><i class="fa-solid fa-up-right-and-down-left-from-center" aria-hidden="true"></i> <span data-i18n="msTitle">Map scaling</span></button>
@@ -488,6 +489,17 @@
                 </div>
             </div>
         </div>
+        <div id="advent-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="advent-title">
+            <div class="modal-content advent-content">
+                <h3 id="advent-title" data-i18n="adventTitle">Advent calendar</h3>
+                <p class="advent-lead" data-i18n="adventLead">A door a day until Christmas Eve, with a tip about the app or the game.</p>
+                <div id="advent-grid" class="advent-grid"></div>
+                <div id="advent-door" class="advent-door-view" hidden></div>
+                <div class="modal-buttons">
+                    <button type="button" id="advent-close" data-i18n="close">Close</button>
+                </div>
+            </div>
+        </div>
         <div id="diagnostics-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="diagnostics-title">
             <div class="modal-content">
                 <h3 id="diagnostics-title" data-i18n="diagTitle">Diagnostic file</h3>
@@ -725,6 +737,7 @@
     <script src="afc-editor.js"></script>
     <script src="news.js"></script>
     <script src="holiday.js"></script>
+    <script src="advent.js"></script>
     <script src="tutorial.js"></script>
 </body>
 
