@@ -3,7 +3,8 @@
 // whole thing dissolves into the start screen. Built from Assets/Logo.svg so it
 // follows the logo. Runs before renderer.js (its own scope, no globals); a
 // click or a key skips it, reduced motion shortens it, and the app setting
-// "Start-up animation" (farmer_planner_splash = '0') turns it off.
+// "Start-up animation" (farmer_planner_splash = '0') turns it off. In the
+// holiday period the tractor wears a Santa hat and it snows.
 (function startSplash() {
     const splash = document.getElementById('splash');
     if (!splash) return;
@@ -11,12 +12,17 @@
     const nodePath = require('path');
 
     const remove = () => { if (splash.parentNode) splash.parentNode.removeChild(splash); };
+    let settings = {};
     try {
         const dataDir = require('electron').ipcRenderer.sendSync('get-data-dir');
         const settingsFile = dataDir ? nodePath.join(dataDir, 'settings.json') : null;
-        if (settingsFile && nodeFs.existsSync(settingsFile)
-            && JSON.parse(nodeFs.readFileSync(settingsFile, 'utf-8')).farmer_planner_splash === '0') { remove(); return; }
+        if (settingsFile && nodeFs.existsSync(settingsFile)) settings = JSON.parse(nodeFs.readFileSync(settingsFile, 'utf-8')) || {};
     } catch (e) { /* no settings yet: play it */ }
+    if (settings.farmer_planner_splash === '0') { remove(); return; }
+    // Holiday look (holiday.js: holidayPeriod and the "holidayTheme" setting): 6 Dec – 15 Jan.
+    const today = new Date();
+    const holiday = settings.holidayTheme !== '0'
+        && ((today.getMonth() === 11 && today.getDate() >= 6) || (today.getMonth() === 0 && today.getDate() <= 15));
 
     let svg;
     try {
@@ -52,6 +58,17 @@
         c.setAttribute('style', `--i:${i}`);
         tractor.appendChild(c);
     });
+    if (holiday) {
+        // The Santa hat of holiday.js (HOLIDAY_HAT_SVG), in the logo's coordinates: it rides with the cab.
+        const hat = new DOMParser().parseFromString('<svg xmlns="http://www.w3.org/2000/svg">'
+            + '<path d="M338.5,2 Q341,-9 351,-12.5 Q356.5,-7 359.5,2 Z" fill="#C42630"/>'
+            + '<path d="M351.5,-12.5 Q341,-15.5 333.5,-7.5 Q343,-10.5 353.5,-9.5 Z" fill="#C42630"/>'
+            + '<rect x="336" y="-0.5" width="25.5" height="6.5" rx="3.2" fill="#FBF7EC"/>'
+            + '<circle cx="333" cy="-6.8" r="3.4" fill="#FBF7EC"/></svg>', 'image/svg+xml').documentElement;
+        Array.from(hat.children).forEach(ch => inner.appendChild(document.importNode(ch, true)));
+        svg.style.overflow = 'visible';
+        splash.classList.add('is-holiday');
+    }
     tractor.appendChild(inner);
     tractor.setAttribute('class', 'splash-tractor');
 

@@ -150,6 +150,7 @@ window.FT = (() => {
             await afcEdClose();
         }
         document.querySelectorAll('.modal').forEach(m => { m.style.display = 'none'; });
+        if (HOLIDAY.preview) holidaySetPreview(false);
         if (isEditMode) {
             document.getElementById('cancel-edit-btn').click();
             await wait(150);

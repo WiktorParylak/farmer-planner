@@ -12841,3 +12841,176 @@ button.mm-badge {
 
 /* Next column: the job pill and the plan badge stacked, the same width. */
 .plan-next-cell .state-pills > .field-plan-badge { justify-content: center; }
+
+/* ========================================================= */
+/* HOLIDAY LOOK (holiday.js), 6 December – 15 January         */
+/* ========================================================= */
+/* Festive tokens: red instead of amber, a deeper pine green, a colder night.
+   --color-rust (delete / errors), crop, chart and field-state colours stay as
+   they are, so a decoration never reads as a warning. */
+:root[data-holiday] {
+  --color-canvas: #12241F;
+  --color-canvas-alt: #19302A;
+  --color-primary: #2F5E3A;
+  --color-primary-dark: #21452A;
+  --color-primary-soft: rgba(47, 94, 58, 0.14);
+  --color-accent: #B3262E;
+  --color-accent-dark: #8A1C23;
+  --color-accent-soft: rgba(179, 38, 46, 0.14);
+  --holiday-gold: #D9B14A;
+  --holiday-snow: #FBF7EC;
+}
+
+/* Logo line: red and gold instead of amber. */
+:root[data-holiday] .logo-line {
+  background: linear-gradient(90deg, transparent, var(--color-accent) 20%, var(--holiday-gold) 50%, var(--color-accent) 80%, transparent);
+}
+
+/* The active sidebar item gets a red edge. */
+:root[data-holiday] .sidebar-item.is-active {
+  box-shadow: inset 3px 0 0 var(--color-accent);
+}
+
+/* Santa hat over the logo's tractor: same box as the logo image. */
+.holiday-hat,
+.holiday-greeting { display: none; }
+:root[data-holiday] .logo-wrapper { position: relative; }
+:root[data-holiday] .holiday-hat {
+  display: block;
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: 420px;
+  height: auto;
+  transform: translateX(-50%);
+  overflow: visible;
+  pointer-events: none;
+  filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.3));
+}
+:root[data-holiday] .holiday-hat .holiday-logo-tractor { pointer-events: auto; }
+@media (max-width: 980px) {
+  :root[data-holiday] .holiday-hat { width: 280px; }
+}
+
+:root[data-holiday] .holiday-greeting {
+  display: block;
+  margin: 14px 0 0;
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: 30px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--holiday-snow);
+  text-shadow: 0 2px 14px rgba(179, 38, 46, 0.55);
+}
+:root[data-holiday] .holiday-greeting::before,
+:root[data-holiday] .holiday-greeting::after {
+  content: "\2744";
+  margin: 0 12px;
+  font-size: 0.7em;
+  color: var(--holiday-gold);
+  vertical-align: 0.15em;
+}
+
+/* Lights along the bottom of the titlebar. */
+.holiday-garland { display: none; }
+:root[data-holiday] .holiday-garland {
+  display: flex;
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -7px;
+  height: 14px;
+  overflow: hidden;
+  pointer-events: none;
+  /* The wire: a shallow scallop every 36 px. */
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='36' height='14'%3E%3Cpath d='M0 2 Q18 9 36 2' fill='none' stroke='%23081410' stroke-width='1.3' opacity='.8'/%3E%3C/svg%3E") repeat-x 0 0;
+}
+.holiday-bulb {
+  flex: 0 0 36px;
+  position: relative;
+}
+.holiday-bulb::before {
+  content: "";
+  position: absolute;
+  left: 15px;
+  top: 4px;
+  width: 6px;
+  height: 9px;
+  border-radius: 50% 50% 50% 50% / 40% 40% 60% 60%;
+  background-color: var(--bulb, #D9B14A);
+  box-shadow: 0 0 6px 1px var(--bulb, #D9B14A);
+  animation: holiday-twinkle 2.6s ease-in-out infinite;
+  animation-delay: calc(var(--i) * -0.37s);
+}
+.holiday-bulb:nth-child(4n + 1) { --bulb: #E0414A; }
+.holiday-bulb:nth-child(4n + 2) { --bulb: #D9B14A; }
+.holiday-bulb:nth-child(4n + 3) { --bulb: #4FA36A; }
+.holiday-bulb:nth-child(4n + 4) { --bulb: #5FA8D3; }
+@keyframes holiday-twinkle {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; box-shadow: none; }
+}
+
+/* Snow on the sidebar's top edge and a spruce sprig after the farm's name. */
+:root[data-holiday] .planner-sidebar {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='210' height='16' viewBox='0 0 210 16' preserveAspectRatio='none'%3E%3Cpath d='M0 0H210V7Q200 13 190 8T168 9T146 7T124 11T102 7T80 10T58 7T36 11T14 8T0 9Z' fill='%23FBF7EC'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-size: 100% 16px;
+  background-position: top left;
+}
+:root[data-holiday] #planner-farm-name::after {
+  content: "";
+  display: inline-block;
+  width: 0.72em;
+  height: 0.72em;
+  margin-left: 0.3em;
+  vertical-align: 0.02em;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 2 6 10h3l-4 6h4l-4 5h14l-4-5h4l-4-6h3z' fill='%232F5E3A'/%3E%3Crect x='10.6' y='21' width='2.8' height='3' fill='%238A5A2B'/%3E%3Ccircle cx='12' cy='2.4' r='1.6' fill='%23D9B14A'/%3E%3Ccircle cx='9.5' cy='12' r='1' fill='%23B3262E'/%3E%3Ccircle cx='14.5' cy='16.5' r='1' fill='%23B3262E'/%3E%3Ccircle cx='13' cy='8.5' r='.9' fill='%23D9B14A'/%3E%3C/svg%3E") no-repeat center / contain;
+}
+
+/* Falling snow: over the window below the titlebar, under every dialog. */
+.holiday-snow {
+  position: fixed;
+  top: 38px;
+  left: 0;
+  width: 100%;
+  height: calc(100% - 38px);
+  z-index: 950;
+  pointer-events: none;
+}
+.holiday-snow[hidden] { display: none; }
+
+.holiday-dev-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+.holiday-dev-row select { width: auto; margin: 0; }
+
+@media (prefers-reduced-motion: reduce) {
+  .holiday-bulb::before { animation: none; }
+}
+
+/* Start-up animation in the holiday period: snow falling over the stage. */
+.splash.is-holiday::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    radial-gradient(2px 2px at 20px 30px, #fff 50%, transparent 51%),
+    radial-gradient(3px 3px at 90px 120px, rgba(255, 255, 255, 0.8) 50%, transparent 51%),
+    radial-gradient(2px 2px at 160px 60px, #fff 50%, transparent 51%),
+    radial-gradient(2.5px 2.5px at 230px 170px, rgba(255, 255, 255, 0.7) 50%, transparent 51%),
+    radial-gradient(2px 2px at 60px 200px, #fff 50%, transparent 51%);
+  background-size: 260px 240px;
+  animation: splash-snow 6s linear infinite;
+}
+@keyframes splash-snow {
+  to { background-position: 30px 480px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .splash.is-holiday::after { animation: none; }
+}

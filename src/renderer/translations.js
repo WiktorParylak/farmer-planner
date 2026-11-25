@@ -4627,6 +4627,34 @@ Object.assign(TRANSLATIONS.pl, {
     tut_j7_x: "Farma ćwiczeniowa zostanie teraz usunięta. Udanych zbiorów!"
 });
 
+// Holiday look (holiday.js), 6 December – 15 January.
+Object.assign(TRANSLATIONS.en, {
+    holidaySettingLabel: "Holiday look",
+    holidaySettingHint: "Festive colours, snow and decorations from 6 December to 15 January.",
+    holidaySnowHint: "Falling snow.",
+    holidayDevPreview: "Preview the holiday look",
+    holidayDevPreviewOff: "End the holiday preview",
+    holidayDevDate: "Date of the preview",
+    holidayDevToday: "Today",
+    holidayGreetChristmas: "Merry Christmas!",
+    holidayGreetNewYear: "Happy New Year {year}!",
+    holidayDiscordChristmas: "Planning the season by the Christmas tree 🎄",
+    holidayDiscordNewYear: "Planning the new year 🎆",
+});
+Object.assign(TRANSLATIONS.pl, {
+    holidaySettingLabel: "Świąteczny wygląd",
+    holidaySettingHint: "Świąteczne kolory, śnieg i ozdoby od 6 grudnia do 15 stycznia.",
+    holidaySnowHint: "Padający śnieg.",
+    holidayDevPreview: "Podgląd świątecznego wyglądu",
+    holidayDevPreviewOff: "Zakończ podgląd świąt",
+    holidayDevDate: "Data podglądu",
+    holidayDevToday: "Dziś",
+    holidayGreetChristmas: "Wesołych Świąt!",
+    holidayGreetNewYear: "Szczęśliwego Nowego Roku {year}!",
+    holidayDiscordChristmas: "Planuje sezon przy choince 🎄",
+    holidayDiscordNewYear: "Planuje nowy rok 🎆",
+});
+
 // Months are stored internally in English everywhere (CROP_CALENDAR keys,
 // state comparisons like "is it time to plant this month", saved farm
 // data) — only how they're DISPLAYED changes with language. Never store

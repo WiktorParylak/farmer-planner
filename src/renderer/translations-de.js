@@ -2294,6 +2294,19 @@ const UI = {
     tut_j6_x: "Schließe die Einstellungen.",
     tut_j7_t: "Alles erledigt!",
     tut_j7_x: "Der Übungshof wird jetzt entfernt. Viel Erfolg bei der Ernte!",
+
+    // Holiday look (holiday.js), 6 December – 15 January.
+    holidaySettingLabel: "Festlicher Look",
+    holidaySettingHint: "Festliche Farben, Schnee und Schmuck vom 6. Dezember bis 15. Januar.",
+    holidaySnowHint: "Fallender Schnee.",
+    holidayDevPreview: "Festlichen Look ansehen",
+    holidayDevPreviewOff: "Vorschau beenden",
+    holidayDevDate: "Datum der Vorschau",
+    holidayDevToday: "Heute",
+    holidayGreetChristmas: "Frohe Weihnachten!",
+    holidayGreetNewYear: "Frohes neues Jahr {year}!",
+    holidayDiscordChristmas: "Plant die Saison am Weihnachtsbaum 🎄",
+    holidayDiscordNewYear: "Plant das neue Jahr 🎆",
 };
 
 // Display-only name dictionaries (see translations.js for how they're used).

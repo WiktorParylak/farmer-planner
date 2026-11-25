@@ -254,12 +254,20 @@ function updateDiscordPresence() {
         });
     }
 
+    // Holiday look (holiday.js): a festive line on the start screen, and under the logo.
+    let largeImageText = 'Farmer Planner';
+    if (typeof holidayIsOn === 'function' && holidayIsOn()) {
+        const festive = t(holidayCurrentPeriod() === 'newyear' ? 'holidayDiscordNewYear' : 'holidayDiscordChristmas');
+        if (inPlanner) largeImageText = festive;
+        else details = festive;
+    }
+
     const payload = {
         details,
         state,
         startTimestamp: DISCORD_SESSION_START,
         largeImageKey: 'logo',
-        largeImageText: 'Farmer Planner',
+        largeImageText,
     };
 
     const sig = JSON.stringify(payload);

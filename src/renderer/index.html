@@ -428,6 +428,15 @@
                     <input type="checkbox" id="splash-toggle" style="width:auto; margin:0; flex:0 0 auto;">
                     <span data-i18n="splashSettingHint">Play the logo animation when the app starts.</span>
                 </label>
+                <p data-i18n="holidaySettingLabel" style="margin-bottom:4px;">Holiday look</p>
+                <label style="display:flex; align-items:center; gap:8px; font-size:13px; cursor:pointer;">
+                    <input type="checkbox" id="holiday-toggle" style="width:auto; margin:0; flex:0 0 auto;">
+                    <span data-i18n="holidaySettingHint">Festive colours, snow and decorations from 6 December to 15 January.</span>
+                </label>
+                <label style="display:flex; align-items:center; gap:8px; font-size:13px; cursor:pointer;">
+                    <input type="checkbox" id="holiday-snow-toggle" style="width:auto; margin:0; flex:0 0 auto;">
+                    <span data-i18n="holidaySnowHint">Falling snow.</span>
+                </label>
                 <p data-i18n="updateSettingLabel" style="margin-bottom:4px;">Updates</p>
                 <label style="display:flex; align-items:center; gap:8px; font-size:13px; cursor:pointer;">
                     <input type="checkbox" id="update-check-toggle" style="width:auto; margin:0; flex:0 0 auto;">
@@ -459,6 +468,19 @@
                     </label>
                     <button type="button" id="dev-farm-rebuild-btn" class="replay-tutorial-btn" data-i18n="devFarmRebuild" style="margin-top:6px;">Rebuild test farm</button>
                     <button type="button" id="news-dev-btn" class="replay-tutorial-btn" data-i18n="newsDevShow" style="margin-top:6px;">Show test news</button>
+                    <div class="holiday-dev-row">
+                        <button type="button" id="holiday-dev-btn" class="replay-tutorial-btn" data-i18n="holidayDevPreview">Preview the holiday look</button>
+                        <select id="holiday-dev-date" aria-label="Date" data-i18n-title="holidayDevDate">
+                            <option value="" data-i18n="holidayDevToday">Today</option>
+                            <option value="12-06">6 Dec</option>
+                            <option value="12-15">15 Dec</option>
+                            <option value="12-24">24 Dec</option>
+                            <option value="12-27">27 Dec</option>
+                            <option value="12-31T23:58">31 Dec 23:58</option>
+                            <option value="01-01T10:00">1 Jan</option>
+                            <option value="01-15">15 Jan</option>
+                        </select>
+                    </div>
                     <button type="button" id="afced-open-btn" class="replay-tutorial-btn" data-i18n="afcEdOpen" style="margin-top:6px;" hidden>AFC editor</button>
                 </div>
                 <div class="modal-buttons">
@@ -702,6 +724,7 @@
     <script src="mod-manager.js"></script>
     <script src="afc-editor.js"></script>
     <script src="news.js"></script>
+    <script src="holiday.js"></script>
     <script src="tutorial.js"></script>
 </body>
 
