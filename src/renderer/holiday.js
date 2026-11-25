@@ -231,6 +231,8 @@ function applyHoliday() {
     holidaySnowUpdate();
     holidayExtrasUpdate(period);
     if (changed && typeof updateDiscordPresence === 'function') updateDiscordPresence();
+    // The plan's timeline has a tree over December while it's on.
+    if (changed && currentFarmId && plannerView && plannerView.style.display !== 'none' && !isEditMode) renderSeasonView();
 }
 
 // Hooks for the parts added on top (calendar, tractor, year review, New Year).

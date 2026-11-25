@@ -12861,6 +12861,18 @@ button.mm-badge {
   --holiday-snow: #FBF7EC;
 }
 
+/* Field states, plan badges and the timeline keep the amber they always have:
+   "plant now" in red would read as overdue. */
+:root[data-holiday] .badge,
+:root[data-holiday] .timeline-bar,
+:root[data-holiday] .timeline-legend,
+:root[data-holiday] .field-plan-badge,
+:root[data-holiday] .herd-plan-badge {
+  --color-accent: #C97A2B;
+  --color-accent-dark: #9C5D1D;
+  --color-accent-soft: rgba(201, 122, 43, 0.18);
+}
+
 /* Logo line: red and gold instead of amber. */
 :root[data-holiday] .logo-line {
   background: linear-gradient(90deg, transparent, var(--color-accent) 20%, var(--holiday-gold) 50%, var(--color-accent) 80%, transparent);
@@ -13178,4 +13190,57 @@ button.mm-badge {
   .advent-door.is-today:not(.is-open),
   .advent-door.is-opening,
   .holiday-pulse { animation: none; }
+}
+
+/* Holiday look: a tree over December on the plan's timeline. */
+.timeline-xmas {
+  margin-left: 3px;
+  font-size: 0.85em;
+  color: var(--color-primary);
+}
+
+/* ---- Holiday scene (holiday-scene.js): the tractor with the tree ---- */
+.holiday-run {
+  position: fixed;
+  left: 0;
+  bottom: 4px;
+  z-index: 960;
+  width: 154px;
+  height: 80px;
+  pointer-events: none;
+  visibility: hidden;
+  transform: translateX(-180px);
+}
+.holiday-run svg { width: 100%; height: 100%; overflow: visible; }
+.holiday-run.is-driving {
+  visibility: visible;
+  animation: holiday-run 17s linear forwards;
+}
+.holiday-run.is-driving .holiday-run-body {
+  animation: holiday-bob 0.5s ease-in-out infinite alternate;
+}
+.holiday-run.is-driving .holiday-run-wheel {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: holiday-wheel 0.9s linear infinite;
+}
+.holiday-run-light {
+  fill: #FFD76A;
+  animation: holiday-twinkle 1.4s ease-in-out infinite;
+  animation-delay: calc(var(--i) * -0.3s);
+}
+.holiday-run-light:nth-of-type(3n + 1) { fill: #FF5A5F; }
+.holiday-run-light:nth-of-type(3n + 2) { fill: #7CD992; }
+@keyframes holiday-run {
+  from { transform: translateX(-180px); }
+  to { transform: translateX(calc(100vw + 20px)); }
+}
+@keyframes holiday-bob {
+  to { transform: translateY(-1.2px); }
+}
+@keyframes holiday-wheel {
+  to { transform: rotate(360deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .holiday-run { display: none; }
 }

@@ -151,6 +151,7 @@ window.FT = (() => {
         }
         document.querySelectorAll('.modal').forEach(m => { m.style.display = 'none'; });
         if (HOLIDAY.preview) holidaySetPreview(false);
+        if (holidayTractor.el) holidayTractor.el.style.animationDelay = '';
         if (isEditMode) {
             document.getElementById('cancel-edit-btn').click();
             await wait(150);

@@ -141,3 +141,33 @@ test('advent: a door opens on its day, the opened ones are remembered per year',
     }
     assert.strictEqual(document.getElementById('advent-btn').hidden, true);
 });
+
+test('holiday scene: the tractor is the logo\'s with a tree, snow piles up and scatters', () => {
+    const svg = holidayTractorSvg();
+    assert.ok(svg && svg.includes('holiday-run-tree') && svg.includes('holiday-run-wheel'), 'tractor, wheels, tree');
+    assert.ok(/fill="#c97a2b"/i.test(svg), 'the logo\'s colours, inline');
+
+    const s = holidaySnow, d = holidayDrift;
+    const saved = { w: s.w, h: s.h, ground: d.ground, cap: d.cap, card: d.card, cardAt: d.cardAt };
+    try {
+        s.w = 600; s.h = 400;
+        d.ground = []; d.cap = []; d.card = null; d.cardAt = performance.now() + 1e9;   // no card
+        assert.strictEqual(holidayDriftCatch(300, 100), false, 'still in the air');
+        assert.strictEqual(holidayDriftCatch(300, 399), true, 'landed on the ground');
+        const i = Math.floor(300 / HOLIDAY_DRIFT_STEP), before = d.ground[i];
+        for (let k = 0; k < 500; k++) holidayDriftCatch(300, 399);
+        assert.ok(d.ground[i] > before, 'it grows');
+        assert.strictEqual(d.ground[i], d.groundMax, 'up to a limit');
+        assert.ok(holidayDriftScatter(d.ground, i, 0, s.h, d.groundBase), 'a click scatters it');
+        assert.ok(d.ground[i] < d.groundBase + 3);
+        assert.ok(d.bits.length > 0, 'a puff of snow');
+
+        d.card = { left: 100, right: 300, top: 200 };
+        assert.strictEqual(holidayDriftCatch(150, 197), true, 'landed on the card');
+        assert.ok(d.cap.length > 0);
+        assert.strictEqual(holidayDriftCatch(350, 197), false, 'beside the card');
+    } finally {
+        Object.assign(s, { w: saved.w, h: saved.h });
+        Object.assign(d, { ground: saved.ground, cap: saved.cap, card: saved.card, cardAt: saved.cardAt, bits: [] });
+    }
+});

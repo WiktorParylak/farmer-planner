@@ -300,10 +300,12 @@ function renderFieldsTimeline(fields) {
 
     const firstStart = timelineSeasonStartYear(farm, viewedSeason);
     let yearHead = '', head = '';
+    // Holiday look (holiday.js): a little tree over December.
+    const xmas = typeof holidayIsOn === 'function' && holidayIsOn();
     for (let y = 0; y < years; y++) {
         const label = timelineSeasonHeadHtml(viewedSeason + y, firstStart > 0 ? firstStart + y : null);
         yearHead += `<th scope="colgroup" colspan="12" class="timeline-year">${label}</th>`;
-        head += SEASON_MONTHS.map((m, i) => `<th scope="col" class="timeline-month${i === 0 && y ? ' is-year-start' : ''}${y === 0 && i === nowPos ? ' is-now' : ''}" title="${escapeHtml(timelineMonthName(m))}">${escapeHtml(translateMonth(m).slice(0, 3))}</th>`).join('');
+        head += SEASON_MONTHS.map((m, i) => `<th scope="col" class="timeline-month${i === 0 && y ? ' is-year-start' : ''}${y === 0 && i === nowPos ? ' is-now' : ''}" title="${escapeHtml(timelineMonthName(m))}">${escapeHtml(translateMonth(m).slice(0, 3))}${m === 'DECEMBER' && xmas ? '<i class="fa-solid fa-tree timeline-xmas" aria-hidden="true"></i>' : ''}</th>`).join('');
     }
 
     const rows = sortFieldsForDisplay(list, currentMonth)
