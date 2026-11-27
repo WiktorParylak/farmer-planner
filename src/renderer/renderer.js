@@ -1216,6 +1216,16 @@ function startBarnRename(btn) {
     input.addEventListener('blur', () => finish(true));
 }
 
+// The barn balance per day or per year (one choice for every barn).
+function barnBalancePeriod() {
+    return getSetting('barnBalancePeriod') === 'year' ? 'year' : 'day';
+}
+// What a daily figure is multiplied by: a year = the save's days per month × 12 months,
+// the same year as the feed planner's.
+function barnBalanceFactor(farm, period) {
+    return period === 'year' ? feedDaysPerPeriod(farm) * FEED_PERIODS_PER_YEAR : 1;
+}
+
 // The barn's straw switch, with a note when it differs from what was found.
 function barnStrawToggleHtml(farm, building) {
     const on = barnGetsStraw(farm, building);
@@ -1277,6 +1287,11 @@ function wireBarnPanel(bodyEl) {
         if (!x) return;
         setBarnStraw(x.farm, x.barn, el.checked);
         saveFarmData(x.farm);
+        rerenderAnimalsKeepScroll();
+    }));
+    bodyEl.querySelectorAll('.barn-balance-period').forEach(el => el.addEventListener('click', () => {
+        if (el.getAttribute('aria-pressed') === 'true') return;
+        setSetting('barnBalancePeriod', el.dataset.period);
         rerenderAnimalsKeepScroll();
     }));
     bodyEl.querySelectorAll('.barn-straw-reset').forEach(el => el.addEventListener('click', () => {
@@ -2200,19 +2215,27 @@ window.openHubPanel = function (type) {
                 }
                 const outFts = [...Object.keys(dailyOutput), ...Object.keys(storedHere).filter(ft => !(ft in dailyOutput))];
                 outFts.forEach(ft => balanceRows.push({ ft, give: dailyOutput[ft], stored: storedHere[ft] }));
+                const yearly = barnBalancePeriod() === 'year';
+                const balanceTimes = barnBalanceFactor(farm, yearly ? 'year' : 'day');
+                const periodBtn = (p, key) => `<button type="button" class="barn-balance-period" data-period="${p}" aria-pressed="${(p === 'year') === yearly}">${t(key)}</button>`;
                 card += `<section class="barn-section barn-balance-section">
-                    <h4 class="barn-section-title">${t('barnBalance')}</h4>`;
+                    <div class="barn-section-head">
+                        <h4 class="barn-section-title">${t(yearly ? 'barnBalanceYear' : 'barnBalance')}</h4>
+                        ${balanceRows.length ? `<div class="fields-view-switch" role="group" aria-label="${escapeHtml(t('barnBalancePeriod'))}">${periodBtn('day', 'barnBalanceDayBtn')}${periodBtn('year', 'barnBalanceYearBtn')}</div>` : ''}
+                    </div>`;
                 if (balanceRows.length) {
+                    const unit = t(yearly ? 'feedPerYearShort' : 'perDayShort');
                     const cell = (v, suffix) => (v > 0 ? `${num(v)} l${suffix}` : '<span class="barn-balance-none">–</span>');
                     card += `<table class="barn-balance">
-                        <thead><tr><td></td><th scope="col">${t('barnBalanceUses')}</th><th scope="col">${t('barnBalanceGives')}</th><th scope="col">${t('barnBalanceStored')}</th></tr></thead>
+                        <thead><tr><td></td><th scope="col">${t(yearly ? 'barnBalanceUsesYear' : 'barnBalanceUses')}</th><th scope="col">${t(yearly ? 'barnBalanceGivesYear' : 'barnBalanceGives')}</th><th scope="col">${t('barnBalanceStored')}</th></tr></thead>
                         <tbody>${balanceRows.map(r => `<tr>
                             <th scope="row"><span class="barn-balance-name"><span class="barn-stat-icon barn-stat-icon--${fillIconTone(r.ft)}" aria-hidden="true"><i class="fa-solid ${fillIcon(r.ft)}" aria-hidden="true"></i></span> ${formatFillType(r.ft)}</span></th>
-                            <td>${cell(r.use, t('perDayShort'))}</td>
-                            <td>${cell(r.give, t('perDayShort'))}</td>
+                            <td>${cell(r.use * balanceTimes, unit)}</td>
+                            <td>${cell(r.give * balanceTimes, unit)}</td>
                             <td>${cell(r.stored, '')}</td>
                         </tr>`).join('')}</tbody>
                     </table>`;
+                    if (yearly) card += `<p class="barn-balance-note">${t('barnBalanceYearNote').replace('{days}', feedDaysPerPeriod(farm))}</p>`;
                 } else {
                     card += `<p class="barn-empty">${t('barnNeedsUnknown')}</p>`;
                 }

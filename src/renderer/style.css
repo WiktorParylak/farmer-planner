@@ -3449,6 +3449,12 @@ th.is-sortable[aria-sort="descending"]::after {
   color: var(--color-ink-faint);
 }
 
+.barn-balance-note {
+  margin: 10px 0 0;
+  font-size: var(--fs-sm);
+  color: var(--color-ink-soft);
+}
+
 .barn-balance .barn-stat-icon {
   width: 28px;
   height: 28px;

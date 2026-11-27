@@ -122,3 +122,29 @@ test('livestock: the trough shows the feed by name, TMR as TMR', async () => {
     assert.strictEqual(sub, t('feedProduct_FORAGE') + ' + ' + feedFillTypeName('WHEAT'));
     assert.notStrictEqual(feedFillTypeName('WHEAT'), 'WHEAT');
 });
+
+test('livestock: the barn balance switches between a day and a year', async () => {
+    const farm = await freshFarm();
+    farm.daysPerPeriod = 2;
+    saveFarmData(farm);
+    const barn = farm.animalBuildings.find(b => (b.clusters || []).some(c => animalTypeOf(c.subType)));
+    setSetting('barnBalancePeriod', 'day');
+    showPlannerView('livestock');
+    openAnimalBuilding(barn.id);
+    const section = () => document.querySelector('#hub-panel-body .barn-balance-section');
+    const firstUse = () => Number(section().querySelector('.barn-balance tbody td').textContent.replace(/\D/g, ''));
+    const btn = p => section().querySelector(`.barn-balance-period[data-period="${p}"]`);
+    assert.strictEqual(btn('day').getAttribute('aria-pressed'), 'true');
+    assert.strictEqual(barnBalanceFactor(farm, 'year'), 24, '2 days a month × 12 months');
+    const day = firstUse();
+    assert.ok(day > 0, 'the barn eats something');
+    btn('year').click();
+    assert.strictEqual(getSetting('barnBalancePeriod'), 'year');
+    assert.strictEqual(btn('year').getAttribute('aria-pressed'), 'true');
+    assert.ok(section().textContent.includes(t('barnBalanceYear')));
+    assert.ok(section().querySelector('.barn-balance-note'), 'the year says it keeps today\'s herd');
+    assert.ok(Math.abs(firstUse() / day - 24) < 0.01, `a year is 24 days: ${firstUse()} / ${day}`);
+    btn('day').click();
+    assert.strictEqual(firstUse(), day);
+    setSetting('barnBalancePeriod', 'day');
+});
