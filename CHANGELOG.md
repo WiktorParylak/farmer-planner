@@ -35,6 +35,7 @@ All notable changes to Farmer Planner. Installers for every version are on the [
 - **Barn: what's in the trough by name**: a trough of TMR read *Forage* (the game's fill type name), and grains were shown by their fill type names. It now reads *TMR (forage)*, *Wheat*, as in the feed planner.
 
 - **The same food and output figures everywhere**: a barn's daily food, water and straw, the days its trough and the farm's stock last, its daily output and Today's low-feed warnings now come from one calculation, the same as the feed planner's. On saves with more than one day per month (and AnimalFoodCalculator's scale) the Animals view counted a whole month as a day; it now divides by the days per month, so its figures can come out lower and the days a trough lasts longer than before.
+- **German: Speichern & Importieren**: the farm settings' import button (and the tutorial step that points to it) now reads *Speichern & Importieren*, as on the website.
 ## 0.11.3 — 2026-11-14
 
 **New**

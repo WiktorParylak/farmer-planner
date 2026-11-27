@@ -35,6 +35,7 @@ Polska wersja listy zmian, pokazywana w aplikacji w oknie „Co nowego”. Wersj
 - **Budynek: zawartość koryta po nazwie**: koryto z TMR pokazywało *Forage* (nazwę typu z gry), a zboża nazwy typów z gry. Teraz widać *TMR (mieszanka paszowa)*, *Pszenica*, jak w planerze paszy.
 
 - **Te same liczby paszy i produkcji wszędzie**: dzienne zapotrzebowanie budynku na paszę, wodę i słomę, na ile dni wystarczy koryto i zapas farmy, dzienna produkcja i ostrzeżenia o paszy na ekranie *Dziś* są liczone jednym sposobem, tym samym co w planerze paszy. W zapisach z więcej niż jednym dniem w miesiącu (i z mnożnikiem AnimalFoodCalculator) widok Zwierzęta liczył cały miesiąc jako dzień; teraz dzieli przez liczbę dni w miesiącu, więc jego liczby mogą wyjść niższe, a koryto wystarczy na dłużej niż wcześniej.
+- **Niemiecki: Speichern & Importieren**: przycisk importu w ustawieniach farmy (i krok samouczka, który go wskazuje) ma teraz napis *Speichern & Importieren*, tak jak na stronie.
 ## 0.11.3 — 2026-11-14
 
 **Nowe**
