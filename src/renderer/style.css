@@ -12659,8 +12659,17 @@ button.mm-badge {
 }
 
 .afced-group {
-  margin: 16px 0 8px;
-  text-transform: uppercase;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 18px 0 10px;
+  font-family: var(--font-display, var(--font-body));
+  font-size: var(--fs-lg);
+  color: var(--color-ink);
+}
+
+.afced-group > i {
+  color: var(--color-primary);
 }
 
 .afced-grid {
@@ -12683,6 +12692,7 @@ button.mm-badge {
 
 .afced-curve.is-edited {
   border-color: var(--color-accent);
+  box-shadow: inset 3px 0 0 var(--color-accent);
 }
 
 .afced-curve-head {
@@ -12695,6 +12705,7 @@ button.mm-badge {
 .afced-curve-head h3 {
   margin: 0;
   margin-right: auto;
+  font-size: var(--fs-md, 15px);
 }
 
 .afced-mult {
@@ -12707,17 +12718,64 @@ button.mm-badge {
   width: 80px;
 }
 
+.afced-chart-wrap {
+  position: relative;
+}
+
 .afced-chart {
+  display: block;
   width: 100%;
-  height: 110px;
+  height: 120px;
   background-color: var(--color-surface-soft);
   border-radius: var(--radius-small);
 }
 
 .afced-chart polyline {
   fill: none;
-  stroke-width: 2;
+  stroke-width: 2.5;
+  stroke-linejoin: round;
   vector-effect: non-scaling-stroke;
+}
+
+.afced-area-now {
+  fill: var(--color-primary-soft);
+  opacity: 0.7;
+}
+
+.afced-grid-line {
+  stroke: var(--color-border);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+
+.afced-axis-max,
+.afced-age-label {
+  position: absolute;
+  top: 4px;
+  padding: 0 4px;
+  border-radius: var(--radius-small);
+  background-color: var(--color-surface);
+  font-size: var(--fs-2xs, 10px);
+  font-variant-numeric: tabular-nums;
+  color: var(--color-ink-soft);
+  pointer-events: none;
+}
+
+.afced-axis-max {
+  left: 4px;
+}
+
+.afced-age-label {
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+
+.afced-axis {
+  display: flex;
+  justify-content: space-between;
+  margin-top: -4px;
+  font-size: var(--fs-2xs, 10px);
+  color: var(--color-ink-faint);
 }
 
 .afced-line-now { stroke: var(--color-primary); }
@@ -12821,6 +12879,7 @@ button.mm-badge {
   font-weight: 700;
 }
 
+.afced-diff { white-space: normal; }
 .afced-diff.is-up { color: var(--color-primary); }
 .afced-diff.is-down { color: var(--color-danger); }
 
@@ -12861,8 +12920,244 @@ button.mm-badge {
 }
 
 .afced-group-tools {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  margin-bottom: 8px;
+  gap: 6px 12px;
+  margin-bottom: 10px;
+}
+
+/* AFC editor: one colour code everywhere — after changes green (solid),
+   in the mod amber (dashed), base game grey (dotted). */
+.afced-swatch {
+  display: inline-block;
+  flex: none;
+  width: 16px;
+  height: 0;
+  margin-right: 6px;
+  vertical-align: middle;
+  border-top: 3px solid var(--color-primary);
+}
+
+.afced-swatch--file { border-top: 2px dashed var(--color-accent); }
+.afced-swatch--base { border-top: 2px dotted var(--color-ink-faint); }
+
+.afced-legend-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+  margin: 4px 0;
+}
+
+.afced-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+
+.afced-key {
+  display: inline-flex;
+  align-items: center;
+}
+
+.afced-pct {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  background-color: var(--color-surface-soft);
+  border: 1px solid var(--color-border);
+  font-size: var(--fs-2xs, 10px);
+  font-weight: 600;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-ink-soft);
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+.afced-edited {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: var(--radius-pill);
+  background-color: var(--color-accent-soft);
+  color: var(--color-accent-dark);
+  font-family: var(--font-body);
+  font-size: var(--fs-xs, 11px);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.afced-curve-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.afced-curve-tools .afced-mult {
+  margin-right: 6px;
+  font-size: var(--fs-sm);
+  color: var(--color-ink-soft);
+}
+
+.afced-vals {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+  font-size: var(--fs-sm);
+  color: var(--color-ink-soft);
+}
+
+.afced-vals-age {
+  font-weight: 600;
+  color: var(--color-ink);
+}
+
+.afced-val {
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+}
+
+.afced-val b {
+  margin-left: 4px;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-ink);
+}
+
+.afced-val--file b { color: var(--color-accent-dark); }
+.afced-val--base b { color: var(--color-ink-soft); font-weight: 500; }
+
+.afced-kpis {
+  margin-bottom: 12px;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+}
+
+.afced-kpi > span:first-child {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+}
+
+.afced-kpi .barn-stat-icon {
+  color: var(--color-surface);
+  width: 22px;
+  height: 22px;
+  font-size: 11px;
+}
+
+.afced-kpi b.is-negative,
+.afced-herd-table .is-negative {
+  color: var(--color-danger);
+}
+
+.afced-kpi .afced-kpi-sub {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.afced-kpi .afced-kpi-sub .afced-pct {
+  margin-left: 0;
+}
+
+.afced-kpi .afced-kpi-ref {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.afced-herd-controls {
+  align-items: flex-end;
+}
+
+.afced-herd-controls .settings-field select {
+  min-width: 180px;
+}
+
+.afced-herd-controls .afced-eas {
+  margin: 0;
+  align-self: center;
+}
+
+.afced-herd-controls .afced-eas small {
+  display: block;
+}
+
+.afced-view .afced-herd-table thead th,
+.afced-view .afced-herd-table th[scope="row"] {
+  font-weight: 600;
+  text-transform: none;
+  letter-spacing: normal;
+}
+
+/* Narrow windows: a percent badge goes under its value instead of widening the table. */
+.afced-view .afced-herd-table td {
+  white-space: normal;
+}
+
+.afced-herd-table .afced-col-now {
+  font-weight: 700;
+  color: var(--color-ink);
+}
+
+.afced-herd-table td.afced-col-file {
+  color: var(--color-accent-dark);
+}
+
+.afced-herd-table tr.afced-subhead > th {
+  padding-top: 12px;
+  border-bottom: 1px solid var(--color-border-strong);
+  text-align: left;
+  font-weight: 700;
+  color: var(--color-ink);
+}
+
+.afced-herd-table tr.afced-subhead > th > i {
+  margin-right: 4px;
+  color: var(--color-primary);
+}
+
+.afced-herd-table .barn-balance-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.afced-herd-table .barn-stat-icon {
+  width: 22px;
+  height: 22px;
+  font-size: 11px;
+}
+
+.afced-herd-table tr.afced-total > * {
+  font-size: var(--fs-md, 15px);
+  background-color: var(--color-surface-soft);
+}
+
+.afced-num {
+  white-space: nowrap;
+}
+
+.afced-kpi b .afced-num {
+  font-size: inherit;
+  color: inherit;
+}
+
+.afced-kpi .afced-kpi-ref .afced-num {
+  margin-right: 8px;
+}
+
+.afced-notes-fold {
+  margin-top: 10px;
 }
 
 /* Field view: why a field on a plan can or can't move on to its next crop yet. */

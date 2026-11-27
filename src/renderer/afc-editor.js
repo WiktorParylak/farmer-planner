@@ -440,24 +440,75 @@ function afcEdNum(v) {
     return afcCore.afcCleanKeys([{ ageMonth: 0, value: v }]).length ? String(Math.round(v * 10000) / 10000) : '';
 }
 
-// The curve now (line), as in the mod (dashed) and in the base game (dotted).
+// A value of a curve for reading (not for the inputs): 2 decimals, local format.
+function afcEdFmt(v) {
+    return Number.isFinite(v) ? v.toLocaleString(FIN_LOCALE(), { maximumFractionDigits: 2 }) : '–';
+}
+
+// How far a value is from the base game's, in whole percent (−81 = 81 % less).
+// null when there is nothing to compare with: no base value, a base of 0, or
+// an amount on the other side of zero (a loss against a profit).
+function afcEdPct(value, base) {
+    if (!Number.isFinite(value) || !Number.isFinite(base) || Math.abs(base) < 1e-9) return null;
+    if (value !== 0 && Math.sign(value) !== Math.sign(base)) return null;
+    return Math.round((value - base) / Math.abs(base) * 100);
+}
+
+// The small neutral badge with that percent: "−81 %", "+12 %", "0 %".
+function afcEdPctBadge(value, base) {
+    const p = afcEdPct(value, base);
+    if (p === null) return '';
+    const text = (p > 0 ? '+' : p < 0 ? '−' : '') + Math.abs(p).toLocaleString(FIN_LOCALE()) + ' %';
+    return `<span class="afced-pct" title="${escapeHtml(t('afcEdPctTitle').replace('{p}', text))}">${text}</span>`;
+}
+
+// The icon of what a curve or a table row is about (the barn balance's icons).
+function afcEdIconHtml(fillType) {
+    if (!fillType) return `<span class="barn-stat-icon barn-stat-icon--product" aria-hidden="true"><i class="fa-solid fa-coins" aria-hidden="true"></i></span>`;
+    return `<span class="barn-stat-icon barn-stat-icon--${fillIconTone(fillType)}" aria-hidden="true"><i class="fa-solid ${fillIcon(fillType)}" aria-hidden="true"></i></span>`;
+}
+function afcEdCurveFill(curve) {
+    if (curve.group === 'price') return null;
+    if (curve.group === 'input') return String(curve.tag).toUpperCase();
+    return afcEdFillType(curve);
+}
+
+// The three lines' key, the same in the table and above the charts.
+function afcEdLegendHtml() {
+    const item = (cls, key) => `<span class="afced-key"><span class="afced-swatch afced-swatch--${cls}" aria-hidden="true"></span>${escapeHtml(t(key))}</span>`;
+    return `<div class="afced-legend">${item('now', 'afcEdColNow')}${item('file', 'afcEdColMod')}${item('base', 'afcEdColBase')}</div>`;
+}
+
+// The curve now (line, area under it), as in the mod (dashed) and in the base
+// game (dotted), on a light grid; the herd's age marked. Labels are HTML over
+// the SVG, which stretches to the card's width.
 function afcEdChartHtml(now, file, base, age) {
     const all = [now, file, base || []].flat();
     if (!all.length) return '';
-    const W = 420, H = 120, P = 6;
-    const maxA = Math.max(12, ...all.map(k => k.ageMonth)) * 1.1;
-    const maxV = Math.max(1e-9, ...all.map(k => k.value)) * 1.1;
-    const pts = keys => {
-        if (!keys || !keys.length) return '';
-        const ext = [...keys, { ageMonth: maxA, value: keys[keys.length - 1].value }];
-        return ext.map(k => `${(P + k.ageMonth / maxA * (W - 2 * P)).toFixed(1)},${(H - P - k.value / maxV * (H - 2 * P)).toFixed(1)}`).join(' ');
-    };
-    return `<svg class="afced-chart" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">
-        ${base ? `<polyline class="afced-line-base" points="${pts(base)}"/>` : ''}
-        <polyline class="afced-line-file" points="${pts(file)}"/>
-        <polyline class="afced-line-now" points="${pts(now)}"/>
-        ${age != null && age <= maxA ? `<line class="afced-age-line" x1="${(P + age / maxA * (W - 2 * P)).toFixed(1)}" x2="${(P + age / maxA * (W - 2 * P)).toFixed(1)}" y1="0" y2="${H}"/>` : ''}
-    </svg>`;
+    const W = 420, H = 120;
+    const maxA = Math.max(12, age || 0, ...all.map(k => k.ageMonth)) * 1.1;
+    const topV = Math.max(1e-9, ...all.map(k => k.value));
+    const maxV = topV * 1.15;
+    const X = a => (a / maxA * W).toFixed(1), Y = v => (H - v / maxV * H).toFixed(1);
+    const ext = keys => [...keys, { ageMonth: maxA, value: keys[keys.length - 1].value }];
+    const pts = keys => keys && keys.length ? ext(keys).map(k => `${X(k.ageMonth)},${Y(k.value)}`).join(' ') : '';
+    const area = now.length ? `0,${H} ${X(0)},${Y(now[0].value)} ${pts(now)} ${W},${H}` : '';
+    const grid = [0.25, 0.5, 0.75].map(f => `<line class="afced-grid-line" x1="0" x2="${W}" y1="${(H * f).toFixed(1)}" y2="${(H * f).toFixed(1)}"/>`).join('');
+    const showAge = age != null && age <= maxA;
+    const agePct = showAge ? age / maxA * 100 : 0;
+    return `<div class="afced-chart-wrap">
+        <svg class="afced-chart" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">
+            ${grid}
+            ${area ? `<polygon class="afced-area-now" points="${area}"/>` : ''}
+            ${base ? `<polyline class="afced-line-base" points="${pts(base)}"/>` : ''}
+            <polyline class="afced-line-file" points="${pts(file)}"/>
+            <polyline class="afced-line-now" points="${pts(now)}"/>
+            ${showAge ? `<line class="afced-age-line" x1="${X(age)}" x2="${X(age)}" y1="0" y2="${H}"/>` : ''}
+        </svg>
+        <span class="afced-axis-max">${escapeHtml(afcEdFmt(topV))}</span>
+        ${showAge ? `<span class="afced-age-label" style="left:${agePct.toFixed(1)}%">${escapeHtml(t('afcEdMonthsShort').replace('{n}', age))}</span>` : ''}
+    </div>
+    <div class="afced-axis"><span>0</span><span>${escapeHtml(t('afcEdMonthsShort').replace('{n}', Math.round(maxA / 1.1)))}</span></div>`;
 }
 
 function afcEdCurveHtml(subType, curve) {
@@ -468,20 +519,32 @@ function afcEdCurveHtml(subType, curve) {
     const edited = !!afcEd.edits[curve.id];
     const id = escapeHtml(curve.id);
     const age = afcEd.age;
-    const at = k => k && k.length ? afcEdNum(afcCore.afcCurveAt(k, age)) : '–';
-    const summary = t('afcEdPoints').replace('{n}', keys.length).replace('{age}', age).replace('{mod}', at(curve.keys)).replace('{now}', at(keys));
+    const at = k => k && k.length ? afcCore.afcCurveAt(k, age) : null;
+    const vNow = at(keys), vMod = at(curve.keys), vBase = base && base.length ? interpolateNeedCurve(base, age) : null;
+    const val = (cls, key, v, badge) => `<span class="afced-val afced-val--${cls}"><span class="afced-swatch afced-swatch--${cls}" aria-hidden="true"></span>${escapeHtml(t(key))} <b>${escapeHtml(afcEdFmt(v))}</b>${badge || ''}</span>`;
+    const hasBase = !!(base && base.length);
     return `<section class="afced-curve ${edited ? 'is-edited' : ''}" data-curve="${id}">
         <header class="afced-curve-head">
-            <h3>${escapeHtml(afcEdCurveLabel(curve))}${curve.fillType ? ` <small>${escapeHtml(curve.tag)} · ${escapeHtml(curve.fillType)}</small>` : ` <small>${escapeHtml(curve.tag)}</small>`}</h3>
-            <span class="afced-mult">${escapeHtml(t('afcEdMultiply'))}
-                <input type="number" class="afced-mult-x" min="0" step="0.05" value="1" data-k="${id}|mult">
-                <button type="button" class="settings-btn" data-act="mult">${escapeHtml(t('afcEdApply'))}</button></span>
-            <button type="button" class="settings-btn" data-act="base" ${base && base.length && !afcCore.afcSameKeys(afcEdBaseCopy(base), keys) ? '' : 'disabled'} title="${escapeHtml(base && base.length ? '' : t('afcEdNoBase'))}">${escapeHtml(t('afcEdToBase'))}</button>
-            <button type="button" class="settings-btn" data-act="reset" ${edited ? '' : 'disabled'}>${escapeHtml(t('afcEdResetCurve'))}</button>
+            ${afcEdIconHtml(afcEdCurveFill(curve))}
+            <h3>${escapeHtml(afcEdCurveLabel(curve))}${curve.fillType ? ` <small>${escapeHtml(curve.fillType)}</small>` : ''}</h3>
+            ${edited ? `<span class="afced-edited">${escapeHtml(t('afcEdEditedBadge'))}</span>` : ''}
         </header>
+        <div class="afced-curve-tools">
+            <span class="afced-mult">${escapeHtml(t('afcEdMultiply'))}
+                <input type="number" class="afced-mult-x" min="0" step="0.05" value="1" data-k="${id}|mult" aria-label="${escapeHtml(t('afcEdMultiply'))}">
+                <button type="button" class="btn btn--secondary btn--sm" data-act="mult">${escapeHtml(t('afcEdApply'))}</button></span>
+            <button type="button" class="btn btn--secondary btn--sm" data-act="base" ${hasBase && !afcCore.afcSameKeys(afcEdBaseCopy(base), keys) ? '' : 'disabled'} title="${escapeHtml(hasBase ? '' : t('afcEdNoBase'))}">${escapeHtml(t('afcEdToBase'))}</button>
+            <button type="button" class="btn btn--secondary btn--sm" data-act="reset" ${edited ? '' : 'disabled'}>${escapeHtml(t('afcEdResetCurve'))}</button>
+        </div>
         ${afcEdChartHtml(keys, curve.keys, base, age)}
+        <div class="afced-vals" aria-label="${escapeHtml(t('afcEdAtAge').replace('{age}', age))}">
+            <span class="afced-vals-age">${escapeHtml(t('afcEdAtAge').replace('{age}', age))}</span>
+            ${val('now', 'afcEdColNow', vNow, hasBase ? afcEdPctBadge(vNow, vBase) : '')}
+            ${val('file', 'afcEdColMod', vMod, hasBase ? afcEdPctBadge(vMod, vBase) : '')}
+            ${hasBase ? val('base', 'afcEdColBase', vBase) : ''}
+        </div>
         <details class="afced-points" data-points="${id}" ${edited || afcEd.open.has(curve.id) ? 'open' : ''}>
-        <summary>${escapeHtml(summary)}</summary>
+        <summary>${escapeHtml(t('afcEdPointsFold').replace('{n}', keys.length))}</summary>
         <table class="data-table afced-table"><thead><tr>
             <th>${escapeHtml(t('afcEdAge'))}</th><th>${escapeHtml(t('afcEdValue'))}</th>
             <th>${escapeHtml(t('afcEdInFile'))}</th><th>${escapeHtml(t('afcEdBase'))}</th><th></th>
@@ -494,10 +557,12 @@ function afcEdCurveHtml(subType, curve) {
                 <td><button type="button" class="afced-del" data-act="del" data-row="${i}" title="${escapeHtml(t('afcEdRemovePoint'))}" aria-label="${escapeHtml(t('afcEdRemovePoint'))}"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button></td>
             </tr>`).join('')}
         </tbody></table>
-        <button type="button" class="settings-btn" data-act="add">${escapeHtml(t('afcEdAddPoint'))}</button>
+        <button type="button" class="btn btn--dashed btn--sm" data-act="add">${escapeHtml(t('afcEdAddPoint'))}</button>
         </details>
     </section>`;
 }
+
+const AFC_ED_GROUP_ICONS = { input: 'fa-bowl-food', output: 'fa-bottle-droplet', price: 'fa-coins' };
 
 function afcEdRenderMain() {
     const main = document.getElementById('afced-main');
@@ -509,21 +574,26 @@ function afcEdRenderMain() {
         return;
     }
     const hasBase = !!DEFAULT_ANIMALS[breed.subType];
-    const group = (g, label, hint) => breed.curves.some(c => c.group === g)
-        ? `<details class="afced-group-box" data-group="${g}" ${afcEd.closedGroups.has(g) ? '' : 'open'}>
-            <summary class="afced-group">${escapeHtml(t(label))}</summary>
-            <div class="tl-row afced-group-tools">
-                <button type="button" class="settings-btn" data-act="breed-base" data-group="${g}" ${hasBase ? '' : 'disabled'}>${escapeHtml(t('afcEdGroupToBase'))}</button>
+    const changed = new Set(afcEdChangedIds());
+    const group = (g, label, hint) => {
+        const curves = breed.curves.filter(c => c.group === g);
+        if (!curves.length) return '';
+        const n = curves.filter(c => changed.has(c.id)).length;
+        return `<details class="afced-group-box" data-group="${g}" ${afcEd.closedGroups.has(g) ? '' : 'open'}>
+            <summary class="afced-group"><i class="fa-solid ${AFC_ED_GROUP_ICONS[g]}" aria-hidden="true"></i> ${escapeHtml(t(label))}${n ? ` <span class="afced-edited">${escapeHtml(t('afcEdChangedCount').replace('{n}', n))}</span>` : ''}</summary>
+            <div class="afced-group-tools">
+                <button type="button" class="btn btn--secondary btn--sm" data-act="breed-base" data-group="${g}" ${hasBase ? '' : 'disabled'}>${escapeHtml(t('afcEdGroupToBase'))}</button>
                 ${hint ? `<span class="settings-hint">${escapeHtml(t(hint))}</span>` : ''}
             </div>
-            <div class="afced-grid">${breed.curves.filter(c => c.group === g).map(c => afcEdCurveHtml(breed.subType, c)).join('')}</div>
-        </details>` : '';
+            <div class="afced-grid">${curves.map(c => afcEdCurveHtml(breed.subType, c)).join('')}</div>
+        </details>`;
+    };
     main.innerHTML = `<div class="afced-title-row">
             <h2 class="afced-title">${escapeHtml(formatAnimalName(breed.subType))} <small>${escapeHtml(breed.subType)}</small></h2>
-            <button type="button" class="settings-btn" data-act="breed-base" ${hasBase ? '' : 'disabled'} title="${escapeHtml(hasBase ? t('afcEdBreedToBaseHint') : t('afcEdNoBase'))}">${escapeHtml(t('afcEdBreedToBase'))}</button>
+            <button type="button" class="btn btn--secondary" data-act="breed-base" ${hasBase ? '' : 'disabled'} title="${escapeHtml(hasBase ? t('afcEdBreedToBaseHint') : t('afcEdNoBase'))}">${escapeHtml(t('afcEdBreedToBase'))}</button>
         </div>
         ${afcEdHerdHtml()}
-        <p class="settings-hint">${escapeHtml(t('afcEdLegend'))}</p>
+        <div class="afced-legend-row">${afcEdLegendHtml()}<span class="settings-hint">${escapeHtml(t('afcEdUnitsNote'))}</span></div>
         ${group('input', 'afcEdIntake')}
         ${group('output', 'afcEdOutput')}
         ${group('price', 'afcEdPrices', 'afcEdPricesHint')}`;
@@ -535,17 +605,17 @@ function afcEdRenderMain() {
 
 // ---------- herd comparison ----------
 function afcEdQty(v) {
-    return Math.round(v).toLocaleString(FIN_LOCALE()) + ' l';
+    return Math.round(v).toLocaleString(FIN_LOCALE()) + ' l';
 }
 
-// "+12 %" / "−3 400 l": the change from the mod's value to the edited one.
+// "▲ +3 400 l (+12 %)" / "▼ −…": the change from the mod's value to the edited one.
 function afcEdDiffHtml(mod, now, money) {
     const d = now - mod;
     if (Math.abs(d) < 0.5) return '<span class="afced-diff">–</span>';
     const sign = d > 0 ? '+' : '−';
     const abs = money ? finMoney(Math.abs(d)) : afcEdQty(Math.abs(d));
     const pct = Math.abs(mod) >= 0.5 ? ` (${sign}${Math.round(Math.abs(d / mod) * 100)} %)` : '';
-    return `<span class="afced-diff ${d > 0 ? 'is-up' : 'is-down'}">${sign}${abs}${pct}</span>`;
+    return `<span class="afced-diff ${d > 0 ? 'is-up' : 'is-down'}"><span aria-hidden="true">${d > 0 ? '▲' : '▼'}</span> ${sign}${abs}${pct}</span>`;
 }
 
 function afcEdHerdHtml() {
@@ -556,13 +626,19 @@ function afcEdHerdHtml() {
     const [mod, now, base] = [r.mod[per], r.now[per], r.base[per]];
     const money = !!(ctx && ctx.hasPrices);
     const noBase = r.base.skipped.length > 0 && afcEd.scope === 'breed';
+    const fmtOf = isMoney => v => `<span class="afced-num">${isMoney ? finMoney(v) : afcEdQty(v)}</span>`;
     const row = (label, get, opts = {}) => {
         const m = get(mod), n = get(now), b = get(base);
-        const fmt = v => opts.money ? finMoney(v) : afcEdQty(v);
-        return `<tr class="${opts.cls || ''}"><th scope="row">${escapeHtml(label)}</th>
-            <td>${fmt(m)}</td><td>${fmt(n)}</td><td>${afcEdDiffHtml(m, n, opts.money)}</td>
+        const fmt = fmtOf(opts.money);
+        const badge = v => noBase ? '' : afcEdPctBadge(v, b);
+        const neg = opts.money && opts.total && n < 0 ? ' is-negative' : '';
+        return `<tr class="${opts.cls || ''}"><th scope="row"><span class="barn-balance-name">${opts.icon !== undefined ? afcEdIconHtml(opts.icon) : ''}${escapeHtml(label)}</span></th>
+            <td class="afced-col-file">${fmt(m)}${badge(m)}</td>
+            <td class="afced-col-now${neg}">${fmt(n)}${badge(n)}</td>
+            <td>${afcEdDiffHtml(m, n, opts.money)}</td>
             <td class="afced-ref">${noBase ? '–' : fmt(b)}</td></tr>`;
     };
+    const sub = (icon, key) => `<tr class="afced-subhead"><th colspan="5" scope="colgroup"><i class="fa-solid ${icon}" aria-hidden="true"></i> ${escapeHtml(t(key))}</th></tr>`;
     const outs = [...new Set([mod, now, base].flatMap(x => Object.keys(x.out)))].sort();
     const notes = [];
     const scale = ctx ? ctx.scale : 1;
@@ -597,39 +673,67 @@ function afcEdHerdHtml() {
             </tbody></table></details>`;
     }
 
-    const seg = (act, val, cur, label) => `<button type="button" class="settings-btn ${val === cur ? 'is-active' : ''}" data-herd="${act}" data-val="${val}" aria-pressed="${val === cur}">${escapeHtml(t(label))}</button>`;
+    // The three figures to read first: profit, feed and the main product.
+    const mainOut = outs.slice().sort((a, b) => (now.out[b] || 0) - (now.out[a] || 0)).find(ft => !/MANURE|DIGESTATE/.test(ft)) || outs[0];
+    const kpi = (label, get, isMoney, icon) => {
+        const m = get(mod), n = get(now), b = get(base);
+        const fmt = fmtOf(isMoney);
+        return `<div class="breed-plan-kpi afced-kpi">
+            <span>${icon !== undefined ? afcEdIconHtml(icon) : ''}${escapeHtml(label)}</span>
+            <b class="${isMoney && n < 0 ? 'is-negative' : ''}">${fmt(n)}</b>
+            <span class="afced-kpi-sub">${noBase ? '' : afcEdPctBadge(n, b)} ${afcEdDiffHtml(m, n, isMoney)}</span>
+            <span class="afced-kpi-ref"><span class="afced-swatch afced-swatch--file" aria-hidden="true"></span>${fmt(m)}${noBase ? '' : ` · <span class="afced-swatch afced-swatch--base" aria-hidden="true"></span>${fmt(b)}`}</span>
+        </div>`;
+    };
+    const kpis = r.groups.length ? `<div class="breed-plan-kpis afced-kpis">
+        ${money ? kpi(t('afcEdProfit'), x => x.profit, true, null) : ''}
+        ${kpi(t('breedNorm_food'), x => x.food, false, 'FOOD')}
+        ${mainOut ? kpi(formatFillType(mainOut), x => x.out[mainOut] || 0, false, mainOut) : ''}
+    </div>` : '';
+
+    const seg = (act, val, cur, label) => `<button type="button" data-herd="${act}" data-val="${val}" aria-pressed="${val === cur}">${escapeHtml(t(label))}</button>`;
     return `<details class="afced-herd" data-group="herd" ${afcEd.closedGroups.has('herd') ? '' : 'open'}>
-        <summary class="afced-group">${escapeHtml(t('afcEdHerd'))}</summary>
+        <summary class="afced-group"><i class="fa-solid fa-cow" aria-hidden="true"></i> ${escapeHtml(t('afcEdHerd'))}</summary>
         <div class="afced-herd-controls">
-            <label>${escapeHtml(t('afcEdHerdFarm'))}
+            <label class="settings-field">${escapeHtml(t('afcEdHerdFarm'))}
                 <select class="afced-farm" data-k="herd|farm">
                     <option value="">${escapeHtml(t('afcEdHerdNoFarm'))}</option>
                     ${farms.map(f => `<option value="${escapeHtml(String(f.id))}" ${String(f.id) === String(afcEd.farmId) ? 'selected' : ''}>${escapeHtml(f.name || String(f.id))}</option>`).join('')}
                 </select></label>
-            <span class="tl-row">${seg('scope', 'breed', afcEd.scope, 'afcEdScopeBreed')}${ctx ? seg('scope', 'farm', afcEd.scope, 'afcEdScopeFarm') : ''}</span>
+            <div class="fields-view-switch" role="group" aria-label="${escapeHtml(t('afcEdHerd'))}">${seg('scope', 'breed', afcEd.scope, 'afcEdScopeBreed')}${ctx ? seg('scope', 'farm', afcEd.scope, 'afcEdScopeFarm') : ''}</div>
             ${afcEd.scope === 'breed' ? `
-                <label>${escapeHtml(t('afcEdHeads'))} <input type="number" min="0" step="1" class="afced-herd-in" data-field="count" data-k="herd|count" value="${afcEd.count}"></label>
-                <label>${escapeHtml(t('afcEdAgeMonths'))} <input type="number" min="0" step="1" class="afced-herd-in" data-field="age" data-k="herd|age" value="${afcEd.age}"></label>` : ''}
-            <span class="tl-row">${seg('period', 'month', per, 'afcEdPerMonth')}${seg('period', 'year', per, 'afcEdPerYear')}</span>
-            <label class="afced-eas" title="${escapeHtml(ctx && ctx.eas ? '' : t('afcEdEasNone'))}">
-                <input type="checkbox" class="afced-eas-in" data-k="herd|eas" ${ctx && ctx.eas ? '' : 'disabled'} ${ctx && ctx.eas && afcEd.eas ? 'checked' : ''}>
-                ${escapeHtml(t('afcEdEas'))}${ctx && ctx.eas ? '' : ` <small>(${escapeHtml(t('afcEdEasNone'))})</small>`}</label>
+                <label class="settings-field">${escapeHtml(t('afcEdHeads'))} <input type="number" min="0" step="1" class="afced-herd-in" data-field="count" data-k="herd|count" value="${afcEd.count}"></label>
+                <label class="settings-field">${escapeHtml(t('afcEdAgeMonths'))} <input type="number" min="0" step="1" class="afced-herd-in" data-field="age" data-k="herd|age" value="${afcEd.age}"></label>` : ''}
+            <div class="fields-view-switch" role="group" aria-label="${escapeHtml(t('afcEdPerYear'))}">${seg('period', 'month', per, 'afcEdPerMonth')}${seg('period', 'year', per, 'afcEdPerYear')}</div>
+            <label class="settings-check afced-eas" title="${escapeHtml(ctx && ctx.eas ? '' : t('afcEdEasNone'))}">
+                <input type="checkbox" class="fp-check afced-eas-in" data-k="herd|eas" ${ctx && ctx.eas ? '' : 'disabled'} ${ctx && ctx.eas && afcEd.eas ? 'checked' : ''}>
+                <span>${escapeHtml(t('afcEdEas'))}${ctx && ctx.eas ? '' : `<small>${escapeHtml(t('afcEdEasNone'))}</small>`}</span></label>
         </div>
+        ${kpis}
         ${r.groups.length ? `<table class="data-table afced-herd-table"><thead><tr>
-            <th></th><th>${escapeHtml(t('afcEdColMod'))}</th><th>${escapeHtml(t('afcEdColNow'))}</th>
-            <th>${escapeHtml(t('afcEdColDiff'))}</th><th>${escapeHtml(t('afcEdColBase'))}</th>
+            <th></th>
+            <th class="afced-col-file"><span class="afced-swatch afced-swatch--file" aria-hidden="true"></span>${escapeHtml(t('afcEdColMod'))}</th>
+            <th class="afced-col-now"><span class="afced-swatch afced-swatch--now" aria-hidden="true"></span>${escapeHtml(t('afcEdColNow'))}</th>
+            <th>${escapeHtml(t('afcEdColDiff'))}</th>
+            <th class="afced-ref"><span class="afced-swatch afced-swatch--base" aria-hidden="true"></span>${escapeHtml(t('afcEdColBase'))}</th>
         </tr></thead><tbody>
-            ${row(t('breedNorm_food'), x => x.food)}
-            ${row(t('breedNorm_water'), x => x.water)}
-            ${row(t('breedNorm_straw'), x => x.straw)}
-            ${outs.map((ft, i) => row(formatFillType(ft), x => x.out[ft] || 0, { cls: i === 0 ? 'afced-sep' : '' })).join('')}
-            ${money ? row(t('afcEdRevenue'), x => x.revenue, { money: true, cls: 'afced-sep' })
+            ${sub('fa-bowl-food', 'afcEdIntake')}
+            ${row(t('breedNorm_food'), x => x.food, { icon: 'FOOD' })}
+            ${row(t('breedNorm_water'), x => x.water, { icon: 'WATER' })}
+            ${row(t('breedNorm_straw'), x => x.straw, { icon: 'STRAW' })}
+            ${outs.length ? sub('fa-bottle-droplet', 'afcEdOutput') : ''}
+            ${outs.map(ft => row(formatFillType(ft), x => x.out[ft] || 0, { icon: ft })).join('')}
+            ${money ? sub('fa-coins', 'afcEdGroupMoney')
+                + row(t('afcEdRevenue'), x => x.revenue, { money: true })
                 + row(t('afcEdFeedCost'), x => x.feedCost, { money: true })
-                + row(t('afcEdProfit'), x => x.profit, { money: true, cls: 'afced-total' }) : ''}
+                + row(t('afcEdProfit'), x => x.profit, { money: true, total: true, cls: 'afced-total' }) : ''}
             ${[mod, now, base].some(x => x.sellValue > 0) ? row(t(per === 'year' ? 'afcEdSellValueYear' : 'afcEdSellValueMonth'), x => x.sellValue, { money: true, cls: 'afced-sep' }) : ''}
         </tbody></table>` : `<p class="settings-hint">${escapeHtml(t('afcEdNoHerd'))}</p>`}
         ${byBarn}
-        <ul class="afced-notes">${notes.map(n => `<li>${escapeHtml(n)}</li>`).join('')}</ul>
+        <details class="barn-notes afced-notes-fold">
+            <summary><i class="fa-solid fa-circle-info" aria-hidden="true"></i> ${escapeHtml(t('barnHowCalculated'))}</summary>
+            <ul class="afced-notes">${notes.map(n => `<li>${escapeHtml(n)}</li>`).join('')}</ul>
+        </details>
     </details>`;
 }
 

@@ -477,3 +477,17 @@ test('AFC editor: closing it goes back to the open farm, not the start screen ov
         fs.rmSync(zip, { force: true });   // the mod manager's test counts the mods folder
     }
 });
+
+test('AFC editor: percent badges show the difference from the base game', async () => {
+    await freshFarm();
+    const text = (v, b) => { const d = document.createElement('div'); d.innerHTML = afcEdPctBadge(v, b); return d.textContent; };
+    assert.strictEqual(afcEdPct(24914, 134190), -81);
+    assert.strictEqual(text(24914, 134190), '−81 %');
+    assert.strictEqual(text(112, 100), '+12 %');
+    assert.strictEqual(text(100.2, 100), '0 %');
+    assert.strictEqual(afcEdPct(-50, -100), 50, 'a smaller loss is a rise');
+    assert.strictEqual(afcEdPctBadge(10, 0), '', 'no badge against a base of 0');
+    assert.strictEqual(afcEdPctBadge(-5419, 57089), '', 'no badge across zero');
+    assert.strictEqual(afcEdPctBadge(5, null), '');
+    assert.ok(afcEdPctBadge(5, 10).includes('class="afced-pct"'));
+});

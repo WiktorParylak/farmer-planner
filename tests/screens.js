@@ -61,7 +61,9 @@ const VIEWS = {
     'holiday-countdown': `holidaySetPreview(true, holidayDevDate('12-31T23:58')); fireworksTick()`,
     'holiday-plan': `holidaySetPreview(true, holidayDevDate('12-15'))`,
     'holiday-livestock': `holidaySetPreview(true, holidayDevDate('12-28')); showPlannerView('livestock')`,
-    'afc-editor': `exitBtn.click(); FT.fakeAfcZip().then(() => { setSetting('afcEditorFarm', DEV_FARM_ID); afcEdOpen(); afcEd.sel = 'SHEEP_LANDRACE'; afcEdApplyChanges({ 'SHEEP_LANDRACE|input|food|': afcEdCurve('SHEEP_LANDRACE|input|food|').keys.map(k => ({ ageMonth: k.ageMonth, value: k.value * 1.5 })) }); afcEdRender(); })`
+    'afc-editor': `exitBtn.click(); FT.fakeAfcZip().then(() => { setSetting('afcEditorFarm', DEV_FARM_ID); afcEdOpen(); afcEd.sel = 'SHEEP_LANDRACE'; afcEdApplyChanges({ 'SHEEP_LANDRACE|input|food|': afcEdCurve('SHEEP_LANDRACE|input|food|').keys.map(k => ({ ageMonth: k.ageMonth, value: k.value * 1.5 })) }); afcEd.scope = 'breed'; afcEdRender(); document.getElementById('afced-main').scrollTop = 0; })`,
+    'afc-editor-curves': `exitBtn.click(); FT.fakeAfcZip().then(() => { setSetting('afcEditorFarm', DEV_FARM_ID); afcEdOpen(); afcEd.sel = 'SHEEP_LANDRACE'; afcEdApplyChanges({ 'SHEEP_LANDRACE|input|food|': afcEdCurve('SHEEP_LANDRACE|input|food|').keys.map(k => ({ ageMonth: k.ageMonth, value: k.value * 1.5 })) }); afcEd.scope = 'breed'; afcEdRender(); const m = document.getElementById('afced-main'); m.scrollTop = m.querySelector('.afced-group-box').offsetTop - m.offsetTop; })`,
+    'afc-editor-farm': `exitBtn.click(); FT.fakeAfcZip().then(() => { setSetting('afcEditorFarm', DEV_FARM_ID); afcEdOpen(); afcEd.sel = 'SHEEP_LANDRACE'; afcEdApplyChanges({ 'SHEEP_LANDRACE|input|food|': afcEdCurve('SHEEP_LANDRACE|input|food|').keys.map(k => ({ ageMonth: k.ageMonth, value: k.value * 1.5 })) }); afcEd.scope = 'farm'; afcEdRender(); })`
 };
 
 // What's wrong on the screen as it is now. Runs in the page.
@@ -138,7 +140,7 @@ module.exports = async function ({ win, js, wait, consoleErrors, repo }) {
                 await wait(250);
                 const { issues, cut } = await js(CHECK);
                 // Looking at a screen must not change the farm.
-                if (await js('getCurrentFarm() && JSON.stringify(getCurrentFarm().fields)') !== fieldsBefore && name !== 'start-screen' && !name.startsWith('holiday-start') && !name.startsWith('holiday-advent') && name !== 'holiday-fireworks' && !name.startsWith('mod-manager') && !name.startsWith('news') && name !== 'afc-editor') issues.push('opening it changed the fields');
+                if (await js('getCurrentFarm() && JSON.stringify(getCurrentFarm().fields)') !== fieldsBefore && name !== 'start-screen' && !name.startsWith('holiday-start') && !name.startsWith('holiday-advent') && name !== 'holiday-fireworks' && !name.startsWith('mod-manager') && !name.startsWith('news') && !name.startsWith('afc-editor')) issues.push('opening it changed the fields');
                 consoleErrors.filter(e => !/ResizeObserver loop/.test(e)).forEach(e => issues.push('console error: ' + e));
                 // The first capture after a change can return the frame before it.
                 // Two painted frames first (capped, a hidden page paints none).
