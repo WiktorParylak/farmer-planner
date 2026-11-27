@@ -104,3 +104,37 @@ test('grassland: a new season plans the same uses again; planning again keeps th
     assert.deepStrictEqual(field.cuts.map(c => c.month), ['APRIL', 'JULY', 'OCTOBER']);
     assert.ok(field.cuts.every(c => c.auto && !c.harvested));
 });
+
+test('grassland: the field log ticks the cut plan — mowing, fertilizer, lime, rolling; unplanned mowing adds a cut', async () => {
+    const farm = await freshFarm();
+    const field = farm.fields[0];
+    field.number = '7+8';
+    field.crop = 'Grass';
+    field.cuts = [
+        { month: 'APRIL', use: 'silage', harvested: false },
+        { month: 'JULY', use: 'hay', harvested: false }
+    ];
+    const stamp = { y: 3, m: 'MAY' };
+    const ev = (id, type, crop) => ({ ...stamp, id, type, crop: crop || null });
+    const log = { events: [] };
+    const run = found => { found.forEach(f => log.events.push(ev(f.id, f.type, f.crop))); return tickCutsFromLog(farm, log, found, stamp); };
+    // Only one of the two game fields mown: not yet.
+    assert.deepStrictEqual(run([{ id: '7', type: 'mow', crop: 'Grass' }]), []);
+    // Both: the earliest open cut (none planned in May).
+    assert.strictEqual(run([{ id: '8', type: 'mow', crop: 'Grass' }]).length, 1);
+    assert.ok(field.cuts[0].harvested && field.cuts[0].game.harvested);
+    // Fertilizer after it goes to the next cut, and the field gets limed / rolled.
+    run([{ id: '7', type: 'manure' }, { id: '8', type: 'fertilize' }, { id: '7', type: 'lime' }, { id: '8', type: 'lime' }, { id: '7', type: 'roll' }, { id: '8', type: 'roll' }]);
+    assert.ok(field.cuts[1].fertilized && field.cuts[1].game.fertilized);
+    assert.ok(field.cuts[1].limed && field.rolling && field.cuts[1].rolled);
+    assert.ok(!field.cuts[0].fertilized, 'the cut made stays as it was');
+    // Mowing with every cut done: a new cut, made this month.
+    field.cuts[1].harvested = true;
+    log.events = [];
+    run([{ id: '7', type: 'mow', crop: 'Grass' }, { id: '8', type: 'mow', crop: 'Grass' }]);
+    assert.strictEqual(field.cuts.length, 3);
+    assert.deepStrictEqual([field.cuts[2].month, field.cuts[2].use, field.cuts[2].harvested], ['MAY', 'hay', true]);
+    // Another crop's events don't touch grassland.
+    log.events = [];
+    assert.deepStrictEqual(run([{ id: '7', type: 'mow', crop: 'Wheat' }, { id: '8', type: 'mow', crop: 'Wheat' }]), []);
+});

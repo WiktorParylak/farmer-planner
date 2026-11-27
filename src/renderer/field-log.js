@@ -121,24 +121,51 @@ function fieldLogArea(farm, g) {
     return area > 0 ? area : null;
 }
 
-// Mowing the log just found ticks off the planned cut: this month's if there is
-// one not done, else the earliest not done. A row of several game fields counts
-// once all of them are mown this month. No plan, no tick; an unticked cut stays
-// so, as only new mowing ticks. Returns the rows it changed.
-function tickCutsFromMowing(farm, log, mown, stamp) {
+// What the log just found ticks off in the cut plan. A row of several game
+// fields counts once all of them show it this month.
+// - Mowing: this month's planned cut if there is one not done, else the
+//   earliest not done; with every cut done (or no plan) a new cut is added,
+//   made in this month.
+// - Fertilizer or manure, lime, rolling: the next cut not made yet (the checks
+//   of a cut are the work before it), once.
+// Ticked by the game = cut.game[key]; an unticked check stays so, as only new
+// work ticks. Returns the rows it changed.
+const CUT_LOG_CHECKS = { fertilized: ['fertilize', 'manure'], limed: ['lime'], rolled: ['roll'] };
+function tickCutsFromLog(farm, log, found, stamp) {
     const sameCrop = (a, b) => cropOrderKey(a || '') === cropOrderKey(b || '');
     const month = String(stamp.m || '').toUpperCase();
+    const allThisMonth = (ids, types, crop) => ids.every(id => log.events.some(e => types.includes(e.type) && e.id === id
+        && e.y === stamp.y && e.m === stamp.m && (!crop || sameCrop(e.crop, crop))));
+    const mark = (cut, key) => { cut[key] = true; cut.game = { ...(cut.game || {}), [key]: true }; };
     return (farm.fields || []).filter(field => {
-        if (!field.crop || !isCutCrop(field.crop) || !Array.isArray(field.cuts)) return false;
+        if (!field.crop || !isCutCrop(field.crop)) return false;
         const ids = gameFieldIds(field);
-        if (!mown.some(x => ids.includes(x.id) && sameCrop(x.crop, field.crop))) return false;
-        const allMown = ids.every(id => log.events.some(e => e.type === 'mow' && e.id === id && e.y === stamp.y && e.m === stamp.m && sameCrop(e.crop, field.crop)));
-        if (!allMown) return false;
-        const undone = field.cuts.filter(c => !c.harvested);
-        const cut = undone.find(c => String(c.month || '').toUpperCase() === month) || undone[0];
-        if (!cut) return false;
-        cut.harvested = true;
-        return true;
+        const hit = found.filter(x => ids.includes(x.id));
+        if (!hit.length) return false;
+        if (!Array.isArray(field.cuts)) field.cuts = [];
+        let changed = false;
+        if (hit.some(x => x.type === 'mow' && sameCrop(x.crop, field.crop)) && allThisMonth(ids, ['mow'], field.crop)) {
+            const undone = field.cuts.filter(c => !c.harvested);
+            let cut = undone.find(c => String(c.month || '').toUpperCase() === month) || undone[0];
+            if (!cut) {
+                const last = field.cuts[field.cuts.length - 1];
+                cut = { month, use: last ? last.use : defaultCutUse(farm), harvested: false, fertilized: false, limed: false, rolled: false };
+                field.cuts.push(cut);
+            }
+            mark(cut, 'harvested');
+            changed = true;
+        }
+        Object.entries(CUT_LOG_CHECKS).forEach(([key, types]) => {
+            if (!hit.some(x => types.includes(x.type)) || !allThisMonth(ids, types)) return;
+            const next = field.cuts.find(c => !c.harvested);
+            if (!next || next[key]) return;
+            mark(next, key);
+            // Linked to the field like the checks in the Cuts window.
+            if (key === 'limed') applyLiming(field, farm.currentSeason || 1);
+            if (key === 'rolled') { field.rolling = true; field.rollingDone = true; }
+            changed = true;
+        });
+        return changed;
     });
 }
 
@@ -168,7 +195,7 @@ function recordFieldLog(farm, gameData) {
         // compared, so start again from here and keep the log.
         const comparable = log.savePath === farm.saveGamePath && log.daysPerPeriod === dpp;
         let added = 0, due = false, rolledBack = false;
-        const mown = [];
+        const found = [];
         if (comparable && day < log.day) {
             // An older save was put back: what the log says happened after it didn't.
             const kept = log.events.filter(e => e.day <= day);
@@ -186,7 +213,7 @@ function recordFieldLog(farm, gameData) {
                 const ha = fieldLogArea(farm, g);
                 changes.forEach(c => {
                     log.events.push({ ...stamp, day, id: g.id, type: c.type, crop: c.crop, ha });
-                    if (c.type === 'mow') mown.push({ id: g.id, crop: c.crop });
+                    found.push({ id: g.id, type: c.type, crop: c.crop });
                     added++;
                 });
             });
@@ -199,7 +226,7 @@ function recordFieldLog(farm, gameData) {
             || JSON.stringify(log.fields) !== JSON.stringify(fields);
         if (!moved) return false;
         saveFieldLog(farm, { ...log, savePath: farm.saveGamePath, day, daysPerPeriod: dpp, year, fields });
-        const ticked = mown.length ? tickCutsFromMowing(farm, log, mown, stamp) : [];
+        const ticked = found.length ? tickCutsFromLog(farm, log, found, stamp) : [];
         if (ticked.length) {
             saveFarmData(farm, { touch: false });
             showAutoSyncToast(t('cutTickedFromGame').replace('{list}', ticked.map(f => f.number).join(', ')), 5000);

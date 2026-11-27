@@ -1078,7 +1078,7 @@ const UI = {
     today_late: "Aussaat verpasst",
     today_mow: "Diesen Monat mähen",
     cutDueNow: "Jetzt mähen",
-    cutTickedFromGame: "Im Spiel gemäht, Schnitt abgehakt: Feld {list}",
+    cutTickedFromGame: "Schnitte aus dem Spiel abgehakt: Feld {list}",
     today_finish: "Geerntet: nächste Frucht",
     today_harvestPartly: "Ernten ({pct}% erledigt)",
     fieldFinish: "Geerntet: Feld leeren",
