@@ -149,13 +149,35 @@ function applyMapAnimalFood(mapFood) {
 
 // Which feed category a crop can go to, per "use" option in the field table.
 // 'sale' is always offered on top of these. Grassland crops are cut several
-// times a year, so their yield is multiplied by plan.grassCuts.
+// times a year: by their cut plan (Pokosy), else by cutsPerYear().
+// Grassland as the crop files say (CROP_AGRONOMY cutCrop: grows back after a
+// cut, leaves a windrow — grassland-core.js), so a map's own meadows count;
+// these names only for a crop whose file wasn't read.
 const FEED_GRASSLAND_CROPS = ['Grass', 'Meadow', 'Alfalfa', 'Clover'];
-// Crops cut several times a season — the fields table shows "Cuts" (Pokosy)
-// for them instead of the sown badge. Teff / field grass come from mod maps.
 const CUT_CROPS = [...FEED_GRASSLAND_CROPS, 'Teffgrass', 'Fieldgrass'];
+function cropFileRead(crop) {
+    const a = typeof CROP_AGRONOMY !== 'undefined' ? CROP_AGRONOMY[cropOrderKey(crop || '')] : null;
+    return a && (a.readyStates || a.cutStates) ? a : null;
+}
+// Crops cut several times a season — the fields table shows "Cuts" (Pokosy)
+// for them instead of the sown badge.
 function isCutCrop(crop) {
+    const a = cropFileRead(crop);
+    if (a) return !!a.cutCrop;
     return CUT_CROPS.some(c => cropOrderKey(c) === cropOrderKey(crop || ''));
+}
+// The months a crop is fully grown in an established field ([] = unknown).
+function cropCutMonths(crop) {
+    const a = cropFileRead(crop);
+    return a && Array.isArray(a.cutMonths) ? a.cutMonths : [];
+}
+// Cuts a year: from the crop file, else the feed planner's fallback.
+function cutsPerYear(crop, plan) {
+    return cropCutMonths(crop).length || (plan && plan.grassCuts) || 3;
+}
+// Feed uses of a crop: the table below, grassland as roughage.
+function feedCropUses(crop) {
+    return FEED_CROP_USES[crop] || (isCutCrop(crop) ? { feed: 'ROUGHAGE' } : null);
 }
 // What a cut is for -> feed category (sale = none).
 const CUT_USES = ['grass', 'hay', 'silage', 'sale'];
@@ -273,7 +295,7 @@ function feedKeyFillTypes(key) {
 
 // A crop's harvest that can feed animals directly: not grassland, not only chopped.
 function feedCropHasGrain(crop) {
-    const uses = FEED_CROP_USES[crop];
+    const uses = feedCropUses(crop);
     return uses ? Object.keys(uses).some(u => u !== 'silage' && uses[u] !== 'ROUGHAGE') : getCropYieldRate(crop) !== null;
 }
 
@@ -1001,7 +1023,7 @@ function catchTag(row) {
 }
 
 function defaultFieldUse(crop) {
-    return FEED_GRASSLAND_CROPS.includes(crop) ? 'feed' : 'sale';
+    return isCutCrop(crop) ? 'feed' : 'sale';
 }
 
 // One row per field whose crop can feed animals, with its chosen use and the
@@ -1020,7 +1042,7 @@ function buildFeedSupply(farm, plan, rates) {
         const area = parseFloat(f.area) || 0;
         // A crop outside the feed categories counts once a ration picks it.
         const route = routes ? routes[genCropFillType(null, crop)] : null;
-        const uses = FEED_CROP_USES[crop] || (route ? { feed: Object.keys(route)[0] } : null);
+        const uses = feedCropUses(crop) || (route ? { feed: Object.keys(route)[0] } : null);
         if (!uses || area <= 0) return;
 
         const key = fertPlanKey(f, i) + (isCatch ? ':catch' : '');
@@ -1053,7 +1075,7 @@ function buildFeedSupply(farm, plan, rates) {
         const category = use === 'sale' ? null : uses[use];
         if (category) {
             let rate;
-            if (category === 'ROUGHAGE') rate = (getCropYieldRate(crop) || 0) * plan.grassCuts;
+            if (category === 'ROUGHAGE') rate = (getCropYieldRate(crop) || 0) * cutsPerYear(crop, plan);
             else if (use === 'silage') rate = FEED_SILAGE_OWN_YIELD.includes(crop) ? (getCropYieldRate(crop) || 0) : plan.chaffYield;
             else rate = getCropYieldRate(crop) || 0;
             litres = area * rate * factor;
@@ -1465,7 +1487,7 @@ function buildFeedBalance(demand, supply, plan, avgFactor, stockByCategory = {},
     const d = demand.byCategory, s = supply.byCategory, st = stockByCategory;
     const barn = c => barnByCategory[c] || 0;
     const rows = [];
-    const grassPerHa = (getCropYieldRate('Grass') || 0) * plan.grassCuts * avgFactor;
+    const grassPerHa = (getCropYieldRate('Grass') || 0) * cutsPerYear('Grass', plan) * avgFactor;
     // s.GRASS / s.HAY / s.SILAGE = harvest already assigned to that category
     // (maize chaff, grass cuts planned per field); s.ROUGHAGE is handed out below.
     const direct = c => s[c] || 0;

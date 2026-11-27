@@ -10,6 +10,7 @@ const modFiles = require('./mod-files');
 const { readMapCrops, readModL10n, readPfSeedRates, readMapAnimalFood } = require('./map-crops');
 const { readAnimalMods, easFoodFactor, easMilkFactor, afcShearMonths, AFC_FIRST_SHEAR_AGE, parseEasSubTypeBody } = require('./animal-mods');
 const { readMoistureSystem, moistureYieldFactor } = require('./moisture-mod');
+const grassCore = require('./grassland-core');
 const { DEV_FARM_ID, buildDevFarm } = require('./dev-farm');
 const { TRANSLATIONS, MONTH_TRANSLATIONS, CROP_NAME_TRANSLATIONS, ANIMAL_SPECIES_TRANSLATIONS, PRODUCTION_FILLTYPE_TRANSLATIONS } = require('./translations');
 const diagnostics = require('./diagnostics');
@@ -3319,8 +3320,9 @@ function compareCropsGameOrder(a, b) {
 // on top of this in loadFarmConfigs(), overriding per-crop where present.
 // Seed rate, harvest yield and straw per crop in l/ha (litersPerSqm × 10000)
 // from a fruitType XML: <seeding>, <harvest> and a straw <windrow>. Same
-// attributes as tools/generate-default-agronomy.js.
-function cropAgronomyFromDoc(doc) {
+// attributes as tools/generate-default-agronomy.js. periods: the <seasonal>
+// table as 12 slots of { from, to } (for grassland's cut months).
+function cropAgronomyFromDoc(doc, periods, initialState) {
     const perHa = el => {
         const v = el ? parseFloat(el.getAttribute('litersPerSqm')) : NaN;
         return v > 0 ? Math.round(v * 10000) : null;
@@ -3352,6 +3354,20 @@ function cropAgronomyFromDoc(doc) {
     if (withered.length) out.witheredStates = withered;
     if (rolledCut.length) out.rolledCutStates = rolledCut;
     if (regrow.length) out.regrowState = regrow[0];
+    // Grassland: grows back after a cut and leaves a windrow that isn't straw (grassland-core.js).
+    const windrowType = windrow ? windrow.getAttribute('fillType') : null;
+    if (grassCore.isGrasslandFruit(regrow.length > 0, windrowType)) {
+        out.cutCrop = true;
+        out.windrow = windrowType.toUpperCase();
+        const list = states.map(el => ({
+            name: el.getAttribute('name'),
+            ready: el.getAttribute('isHarvestReady') === 'true' || el.getAttribute('name') === 'harvestReady',
+            yieldScale: parseFloat(el.getAttribute('yieldScale')),
+            cut: el.getAttribute('isCut') === 'true'
+        }));
+        const plan = periods ? grassCore.grassCutSchedule(list, periods, initialState) : null;
+        if (plan) Object.assign(out, plan);
+    }
     return Object.keys(out).length ? out : null;
 }
 
@@ -4328,7 +4344,7 @@ function parseCropGrowthXml(xmlText) {
     }
 
     if (Object.keys(calendar).length === 0) return null;
-    return { name: formatCropName(rawName), calendar, agronomy: { ...cropAgronomyFromDoc(doc), harvestUntil } };
+    return { name: formatCropName(rawName), calendar, agronomy: { ...cropAgronomyFromDoc(doc, periodData.map(p => p.updates), seasonalEl.getAttribute('initialState')), harvestUntil } };
 }
 
 // Takes a FileList (from a <input webkitdirectory> folder picker, which the
@@ -5721,8 +5737,12 @@ function showNotice(title, body, isError = false) {
 
 // Crops that keep growing for years once sown — "New Season" carries them
 // over (still planted) instead of clearing the field.
+// Grassland whose file has no withered state (it doesn't die off); the old
+// names for crops whose file wasn't read.
 const PERENNIAL_CROPS = FEED_GRASSLAND_CROPS;
 function isPerennialCrop(crop) {
+    const a = cropFileRead(crop);
+    if (a) return !!a.cutCrop && !(a.witheredStates && a.witheredStates.length);
     return PERENNIAL_CROPS.some(c => cropOrderKey(c) === cropOrderKey(crop || ''));
 }
 // Crops whose fruit XML has <soil consumesLime="false">: harvesting them
@@ -6257,6 +6277,9 @@ if (settingsBtn) {
                 ? `${t('currentlyLoaded')}: ${AVAILABLE_CROPS.length} ${t('cropsLoaded')}`
                 : t('noCropsLoadedYet');
             if (mapCropsInfo && mapCropsInfo.ok) info += ' ' + t('cropsFromMapMod').replace('{mod}', mapCropsInfo.modName);
+            // Which crops the crop files make grassland (cut several times, carried over).
+            const grassland = AVAILABLE_CROPS.filter(isCutCrop);
+            if (grassland.length) info += ' ' + t('grasslandOnMap').replace('{list}', grassland.map(translateCropName).join(', '));
             cropsLoadedInfo.innerText = info;
         }
         if (animalDefsLoadedInfo) {

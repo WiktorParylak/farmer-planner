@@ -122,7 +122,28 @@
     "rolledCutStates": [
       6
     ],
-    "regrowState": 2
+    "regrowState": 2,
+    "cutCrop": true,
+    "windrow": "GRASS_WINDROW",
+    "cutMonths": [
+      "APRIL",
+      "JULY",
+      "OCTOBER"
+    ],
+    "regrowAfter": {
+      "MARCH": "JUNE",
+      "APRIL": "JULY",
+      "MAY": "AUGUST",
+      "JUNE": "SEPTEMBER",
+      "JULY": "OCTOBER",
+      "AUGUST": "NOVEMBER",
+      "SEPTEMBER": "APRIL",
+      "OCTOBER": "APRIL",
+      "NOVEMBER": "APRIL",
+      "DECEMBER": "MAY",
+      "JANUARY": "MAY",
+      "FEBRUARY": "MAY"
+    }
   },
   "Greenbean": {
     "seed": 280,
@@ -165,7 +186,28 @@
     "rolledCutStates": [
       6
     ],
-    "regrowState": 1
+    "regrowState": 1,
+    "cutCrop": true,
+    "windrow": "GRASS_WINDROW",
+    "cutMonths": [
+      "APRIL",
+      "JULY",
+      "OCTOBER"
+    ],
+    "regrowAfter": {
+      "MARCH": "JUNE",
+      "APRIL": "JULY",
+      "MAY": "AUGUST",
+      "JUNE": "SEPTEMBER",
+      "JULY": "OCTOBER",
+      "AUGUST": "NOVEMBER",
+      "SEPTEMBER": "APRIL",
+      "OCTOBER": "APRIL",
+      "NOVEMBER": "JUNE",
+      "DECEMBER": "JUNE",
+      "JANUARY": "JUNE",
+      "FEBRUARY": "JUNE"
+    }
   },
   "Oat": {
     "seed": 340,
