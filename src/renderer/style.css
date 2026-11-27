@@ -13525,3 +13525,64 @@ button.mm-badge {
 @media (prefers-reduced-motion: reduce) {
   .fireworks-banner { transition: none; }
 }
+
+/* The app's own tooltip (tooltip.js) in place of Windows' grey one. */
+#fp-tooltip {
+  position: fixed;
+  z-index: 10000;
+  max-width: 320px;
+  padding: 7px 11px;
+  border-radius: var(--radius-small);
+  background-color: var(--color-ink);
+  color: var(--color-surface);
+  box-shadow: var(--shadow-card);
+  font-family: var(--font-body);
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  line-height: 1.4;
+  text-align: left;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(3px);
+  transition: opacity 120ms var(--ease-out), transform 120ms var(--ease-out);
+}
+
+#fp-tooltip[hidden] {
+  display: none;
+}
+
+#fp-tooltip.is-visible {
+  opacity: 1;
+  transform: none;
+}
+
+#fp-tooltip::after {
+  content: "";
+  position: absolute;
+  left: var(--fp-tip-arrow, 50%);
+  top: 100%;
+  margin-left: -5px;
+  border: 5px solid transparent;
+  border-top-color: var(--color-ink);
+}
+
+#fp-tooltip.is-below {
+  transform: translateY(-3px);
+}
+
+#fp-tooltip.is-below.is-visible {
+  transform: none;
+}
+
+#fp-tooltip.is-below::after {
+  top: auto;
+  bottom: 100%;
+  border-top-color: transparent;
+  border-bottom-color: var(--color-ink);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #fp-tooltip { transition: none; transform: none; }
+}
