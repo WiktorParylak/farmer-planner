@@ -491,3 +491,93 @@ test('AFC editor: percent badges show the difference from the base game', async 
     assert.strictEqual(afcEdPctBadge(5, null), '');
     assert.ok(afcEdPctBadge(5, 10).includes('class="afced-pct"'));
 });
+
+test('AFC editor: several breeds at once — a whole species, picked breeds, one undo', async () => {
+    const zip = await FT.fakeAfcZip();
+    afcEdOpen();
+    try {
+        afcEd.sel = 'COW_HOLSTEIN';
+        afcEdRender();
+        const side = document.getElementById('afced-side');
+        const cows = afcEd.breeds.filter(b => b.type === 'COW').map(b => b.subType);
+        assert.ok(cows.length >= 3, 'the fake mod has several cows');
+        // The species box picks every cow; dropping one leaves it half-checked.
+        const typeBox = () => side.querySelector('.afced-pick-type[data-type="COW"]');
+        typeBox().checked = true;
+        typeBox().dispatchEvent(new Event('change', { bubbles: true }));
+        assert.deepStrictEqual(new Set(afcEdTargets()), new Set(cows));
+        const other = side.querySelector(`.afced-pick[data-sub="${cows.find(c => c !== 'COW_HOLSTEIN')}"]`);
+        other.checked = false;
+        other.dispatchEvent(new Event('change', { bubbles: true }));
+        assert.strictEqual(afcEdTargets().length, cows.length - 1);
+        assert.ok(typeBox().indeterminate && !typeBox().checked);
+        assert.ok(side.querySelector('.afced-pick[data-sub="COW_HOLSTEIN"]').disabled, 'the breed shown is always in');
+        assert.ok(document.querySelector('#afced-main .afced-batch'), 'the bar says which breeds change');
+        // Three breeds: the multiplier changes the same curve of the three and nothing else.
+        afcEd.picked = new Set(cows.filter(c => c !== 'COW_HOLSTEIN').slice(0, 2));
+        afcEdRender();
+        const three = afcEdTargets();
+        const card = document.querySelector('#afced-main [data-curve="COW_HOLSTEIN|input|food|"]');
+        card.querySelector('.afced-mult-x').value = '2';
+        card.querySelector('[data-act="mult"]').click();
+        assert.deepStrictEqual(afcEdChangedIds().sort(), three.map(st => st + '|input|food|').sort());
+        three.forEach(st => {
+            const c = afcEdCurve(st + '|input|food|');
+            assert.deepStrictEqual(afcEdKeys(c).map(k => k.value), c.keys.map(k => Math.round(k.value * 2 * 10000) / 10000));
+        });
+        assert.strictEqual(afcEd.undo.length, 1, 'one undo step');
+        document.querySelector('#afced-side [data-act="undo"]').click();
+        assert.deepStrictEqual(afcEdChangedIds(), [], 'one undo puts all three back');
+        // Clear drops the picked breeds.
+        document.querySelector('#afced-side [data-act="clear-picked"]').click();
+        assert.deepStrictEqual(afcEdTargets(), ['COW_HOLSTEIN']);
+    } finally {
+        afcEd.edits = {};
+        await afcEdClose();
+        setSetting('afcEditorZip', null);
+        fs.rmSync(zip, { force: true });
+    }
+});
+
+test('AFC editor: copy a curve and paste it on breeds that have it; the rest are skipped and named', async () => {
+    const zip = await FT.fakeAfcZip();
+    afcEdOpen();
+    try {
+        const milk = afcEd.breeds.filter(b => b.curves.some(c => c.id === b.subType + '|output|pallets|MILK')).map(b => b.subType);
+        const noMilk = afcEd.breeds.find(b => !b.curves.some(c => c.id.endsWith('|output|pallets|MILK'))).subType;
+        assert.ok(milk.length >= 2 && noMilk);
+        const [from, to] = milk;
+        afcEd.sel = from;
+        afcEdRender();
+        // Double the milk of the first cow, copy it.
+        const card = () => document.querySelector(`#afced-main [data-curve="${from}|output|pallets|MILK"]`);
+        card().querySelector('.afced-mult-x').value = '2';
+        card().querySelector('[data-act="mult"]').click();
+        card().querySelector('[data-act="copy"]').click();
+        assert.ok(afcEd.clipboard && afcEd.clipboard.from === from);
+        const copied = afcEdKeys(afcEdCurve(`${from}|output|pallets|MILK`));
+        // Paste on another cow and on a breed without milk.
+        afcEd.sel = to;
+        afcEd.picked = new Set([noMilk]);
+        afcEdRender();
+        const paste = document.querySelector('#afced-main [data-act="paste"]');
+        assert.ok(paste && paste.textContent.includes(formatAnimalName(from)), 'the button says what it pastes');
+        const undo = afcEd.undo.length;
+        paste.click();
+        assert.deepStrictEqual(afcEdKeys(afcEdCurve(`${to}|output|pallets|MILK`)), afcCore.afcCleanKeys(copied));
+        assert.ok(!afcEdChangedIds().some(id => id.startsWith(noMilk + '|')), 'nothing changed on the breed without milk');
+        assert.ok(afcEd.message.text.includes(formatAnimalName(noMilk)) && afcEd.message.text.includes(t('afcEdSkipNoCurve')), afcEd.message.text);
+        assert.strictEqual(afcEd.undo.length, undo + 1);
+        // Pasting onto breeds that all lack it changes nothing and leaves no undo step.
+        afcEd.sel = noMilk;
+        afcEd.picked.clear();
+        afcEdPaste();
+        assert.strictEqual(afcEd.undo.length, undo + 1);
+        assert.ok(afcEd.message.error);
+    } finally {
+        afcEd.edits = {};
+        await afcEdClose();
+        setSetting('afcEditorZip', null);
+        fs.rmSync(zip, { force: true });
+    }
+});

@@ -12605,10 +12605,72 @@ button.mm-badge {
 }
 
 .afced-type {
-  margin-top: 8px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 2px 8px;
   font-weight: 700;
   text-transform: uppercase;
   color: var(--color-ink-faint);
+  cursor: pointer;
+}
+
+/* A breed: the box picks it for the curve buttons, the name opens it. */
+.afced-breed-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-left: 8px;
+}
+
+.afced-breed-row .afced-breed {
+  flex: 1;
+  min-width: 0;
+}
+
+.afced-breed-row input.fp-check:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.afced-picked {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 6px 6px 6px 10px;
+  border-radius: var(--radius-small);
+  background-color: var(--color-accent-soft);
+  color: var(--color-accent-dark);
+  font-weight: 600;
+}
+
+.afced-batch {
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--color-accent);
+  border-radius: var(--radius-medium);
+  background-color: var(--color-accent-soft);
+  color: var(--color-ink);
+}
+
+.afced-batch > summary {
+  cursor: pointer;
+  font-weight: 700;
+  color: var(--color-accent-dark);
+}
+
+.afced-batch > p {
+  margin: 6px 0 0;
+}
+
+.afced-title-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
 }
 
 .afced-breed {

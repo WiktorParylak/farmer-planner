@@ -36,6 +36,8 @@ const afcEd = {
     open: new Set(),    // curve ids whose point table is open
     closedGroups: new Set(),
     undo: [],           // edits before each change (JSON), the last 50
+    picked: new Set(),  // more breeds the curve buttons change too (besides sel)
+    clipboard: null,    // { from: subType, label, curves: { 'group|tag|fill': keys } }
     zipNote: null,      // translation key when the zip isn't the one the save loads
     fromPlanner: false, // opened from the breeding planner: back to it on close
     closingApp: false
@@ -271,6 +273,8 @@ async function afcEdClose() {
     if (n && !(await showConfirm({ title: t('afcEdTitle'), body: t('afcEdLeaveUnsaved').replace('{n}', n), danger: true }))) return;
     afcEd.edits = {};
     afcEd.undo = [];
+    afcEd.picked.clear();
+    afcEd.clipboard = null;
     document.getElementById('afced-view').hidden = true;
     // Back to the screen it was opened from — never the start screen over an open farm.
     if (afcEd.returnTo === 'planner' && currentFarmId != null && plannerView) {
@@ -292,9 +296,13 @@ function afcEdUndo() {
 
 // The highest value a curve may take: 10 × the larger of the mod's and the base game's.
 function afcEdLimit(curve) {
-    const base = afcEdBaseKeys(afcEd.sel, curve) || [];
+    const base = afcEdBaseKeys(afcEdBreedOf(curve), curve) || [];
     const top = Math.max(0, ...curve.keys.map(k => k.value), ...base.map(k => k.value));
     return top > 0 ? top * AFC_ED_MAX_FACTOR : Infinity;
+}
+function afcEdOverLimit(curve, keys) {
+    const limit = afcEdLimit(curve);
+    return keys.some(k => k.value > limit);
 }
 function afcEdTooBig(curve, keys) {
     const limit = afcEdLimit(curve);
@@ -375,6 +383,121 @@ function afcEdBreedToBase(subType, group) {
     return n;
 }
 
+// ---------- several breeds at once ----------
+// A curve id is SUBTYPE|group|tag|fill; the same curve of another breed has the same tail.
+function afcEdBreedOf(curve) {
+    return curve.id.split('|')[0];
+}
+function afcEdTail(curve) {
+    return curve.id.split('|').slice(1).join('|');
+}
+function afcEdMatchCurve(subType, tail) {
+    return afcEdCurve(subType + '|' + tail);
+}
+
+// The breeds a curve button changes: the one shown, then the picked ones in list order.
+function afcEdTargets() {
+    if (!afcEd.sel) return [];
+    return [afcEd.sel, ...afcEd.breeds.map(b => b.subType).filter(st => st !== afcEd.sel && afcEd.picked.has(st))];
+}
+
+// fn(curve) on the same curves (tails) of every target breed; fn returns a
+// translation key of why it skipped that curve, or nothing when it changed it.
+// -> { done: [subType], skipped: [{ subType, why }] }
+function afcEdForTargets(tails, fn) {
+    const out = { done: [], skipped: [] };
+    afcEdTargets().forEach(st => {
+        let changed = false, why = null;
+        tails.forEach(tail => {
+            const c = afcEdMatchCurve(st, tail);
+            const r = c ? fn(c) : 'afcEdSkipNoCurve';
+            if (r) why = why || r; else changed = true;
+        });
+        if (changed) out.done.push(st); else out.skipped.push({ subType: st, why });
+    });
+    return out;
+}
+
+// "Changed 4 of 5 breeds. Skipped: Bull Angus (no such curve)."
+function afcEdBatchMessage(r) {
+    const all = r.done.length + r.skipped.length;
+    let text = t('afcEdBatchDone').replace('{n}', r.done.length).replace('{all}', all);
+    if (r.skipped.length) {
+        const list = r.skipped.map(s => `${formatAnimalName(s.subType)} (${t(s.why || 'afcEdSkipNoCurve').replace('{x}', AFC_ED_MAX_FACTOR)})`).join(', ');
+        text += ' ' + t('afcEdBatchSkipped').replace('{list}', list);
+    }
+    afcEd.message = { text, error: !r.done.length };
+}
+
+// A curve button on every target breed: 'mult' (by x), 'base' or 'reset'.
+// One undo step; nothing changed → no step and the reason shown.
+function afcEdCurveAction(act, curve, x) {
+    const tail = afcEdTail(curve);
+    afcEdRemember();
+    const r = afcEdForTargets([tail], c => {
+        if (act === 'reset') { delete afcEd.edits[c.id]; return null; }
+        if (act === 'base') {
+            const base = afcEdBaseKeys(afcEdBreedOf(c), c);
+            if (!base || !base.length) return 'afcEdSkipNoBase';
+            afcEdSetKeys(c, afcEdBaseCopy(base));
+            return null;
+        }
+        const scaled = afcEdKeys(c).map(k => ({ ageMonth: k.ageMonth, value: Math.round(k.value * x * 10000) / 10000 }));
+        if (afcEdOverLimit(c, scaled)) return 'afcEdSkipLimit';
+        afcEdSetKeys(c, scaled);
+        return null;
+    });
+    if (!r.done.length) afcEd.undo.pop();
+    if (r.done.length + r.skipped.length > 1) afcEdBatchMessage(r);
+    else if (r.skipped.length && r.skipped[0].why === 'afcEdSkipLimit') {
+        const scaled = afcEdKeys(curve).map(k => ({ ageMonth: k.ageMonth, value: k.value * x }));
+        afcEdTooBig(curve, scaled);
+    }
+    return r;
+}
+
+// "As in the base game" for a group or the whole breed, on every target breed.
+function afcEdBreedsToBase(group) {
+    const targets = afcEdTargets();
+    afcEdRemember();
+    const r = { done: [], skipped: [] };
+    let curves = 0;
+    targets.forEach(st => {
+        const n = afcEdBreedToBase(st, group);
+        curves += n;
+        if (n) r.done.push(st); else r.skipped.push({ subType: st, why: 'afcEdSkipNoBase' });
+    });
+    if (!r.done.length) afcEd.undo.pop();
+    if (targets.length > 1) afcEdBatchMessage(r);
+    else afcEd.message = { text: t('afcEdToBaseDone').replace('{n}', curves), error: false };
+    return r;
+}
+
+// Copy: one curve, a group or the whole breed shown, as it is now in the editor.
+function afcEdCopy(curves, label) {
+    const out = {};
+    curves.forEach(c => { out[afcEdTail(c)] = afcEdKeys(c).map(k => ({ ...k })); });
+    afcEd.clipboard = { from: afcEd.sel, label, curves: out };
+    afcEd.message = { text: t('afcEdCopied').replace('{what}', label).replace('{breed}', formatAnimalName(afcEd.sel)), error: false };
+}
+
+// Paste onto every target breed: the same curves by tail; missing ones and
+// ones over the limit are skipped. One undo step.
+function afcEdPaste() {
+    const clip = afcEd.clipboard;
+    if (!clip) return null;
+    afcEdRemember();
+    const r = afcEdForTargets(Object.keys(clip.curves), c => {
+        const keys = afcCore.afcCleanKeys(clip.curves[afcEdTail(c)]);
+        if (afcEdOverLimit(c, keys)) return 'afcEdSkipLimit';
+        afcEdSetKeys(c, keys);
+        return null;
+    });
+    if (!r.done.length) afcEd.undo.pop();
+    afcEdBatchMessage(r);
+    return r;
+}
+
 // ---------- render ----------
 function afcEdRender() {
     afcEdRenderSide();
@@ -396,6 +519,7 @@ function afcEdRenderSide() {
         (byType[b.type] = byType[b.type] || []).push({ b, name });
     });
     const dis = afcEd.busy ? 'disabled' : '';
+    const targets = new Set(afcEdTargets());
     side.innerHTML = `
         <p class="settings-hint">${escapeHtml(t('afcEdForAll'))}</p>
         ${afcEd.zipNote ? `<p class="afced-msg is-error" role="status">${escapeHtml(t(afcEd.zipNote))}</p>` : ''}
@@ -412,11 +536,26 @@ function afcEdRenderSide() {
             <button type="button" class="settings-btn" data-act="undo" ${afcEd.undo.length && !afcEd.busy ? '' : 'disabled'}><i class="fa-solid fa-rotate-left" aria-hidden="true"></i> ${escapeHtml(t('afcEdUndo'))}</button>
         </div>
         <input type="text" class="afced-filter" placeholder="${escapeHtml(t('afcEdFilter'))}" value="${escapeHtml(afcEd.filter)}">
+        ${targets.size > 1 ? `<div class="afced-picked" role="status">
+            <span>${escapeHtml(t('afcEdPicked').replace('{n}', targets.size))}</span>
+            <button type="button" class="btn btn--secondary btn--sm" data-act="clear-picked">${escapeHtml(t('afcEdPickedClear'))}</button>
+        </div>` : ''}
         <div class="afced-breeds">
-            ${Object.keys(byType).map(type => `<div class="afced-type">${escapeHtml(formatAnimalName(type))}</div>` + byType[type].map(({ b, name }) => `
-                <button type="button" class="afced-breed ${b.subType === afcEd.sel ? 'is-active' : ''}" data-sub="${escapeHtml(b.subType)}">
-                    <span>${escapeHtml(name)}</span><small>${escapeHtml(b.subType)}</small>${changed.has(b.subType) ? '<i class="fa-solid fa-circle afced-dot" aria-hidden="true"></i>' : ''}
-                </button>`).join('')).join('')}
+            ${Object.keys(byType).map(type => {
+                const list = byType[type];
+                const n = list.filter(({ b }) => targets.has(b.subType)).length;
+                const typeName = formatAnimalName(type);
+                return `<label class="afced-type">
+                    <input type="checkbox" class="fp-check afced-pick-type" data-type="${escapeHtml(type)}" ${n === list.length ? 'checked' : ''} data-mixed="${n > 0 && n < list.length ? '1' : ''}" aria-label="${escapeHtml(t('afcEdPickType').replace('{type}', typeName))}">
+                    <span>${escapeHtml(typeName)}</span>
+                </label>` + list.map(({ b, name }) => `
+                <div class="afced-breed-row">
+                    <input type="checkbox" class="fp-check afced-pick" data-sub="${escapeHtml(b.subType)}" ${targets.has(b.subType) ? 'checked' : ''} ${b.subType === afcEd.sel ? 'disabled' : ''} aria-label="${escapeHtml(t('afcEdPickBreed').replace('{name}', name))}">
+                    <button type="button" class="afced-breed ${b.subType === afcEd.sel ? 'is-active' : ''}" data-sub="${escapeHtml(b.subType)}">
+                        <span>${escapeHtml(name)}</span><small>${escapeHtml(b.subType)}</small>${changed.has(b.subType) ? '<i class="fa-solid fa-circle afced-dot" aria-hidden="true"></i>' : ''}
+                    </button>
+                </div>`).join('');
+            }).join('')}
         </div>
         <div class="afced-box">
             <strong>${escapeHtml(t('afcEdMyChanges'))}</strong>
@@ -434,6 +573,17 @@ function afcEdRenderSide() {
                 <button type="button" class="settings-btn" data-act="restore" ${afcEd.zip && !afcEd.busy ? '' : 'disabled'}>${escapeHtml(t('afcEdRestore'))}</button>
             </div>` : `<p class="settings-hint">${escapeHtml(t('afcEdNoBackups'))}</p>`}
         </div>`;
+    side.querySelectorAll('.afced-pick-type[data-mixed="1"]').forEach(el => { el.indeterminate = true; });
+}
+
+// A species box picks (or drops) every breed of it shown in the list; the breed shown stays.
+function afcEdPickType(type, on) {
+    const q = afcEd.filter.trim().toLowerCase();
+    afcEd.breeds.filter(b => b.type === type).forEach(b => {
+        const name = String(formatAnimalName(b.subType)).toLowerCase();
+        if (q && !b.subType.toLowerCase().includes(q) && !name.includes(q)) return;
+        if (on) afcEd.picked.add(b.subType); else afcEd.picked.delete(b.subType);
+    });
 }
 
 function afcEdNum(v) {
@@ -523,6 +673,10 @@ function afcEdCurveHtml(subType, curve) {
     const vNow = at(keys), vMod = at(curve.keys), vBase = base && base.length ? interpolateNeedCurve(base, age) : null;
     const val = (cls, key, v, badge) => `<span class="afced-val afced-val--${cls}"><span class="afced-swatch afced-swatch--${cls}" aria-hidden="true"></span>${escapeHtml(t(key))} <b>${escapeHtml(afcEdFmt(v))}</b>${badge || ''}</span>`;
     const hasBase = !!(base && base.length);
+    // With more breeds picked the buttons change them all, so they stay on.
+    const targets = afcEdTargets();
+    const multi = targets.length > 1;
+    const anyEdited = targets.some(st => afcEd.edits[st + '|' + afcEdTail(curve)]);
     return `<section class="afced-curve ${edited ? 'is-edited' : ''}" data-curve="${id}">
         <header class="afced-curve-head">
             ${afcEdIconHtml(afcEdCurveFill(curve))}
@@ -533,8 +687,9 @@ function afcEdCurveHtml(subType, curve) {
             <span class="afced-mult">${escapeHtml(t('afcEdMultiply'))}
                 <input type="number" class="afced-mult-x" min="0" step="0.05" value="1" data-k="${id}|mult" aria-label="${escapeHtml(t('afcEdMultiply'))}">
                 <button type="button" class="btn btn--secondary btn--sm" data-act="mult">${escapeHtml(t('afcEdApply'))}</button></span>
-            <button type="button" class="btn btn--secondary btn--sm" data-act="base" ${hasBase && !afcCore.afcSameKeys(afcEdBaseCopy(base), keys) ? '' : 'disabled'} title="${escapeHtml(hasBase ? '' : t('afcEdNoBase'))}">${escapeHtml(t('afcEdToBase'))}</button>
-            <button type="button" class="btn btn--secondary btn--sm" data-act="reset" ${edited ? '' : 'disabled'}>${escapeHtml(t('afcEdResetCurve'))}</button>
+            <button type="button" class="btn btn--secondary btn--sm" data-act="base" ${multi || (hasBase && !afcCore.afcSameKeys(afcEdBaseCopy(base), keys)) ? '' : 'disabled'} title="${escapeHtml(hasBase ? '' : t('afcEdNoBase'))}">${escapeHtml(t('afcEdToBase'))}</button>
+            <button type="button" class="btn btn--secondary btn--sm" data-act="reset" ${anyEdited ? '' : 'disabled'}>${escapeHtml(t('afcEdResetCurve'))}</button>
+            <button type="button" class="btn btn--secondary btn--sm afced-copy" data-act="copy" title="${escapeHtml(t('afcEdCopyHint'))}"><i class="fa-regular fa-copy" aria-hidden="true"></i> ${escapeHtml(t('afcEdCopy'))}</button>
         </div>
         ${afcEdChartHtml(keys, curve.keys, base, age)}
         <div class="afced-vals" aria-label="${escapeHtml(t('afcEdAtAge').replace('{age}', age))}">
@@ -545,6 +700,7 @@ function afcEdCurveHtml(subType, curve) {
         </div>
         <details class="afced-points" data-points="${id}" ${edited || afcEd.open.has(curve.id) ? 'open' : ''}>
         <summary>${escapeHtml(t('afcEdPointsFold').replace('{n}', keys.length))}</summary>
+        ${multi ? `<p class="settings-hint">${escapeHtml(t('afcEdPointsOneBreed').replace('{breed}', formatAnimalName(subType)))}</p>` : ''}
         <table class="data-table afced-table"><thead><tr>
             <th>${escapeHtml(t('afcEdAge'))}</th><th>${escapeHtml(t('afcEdValue'))}</th>
             <th>${escapeHtml(t('afcEdInFile'))}</th><th>${escapeHtml(t('afcEdBase'))}</th><th></th>
@@ -563,6 +719,25 @@ function afcEdCurveHtml(subType, curve) {
 }
 
 const AFC_ED_GROUP_ICONS = { input: 'fa-bowl-food', output: 'fa-bottle-droplet', price: 'fa-coins' };
+const AFC_ED_GROUP_LABELS = { input: 'afcEdIntake', output: 'afcEdOutput', price: 'afcEdPrices' };
+
+// Above the curves when more breeds are picked: which ones the buttons change.
+function afcEdBatchHtml() {
+    const targets = afcEdTargets();
+    if (targets.length < 2) return '';
+    return `<details class="afced-batch">
+        <summary><i class="fa-solid fa-layer-group" aria-hidden="true"></i> ${escapeHtml(t('afcEdBatchBar').replace('{n}', targets.length))}</summary>
+        <p>${escapeHtml(targets.map(st => formatAnimalName(st)).join(', '))}</p>
+        <p class="settings-hint">${escapeHtml(t('afcEdBatchHint'))}</p>
+    </details>`;
+}
+
+// Copy the whole breed, and paste what was copied onto the breed (or the picked ones).
+function afcEdClipHtml() {
+    const clip = afcEd.clipboard;
+    return `<button type="button" class="btn btn--secondary afced-copy" data-act="copy-breed" title="${escapeHtml(t('afcEdCopyHint'))}"><i class="fa-regular fa-copy" aria-hidden="true"></i> ${escapeHtml(t('afcEdCopyBreed'))}</button>
+        ${clip ? `<button type="button" class="btn btn--accent afced-paste" data-act="paste"><i class="fa-solid fa-paste" aria-hidden="true"></i> ${escapeHtml(t('afcEdPaste').replace('{what}', clip.label).replace('{breed}', formatAnimalName(clip.from)))}</button>` : ''}`;
+}
 
 function afcEdRenderMain() {
     const main = document.getElementById('afced-main');
@@ -573,7 +748,7 @@ function afcEdRenderMain() {
         main.innerHTML = `<p class="hub-panel-note">${escapeHtml(afcEd.zip ? t('afcEdNoBreeds') : t('afcEdNoZip'))}</p>`;
         return;
     }
-    const hasBase = !!DEFAULT_ANIMALS[breed.subType];
+    const hasBase = !!DEFAULT_ANIMALS[breed.subType] || afcEdTargets().length > 1;
     const changed = new Set(afcEdChangedIds());
     const group = (g, label, hint) => {
         const curves = breed.curves.filter(c => c.group === g);
@@ -583,6 +758,7 @@ function afcEdRenderMain() {
             <summary class="afced-group"><i class="fa-solid ${AFC_ED_GROUP_ICONS[g]}" aria-hidden="true"></i> ${escapeHtml(t(label))}${n ? ` <span class="afced-edited">${escapeHtml(t('afcEdChangedCount').replace('{n}', n))}</span>` : ''}</summary>
             <div class="afced-group-tools">
                 <button type="button" class="btn btn--secondary btn--sm" data-act="breed-base" data-group="${g}" ${hasBase ? '' : 'disabled'}>${escapeHtml(t('afcEdGroupToBase'))}</button>
+                <button type="button" class="btn btn--secondary btn--sm afced-copy" data-act="copy-group" data-group="${g}" title="${escapeHtml(t('afcEdCopyHint'))}"><i class="fa-regular fa-copy" aria-hidden="true"></i> ${escapeHtml(t('afcEdCopyGroup'))}</button>
                 ${hint ? `<span class="settings-hint">${escapeHtml(t(hint))}</span>` : ''}
             </div>
             <div class="afced-grid">${curves.map(c => afcEdCurveHtml(breed.subType, c)).join('')}</div>
@@ -590,8 +766,12 @@ function afcEdRenderMain() {
     };
     main.innerHTML = `<div class="afced-title-row">
             <h2 class="afced-title">${escapeHtml(formatAnimalName(breed.subType))} <small>${escapeHtml(breed.subType)}</small></h2>
-            <button type="button" class="btn btn--secondary" data-act="breed-base" ${hasBase ? '' : 'disabled'} title="${escapeHtml(hasBase ? t('afcEdBreedToBaseHint') : t('afcEdNoBase'))}">${escapeHtml(t('afcEdBreedToBase'))}</button>
+            <div class="afced-title-actions">
+                ${afcEdClipHtml()}
+                <button type="button" class="btn btn--secondary" data-act="breed-base" ${hasBase ? '' : 'disabled'} title="${escapeHtml(hasBase ? t('afcEdBreedToBaseHint') : t('afcEdNoBase'))}">${escapeHtml(t('afcEdBreedToBase'))}</button>
+            </div>
         </div>
+        ${afcEdBatchHtml()}
         ${afcEdHerdHtml()}
         <div class="afced-legend-row">${afcEdLegendHtml()}<span class="settings-hint">${escapeHtml(t('afcEdUnitsNote'))}</span></div>
         ${group('input', 'afcEdIntake')}
@@ -781,33 +961,41 @@ function afcEdOnMainClick(e) {
     }
     const btn = e.target.closest('[data-act]');
     if (!btn) return;
-    if (btn.dataset.act === 'breed-base') {
-        afcEdRemember();
-        afcEdBreedToBase(afcEd.sel, btn.dataset.group || null);
+    const act = btn.dataset.act;
+    const breed = afcEd.breeds.find(b => b.subType === afcEd.sel);
+    if (act === 'breed-base') {
+        afcEdBreedsToBase(btn.dataset.group || null);
+        afcEdRender();
+        return;
+    }
+    if (act === 'paste') { afcEdPaste(); afcEdRender(); return; }
+    if (act === 'copy-breed' && breed) { afcEdCopy(breed.curves, t('afcEdClipBreed')); afcEdRender(); return; }
+    if (act === 'copy-group' && breed) {
+        afcEdCopy(breed.curves.filter(c => c.group === btn.dataset.group), t(AFC_ED_GROUP_LABELS[btn.dataset.group]));
         afcEdRender();
         return;
     }
     const curve = afcEdCurve(btn.closest('[data-curve]').dataset.curve);
+    if (act === 'copy') { afcEdCopy([curve], afcEdCurveLabel(curve)); afcEdRender(); return; }
+    // Multiply, base game and mod's values: every picked breed.
+    if (act === 'mult') {
+        const x = parseFloat(btn.parentElement.querySelector('.afced-mult-x').value);
+        if (x >= 0) afcEdCurveAction('mult', curve, x);
+        afcEdRender();
+        return;
+    }
+    if (act === 'base' || act === 'reset') { afcEdCurveAction(act, curve); afcEdRender(); return; }
+    // Points: only the breed shown.
     const keys = afcEdKeys(curve).map(k => ({ ...k }));
-    if (['del', 'add', 'mult', 'base', 'reset'].includes(btn.dataset.act)) afcEdRemember();
-    if (btn.dataset.act === 'del') {
+    if (act === 'del') {
+        afcEdRemember();
         keys.splice(+btn.dataset.row, 1);
         afcEdSetKeys(curve, keys);
-    } else if (btn.dataset.act === 'add') {
+    } else if (act === 'add') {
+        afcEdRemember();
         const last = keys[keys.length - 1];
         keys.push({ ageMonth: last ? last.ageMonth + 12 : 0, value: last ? last.value : 0 });
         afcEdSetKeys(curve, keys);
-    } else if (btn.dataset.act === 'mult') {
-        const x = parseFloat(btn.parentElement.querySelector('.afced-mult-x').value);
-        const scaled = keys.map(k => ({ ageMonth: k.ageMonth, value: Math.round(k.value * x * 10000) / 10000 }));
-        if (!(x >= 0) || afcEdTooBig(curve, scaled)) { afcEd.undo.pop(); afcEdRender(); return; }
-        afcEdSetKeys(curve, scaled);
-    } else if (btn.dataset.act === 'base') {
-        const base = afcEdBaseKeys(afcEd.sel, curve);
-        if (!base || !base.length) return;
-        afcEdSetKeys(curve, afcEdBaseCopy(base));
-    } else if (btn.dataset.act === 'reset') {
-        delete afcEd.edits[curve.id];
     } else return;
     afcEdRender();
 }
@@ -839,6 +1027,7 @@ async function afcEdOnSideClick(e) {
     else if (act === 'save') await afcEdSave();
     else if (act === 'discard') { afcEdRemember(); afcEd.edits = {}; afcEd.message = null; }
     else if (act === 'undo') afcEdUndo();
+    else if (act === 'clear-picked') { afcEd.picked.clear(); afcEd.message = null; }
     else if (act === 'mine') { afcEdRemember(); afcEdApplyChanges(afcEdReadChanges().curves); }
     else if (act === 'export') await afcEdExport();
     else if (act === 'import') await afcEdImport();
@@ -1001,6 +1190,14 @@ window.addEventListener('beforeunload', e => {
     const side = document.getElementById('afced-side');
     if (side) {
         side.addEventListener('click', afcEdOnSideClick);
+        side.addEventListener('change', e => {
+            const pick = e.target.closest('.afced-pick, .afced-pick-type');
+            if (!pick) return;
+            if (pick.classList.contains('afced-pick-type')) afcEdPickType(pick.dataset.type, pick.checked);
+            else if (pick.checked) afcEd.picked.add(pick.dataset.sub);
+            else afcEd.picked.delete(pick.dataset.sub);
+            afcEdRender();
+        });
         side.addEventListener('input', e => {
             if (!e.target.classList.contains('afced-filter')) return;
             afcEd.filter = e.target.value;
