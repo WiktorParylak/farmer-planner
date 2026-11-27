@@ -418,9 +418,10 @@ test('AFC editor: the breeding planner opens it, with an explanation the first t
     let asked = 0;
     try {
         assert.ok(!afcEdAvailable(farm) || farm.saveGamePath, 'only a save with AnimalFoodCalculator');
-        assert.ok(!breedPlanSourcesHtml(breedPlanContext(farm, 'COW_HOLSTEIN', 'new')).includes('breed-plan-afc-edit') || afcEdAvailable(farm));
+        assert.ok(!breedPlanAfcEditHtml(farm).includes('breed-plan-afc-edit') || afcEdAvailable(farm));
         afcEdAvailable = () => true;
-        assert.ok(breedPlanSourcesHtml(breedPlanContext(farm, 'COW_HOLSTEIN', 'new')).includes('breed-plan-afc-edit'));
+        assert.ok(breedPlanAfcEditHtml(farm).includes('btn--accent breed-plan-afc-edit'), 'an amber button in the action row');
+        assert.ok(!breedPlanSourcesHtml(breedPlanContext(farm, 'COW_HOLSTEIN', 'new')).includes('breed-plan-afc-edit'), 'not folded under the sources');
         setSetting('afcEditorIntroSeen', '0');
         showConfirm = async () => { asked++; return false; };
         await afcEdOpenFromPlanner(farm, 'COW_HOLSTEIN');

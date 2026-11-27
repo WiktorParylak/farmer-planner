@@ -533,7 +533,7 @@ function breedPlanVerdictHtml(ctx, st, w, opt) {
             <span class="breed-plan-verdict-best">${t('breedPlanVerdictSameTime').replace('{months}', w.months)
                 .replace('{cycles}', cycles.toLocaleString(FIN_LOCALE(), { maximumFractionDigits: 1 }))}
                 <b>≈ ${breedPlanGoalText(ctx, st, theirs)}</b> <span class="breed-plan-verdict-diff">(${breedPlanSigned(ctx, st, theirs - mine)})</span></span>
-            <button type="button" class="btn btn-secondary breed-plan-best-btn">${escapeHtml(t('breedPlanSetBest').replace('{buy}', best.buyAge).replace('{sell}', best.sellAge))}</button>`;
+            <button type="button" class="btn btn--secondary breed-plan-best-btn">${escapeHtml(t('breedPlanSetBest').replace('{buy}', best.buyAge).replace('{sell}', best.sellAge))}</button>`;
     }
     const warnings = breedPlanWarnings(ctx, st, w);
     return `<div class="breed-plan-verdict ${tone}">
@@ -603,10 +603,13 @@ function breedPlanSourcesHtml(ctx) {
     if (ctx.upkeepPerPlace === null) notes.push(t('breedPlanSrcNoUpkeep'));
     if (afcActive(ctx.farm)) notes.push(t('breedPlanSrcAfc').replace('{x}', feedConsumptionScale(ctx.farm).toLocaleString(FIN_LOCALE(), { maximumFractionDigits: 2 })));
     if (ctx.health !== null && ctx.health < r.minHealth) notes.push(t('breedPlanSrcHealth').replace('{pct}', Math.round(r.minHealth)));
-    // AnimalFoodCalculator in the save: its curves can be edited from here (afc-editor.js).
-    const afcEdit = typeof afcEdAvailable === 'function' && afcEdAvailable(ctx.farm)
-        ? `<button type="button" class="settings-btn breed-plan-afc-edit"><i class="fa-solid fa-sliders" aria-hidden="true"></i> ${escapeHtml(t('breedPlanEditAfc'))}</button>` : '';
-    return `<ul class="breed-norms-notes breed-plan-sources">${notes.map(n => `<li>${escapeHtml(n)}</li>`).join('')}</ul>${afcEdit}`;
+    return `<ul class="breed-norms-notes breed-plan-sources">${notes.map(n => `<li>${escapeHtml(n)}</li>`).join('')}</ul>`;
+}
+
+// AnimalFoodCalculator in the save: its curves can be edited from here (afc-editor.js).
+function breedPlanAfcEditHtml(farm) {
+    return typeof afcEdAvailable === 'function' && afcEdAvailable(farm)
+        ? `<button type="button" class="btn btn--accent breed-plan-afc-edit"><i class="fa-solid fa-sliders" aria-hidden="true"></i> ${escapeHtml(t('breedPlanEditAfc'))}</button>` : '';
 }
 
 // Everything under the breed picker that changes with the planner's state.
@@ -638,9 +641,10 @@ function breedPlanBodyHtml(farm) {
     const buyOpts = breedPlanBuyAges(ctx).map(a => `<option value="${a}" ${a === st.buyAge ? 'selected' : ''}>${a}</option>`).join('');
     const saved = breedPlanSaved(farm, st.subType, ctx.barn ? ctx.barn.barnId : null);
     const actions = `<div class="breed-plan-actions">
-        <button type="button" class="btn btn-primary breed-plan-save">${saved ? t('breedPlanUpdate') : t('breedPlanSave')}</button>
-        ${saved ? `<button type="button" class="btn btn-secondary breed-plan-remove">${t('breedPlanRemove')}</button>` : ''}
-        ${ctx.barn && ctx.barn.barnId != null ? `<button type="button" class="btn btn-secondary breed-plan-feed" data-barn="${escapeHtml(String(ctx.barn.barnId))}"><i class="fa-solid fa-wheat-awn" aria-hidden="true"></i> ${t('breedPlanFeedLink')}</button>` : ''}
+        <button type="button" class="btn btn--primary breed-plan-save">${saved ? t('breedPlanUpdate') : t('breedPlanSave')}</button>
+        ${saved ? `<button type="button" class="btn btn--secondary breed-plan-remove">${t('breedPlanRemove')}</button>` : ''}
+        ${ctx.barn && ctx.barn.barnId != null ? `<button type="button" class="btn btn--secondary breed-plan-feed" data-barn="${escapeHtml(String(ctx.barn.barnId))}"><i class="fa-solid fa-wheat-awn" aria-hidden="true"></i> ${t('breedPlanFeedLink')}</button>` : ''}
+        ${breedPlanAfcEditHtml(farm)}
         <span class="breed-plan-actions-note">${saved ? t('breedPlanSavedNote') : t('breedPlanSaveNote')}</span>
     </div>`;
     return `<h4 class="breed-plan-question">${t('breedPlanPurposeQuestion')}</h4>
