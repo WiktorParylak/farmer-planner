@@ -5513,6 +5513,8 @@ window.renderSeasonView = function () {
 
     const currentActiveSeason = farm.currentSeason || 1;
     const isPastSeason = viewedSeason < currentActiveSeason;
+    // Grassland without a cut plan gets one (fields-table.js).
+    if (!isPastSeason && !isEditMode && typeof fillAutoCutPlans === 'function' && fillAutoCutPlans(farm)) saveFarmData(farm);
     const fieldsToDisplay = loadSeasonFields(farm, viewedSeason);
 
     renderFieldsTable(fieldsToDisplay);
@@ -5773,7 +5775,10 @@ function clearFieldForNewSeason(field, i, seasonNum, supplyRatesForLime) {
     field.catchSowingMonth = "";
     field.rolling = false;
     field.rollingDone = false;
-    field.cuts = [];
+    // Grassland that stays: a fresh cut plan with the same uses (fields-table.js).
+    field.cuts = field.crop && isCutCrop(field.crop) && typeof nextSeasonCuts === 'function' ? nextSeasonCuts(getCurrentFarm(), field) : [];
+    if (field.cuts.length) field.cutsCrop = field.crop;
+    delete field.cutsTouched;
     // limeAppliedSeason is intentionally left untouched — it's
     // display-only metadata now (see limePh below for the actual
     // decaying value).

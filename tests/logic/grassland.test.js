@@ -61,3 +61,46 @@ test('grassland: the crop files decide, the old names only for crops not read', 
         if (saved) CROP_AGRONOMY[key] = saved; else delete CROP_AGRONOMY[key];
     }
 });
+
+test('grassland: a field without cuts gets the crop\'s plan; a touched one is left alone', async () => {
+    const farm = await freshFarm();
+    const field = farm.fields.find(f => !isCutCrop(f.crop)) || farm.fields[0];
+    field.crop = 'Grass';
+    field.cuts = [];
+    delete field.cutsTouched;
+    assert.ok(fillAutoCutPlans(farm));
+    assert.deepStrictEqual(field.cuts.map(c => c.month), ['APRIL', 'JULY', 'OCTOBER']);
+    assert.ok(field.cuts.every(c => c.auto && CUT_USES.includes(c.use) && !c.harvested));
+    assert.ok(!fillAutoCutPlans(farm), 'a plan once is enough');
+    // Another grassland on the field: an untouched plan is made again for it.
+    field.crop = 'Meadow';
+    assert.ok(fillAutoCutPlans(farm));
+    assert.strictEqual(field.cutsCrop, 'Meadow');
+    // The player's own plan stays, even emptied.
+    field.cuts = [];
+    field.cutsTouched = true;
+    assert.ok(!fillAutoCutPlans(farm));
+    assert.deepStrictEqual(field.cuts, []);
+});
+
+test('grassland: a new season plans the same uses again; planning again keeps the cuts made', async () => {
+    const farm = await freshFarm();
+    const field = farm.fields[0];
+    field.crop = 'Grass';
+    field.cuts = [
+        { month: 'MAY', use: 'silage', harvested: true, fertilized: true },
+        { month: 'AUGUST', use: 'hay', harvested: false }
+    ];
+    const next = nextSeasonCuts(farm, field);
+    assert.deepStrictEqual(next.map(c => [c.month, c.use]), [['APRIL', 'silage'], ['JULY', 'hay'], ['OCTOBER', 'hay']]);
+    assert.ok(next.every(c => !c.harvested && !c.fertilized));
+    field.cutsTouched = true;
+    assert.ok(replanCuts(farm, field));
+    assert.ok(!field.cutsTouched);
+    assert.deepStrictEqual(field.cuts.map(c => [c.month, !!c.harvested]), [['APRIL', false], ['MAY', true], ['JULY', false], ['OCTOBER', false]]);
+    // New Season keeps grassland with that fresh plan.
+    clearFieldForNewSeason(field, 0, 1, getSupplyRates());
+    assert.strictEqual(field.crop, 'Grass');
+    assert.deepStrictEqual(field.cuts.map(c => c.month), ['APRIL', 'JULY', 'OCTOBER']);
+    assert.ok(field.cuts.every(c => c.auto && !c.harvested));
+});

@@ -37,7 +37,9 @@ test('season: grassland keeps its crop, this season\'s work is cleared', () => {
     const f = field({ crop: 'Grass', sowingMonth: 'MARCH', state: 'To Plant', tillage: 'noTill', fertilizer: true, cuts: [{}] });
     clearFieldForNewSeason(f, 0, 2, getSupplyRates());
     assert.deepStrictEqual([f.crop, f.sowingMonth, f.state, f.tillage], ['Grass', 'MARCH', 'Planted', 'noTill']);
-    assert.deepStrictEqual([f.fertilizer, f.cuts], [false, []]);
+    assert.strictEqual(f.fertilizer, false);
+    // The cuts start again: a fresh plan, nothing done.
+    assert.ok(f.cuts.length > 0 && f.cuts.every(c => c.auto && !c.harvested));
 });
 
 test('season: a harvest lowers the pH, a crop that takes no lime does not', () => {

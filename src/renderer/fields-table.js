@@ -233,6 +233,93 @@ function catchCropCaption(field) {
 // planner counts each cut into its use's category.
 let cutsFieldIdx = null;
 
+// --- Automatic cut plan ---------------------------------------------------------
+// A grassland field gets one cut for each month its crop file says the crop is
+// fully grown (cropCutMonths). A cut made this way is marked auto; changing its
+// month or use by hand drops the mark. The plan is made again while nobody has
+// touched it (field.cutsTouched) and no cut is done: for a field without cuts,
+// or when the crop changed to another grassland.
+const CUT_USE_OF_CATEGORY = Object.fromEntries(Object.entries(CUT_USE_CATEGORY).map(([use, cat]) => [cat, use]));
+
+// The roughage the farm lacks most in the feed planner (grass, hay or silage), else hay.
+function defaultCutUse(farm) {
+    try {
+        const plan = getFeedPlan(farm), rates = getSupplyRates();
+        const rows = buildFeedBalance(buildFeedDemand(farm, plan), buildFeedSupply(farm, plan, rates), plan, farmAverageYieldFactor(farm, rates));
+        let best = null;
+        rows.forEach(r => {
+            const use = CUT_USE_OF_CATEGORY[r.id];
+            const gap = r.need - r.have - (r.stock || 0);
+            if (use && gap > 0 && (!best || gap > best.gap)) best = { use, gap };
+        });
+        return best ? best.use : 'hay';
+    } catch (e) {
+        console.warn('Cuts: feed balance unreadable', e);
+        return 'hay';
+    }
+}
+
+// A fresh plan for the field's crop; each cut keeps the use of the same cut in
+// `uses` (the plan before), else the last of them, else what the farm lacks.
+function autoCutPlan(farm, field, uses) {
+    const months = cropCutMonths(field.crop);
+    if (!months.length) return [];
+    const fallback = uses && uses.length ? null : defaultCutUse(farm);
+    return months.map((month, i) => ({
+        month,
+        use: (uses && (uses[i] || uses[uses.length - 1])) || fallback,
+        auto: true, harvested: false, fertilized: false, limed: false, rolled: false
+    }));
+}
+
+// The same field number's cut uses in the season before (for the plan of a new one).
+function previousCutUses(farm, field) {
+    const season = (farm.currentSeason || 1) - 1;
+    if (season < 1) return null;
+    const key = (field.number || '').toString().trim();
+    const prev = loadSeasonFields(farm, season).find(f => (f.number || '').toString().trim() === key && cropOrderKey(f.crop) === cropOrderKey(field.crop));
+    const uses = prev && Array.isArray(prev.cuts) ? prev.cuts.map(c => c.use).filter(Boolean) : [];
+    return uses.length ? uses : null;
+}
+
+// Makes the plan of every grassland field that needs one; true when something changed.
+function fillAutoCutPlans(farm) {
+    let changed = false;
+    (farm.fields || []).forEach(field => {
+        if (!field.crop || !isCutCrop(field.crop) || field.cutsTouched) return;
+        const cuts = Array.isArray(field.cuts) ? field.cuts : [];
+        const otherCrop = field.cutsCrop && cropOrderKey(field.cutsCrop) !== cropOrderKey(field.crop);
+        if (cuts.length && !(otherCrop && cuts.every(c => c.auto && !c.harvested))) return;
+        const plan = autoCutPlan(farm, field, previousCutUses(farm, field));
+        if (!plan.length) return;
+        field.cuts = plan;
+        field.cutsCrop = field.crop;
+        changed = true;
+    });
+    return changed;
+}
+
+// "Plan the cuts again": the automatic plan, keeping the uses and what's done.
+function replanCuts(farm, field) {
+    const old = Array.isArray(field.cuts) ? field.cuts : [];
+    const plan = autoCutPlan(farm, field, old.map(c => c.use).filter(Boolean));
+    if (!plan.length) return false;
+    // A cut already made stays as it is, in its month.
+    const done = old.filter(c => c.harvested);
+    const months = new Set(done.map(c => c.month));
+    field.cuts = [...done, ...plan.filter(c => !months.has(c.month))]
+        .sort((a, b) => ALL_MONTHS.indexOf(a.month) - ALL_MONTHS.indexOf(b.month));
+    field.cutsCrop = field.crop;
+    delete field.cutsTouched;
+    return true;
+}
+
+// The next season's plan of a grassland field: the same uses, nothing done yet.
+function nextSeasonCuts(farm, field) {
+    const uses = (Array.isArray(field.cuts) ? field.cuts : []).map(c => c.use).filter(Boolean);
+    return autoCutPlan(farm, field, uses);
+}
+
 function cutsMonthOptions(selected) {
     let html = `<option value="">${t('selectMonth')}</option>`;
     ALL_MONTHS.forEach(m => { html += `<option value="${m}" ${selected === m ? 'selected' : ''}>${translateMonth(m)}</option>`; });
@@ -342,10 +429,11 @@ window.openCutsModal = function (idx) {
     body.addEventListener('change', e => {
         const el = e.target;
         const i = el.dataset.cut;
+        // A month or use picked by hand: the cut is the player's now, and the plan isn't made again.
         if (el.classList.contains('cuts-month')) {
-            updateCutsField(f => { f.cuts[+i].month = el.value; });
+            updateCutsField(f => { f.cuts[+i].month = el.value; delete f.cuts[+i].auto; f.cutsTouched = true; });
         } else if (el.classList.contains('cuts-use')) {
-            updateCutsField(f => { f.cuts[+i].use = el.value; });
+            updateCutsField(f => { f.cuts[+i].use = el.value; delete f.cuts[+i].auto; f.cutsTouched = true; });
         } else if (el.classList.contains('cuts-check')) {
             updateCutsField(f => {
                 f.cuts[+i][el.dataset.key] = el.checked;
@@ -363,12 +451,14 @@ window.openCutsModal = function (idx) {
                 const idx = ALL_MONTHS.indexOf(from);
                 const month = idx >= 0 ? ALL_MONTHS[(idx + 1) % 12] : '';
                 f.cuts.push({ month, use: last ? last.use : 'hay', harvested: false, fertilized: false, limed: false, rolled: false });
+                f.cutsTouched = true;
                 // Grass you cut is in the ground — no seed needed for it any more.
                 f.state = 'Planted';
             });
         }
         const rm = e.target.closest('.cuts-remove');
-        if (rm) updateCutsField(f => { f.cuts.splice(+rm.dataset.cut, 1); });
+        if (rm) updateCutsField(f => { f.cuts.splice(+rm.dataset.cut, 1); f.cutsTouched = true; });
+        if (e.target.closest('.cuts-replan')) updateCutsField(f => { replanCuts(getCurrentFarm(), f); });
     });
 })();
 
