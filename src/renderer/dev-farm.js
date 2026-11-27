@@ -72,14 +72,17 @@ function devFields() {
             limeAppliedSeason: 2, limePh: 0.9, catchCrop: "Oilseedradish", catchSowingMonth: "SEPTEMBER"
         }),
         devField("5", 2.5, "Maize", "APRIL", "To Plant", "plowed", { limeAppliedSeason: 2, limePh: 0.9, manure: true }),
-        // Grassland: two cuts taken, the third still to do.
+        // Grassland: two cuts taken (one ticked by the save), the third planned
+        // by the app, a fourth added by hand too soon after it.
         devField("6", 4.0, "Grass", "MARCH", "Planted", null, {
             limeAppliedSeason: DEV_SEASON, limePh: 1, fertilizer: true,
             rotation: { id: "rot_dev_dairy", step: 1, stepSeason: 3 },
+            cutsCrop: "Grass", cutsTouched: true,
             cuts: [
-                { month: "MAY", use: "silage", harvested: true, fertilized: true, limed: false, rolled: true },
+                { month: "MAY", use: "silage", harvested: true, fertilized: true, limed: false, rolled: true, game: { harvested: true, fertilized: true } },
                 { month: "JULY", use: "hay", harvested: true, fertilized: false, limed: false, rolled: false },
-                { month: "SEPTEMBER", use: "hay", harvested: false, fertilized: false, limed: false, rolled: false }
+                { month: "OCTOBER", use: "hay", auto: true, harvested: false, fertilized: false, limed: false, rolled: false },
+                { month: "NOVEMBER", use: "grass", harvested: false, fertilized: false, limed: false, rolled: false }
             ]
         }),
         // Leases: one ends and goes back, one is bought at the end.

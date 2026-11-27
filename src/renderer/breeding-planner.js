@@ -328,9 +328,11 @@ function breedPlanOptimize(ctx, purpose, goal) {
         for (let sellAge = buyAge + 1; sellAge <= maxAge; sellAge++) {
             const w = breedPlanWindow(ctx, life, sellAge);
             if (!w) continue;
-            // A product is only kept while it gives; breeding needs a birth.
+            // A product is only kept while it gives; breeding needs a birth;
+            // fattening sells before the first young.
             if (purpose === 'product' && !(w.mainPerMonth > 0)) continue;
             if (purpose === 'breeding' && !(w.births > 0)) continue;
+            if (purpose === 'fattening' && w.births > 0) continue;
             w.score = breedPlanScore(w, purpose, goal);
             all.push(w);
         }

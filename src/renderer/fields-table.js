@@ -375,30 +375,68 @@ function renderCutsModal() {
     document.getElementById('cuts-title').textContent = t('cutsTitle').replace('{field}', label);
     const perCut = fieldExpectedYield(field, cutsFieldIdx, field.crop, getSupplyRates(), farm).litres;
     const ageN = grasslandSeasonCount(field, loadSeasonHistory(farm, farm.currentSeason || 1), farm.currentSeason || 1);
-    document.getElementById('cuts-intro').textContent = (perCut > 0
-        ? t('cutsIntro').replace('{l}', Math.round(perCut).toLocaleString(FIN_LOCALE()))
-        : t('cutsIntroNoYield')) + ' ' + t('cutsGrassAge').replace('{n}', ageN).replace('{max}', grasslandSeasonLimit(farm));
+    const readyMonths = cropCutMonths(field.crop);
+    document.getElementById('cuts-intro').textContent = t(readyMonths.length ? 'cutsIntroAuto' : 'cutsIntroNoYield')
+        + ' ' + t('cutsGrassAge').replace('{n}', ageN).replace('{max}', grasslandSeasonLimit(farm));
 
     const cuts = Array.isArray(field.cuts) ? field.cuts : [];
     const allChecks = [['harvested', 'cutHarvested'], ['fertilized', 'cutFertilized'], ['limed', 'cutLimed'], ['rolled', 'cutRolled']];
+    const litres = l => Math.round(l).toLocaleString(FIN_LOCALE()) + ' l';
+    const fromGame = escapeHtml(t('cutsFromGameHint'));
+    // Month names come in capitals for the header; in a sentence Polish writes them in lower case.
+    const monthWord = m => { const w = translateMonth(m).toLowerCase(); return currentLang === 'pl' ? w : w.charAt(0).toUpperCase() + w.slice(1); };
     let html = '';
     cuts.forEach((c, i) => {
         const need = cutChecksNeeded(farm, field, cutsFieldIdx, i);
         const checks = allChecks.filter(([k]) => need[k] || c[k]);
+        const early = cutTooEarly(field, i);
+        const badges = [
+            c.auto ? `<span class="cuts-badge" title="${escapeHtml(t('cutsAutoHint'))}">${escapeHtml(t('cutsAuto'))}</span>` : '',
+            c.game && c.game.harvested ? `<span class="cuts-badge cuts-badge--game" title="${fromGame}"><i class="fa-solid fa-gamepad" aria-hidden="true"></i> ${escapeHtml(t('cutsFromGame'))}</span>` : ''
+        ].join('');
         html += `${i ? '<span class="cuts-link" aria-hidden="true"></span>' : ''}
         <div class="cuts-node${c.harvested ? ' is-done' : ''}">
-            <span class="cuts-node-label">${t('cutsCutN').replace('{n}', i + 1)}</span>
+            <span class="cuts-node-label">${t('cutsCutN').replace('{n}', i + 1)}${badges}</span>
             <button type="button" class="cuts-remove" data-cut="${i}" title="${t('cutsRemove')}" aria-label="${t('cutsRemove')}"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
-            <select class="feed-input cuts-month" data-cut="${i}">${cutsMonthOptions(c.month)}</select>
-            <select class="feed-input cuts-use" data-cut="${i}">${CUT_USES.map(u => `<option value="${u}" ${c.use === u ? 'selected' : ''}>${t('cutUse_' + u)}</option>`).join('')}</select>
-            <div class="cuts-checks">${checks.map(([k, lbl]) => `<label><input type="checkbox" class="cuts-check" data-cut="${i}" data-key="${k}" ${c[k] ? 'checked' : ''}> ${t(lbl)}</label>`).join('')}</div>
+            <select class="feed-input cuts-month" data-cut="${i}" aria-label="${escapeHtml(t('cutsCutN').replace('{n}', i + 1))}">${cutsMonthOptions(c.month)}</select>
+            ${early ? `<span class="cuts-warn"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> ${escapeHtml(t('cutsTooEarly').replace('{month}', monthWord(early)))}</span>` : ''}
+            <div class="cuts-use-row">
+                <select class="feed-input cuts-use" data-cut="${i}">${CUT_USES.map(u => `<option value="${u}" ${c.use === u ? 'selected' : ''}>${t('cutUse_' + u)}</option>`).join('')}</select>
+                ${perCut > 0 ? `<span class="cuts-yield">≈ ${litres(perCut)}</span>` : ''}
+            </div>
+            <div class="cuts-checks">${checks.map(([k, lbl]) => `<label><input type="checkbox" class="fp-check cuts-check" data-cut="${i}" data-key="${k}" ${c[k] ? 'checked' : ''}> <span>${t(lbl)}</span>${c.game && c.game[k] ? ` <i class="fa-solid fa-gamepad cuts-game-mark" title="${fromGame}" aria-label="${fromGame}"></i>` : ''}</label>`).join('')}</div>
         </div>`;
     });
     html += `${cuts.length ? '<span class="cuts-link" aria-hidden="true"></span>' : ''}
         <button type="button" class="cuts-add"><i class="fa-solid fa-plus" aria-hidden="true"></i> ${t('cutsAdd')}</button>`;
     body.innerHTML = html;
+    const summary = document.getElementById('cuts-summary');
+    if (summary) {
+        const parts = [];
+        if (cuts.length && perCut > 0) parts.push(t('cutsTotal').replace('{n}', cuts.length).replace('{l}', litres(perCut * cuts.length)));
+        if (readyMonths.length) parts.push(t('cutsReadyMonths').replace('{list}', readyMonths.map(monthWord).join(', ')));
+        summary.textContent = parts.join(' · ');
+        summary.hidden = !parts.length;
+    }
+    const replan = document.getElementById('cuts-replan');
+    if (replan) replan.hidden = !readyMonths.length;
     const add = body.querySelector('.cuts-add');
     if (add) add.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+}
+
+// A cut planned before the field can have grown back from the cut before it:
+// the month it is fully grown again (crop file), or null. A cut made is past
+// warning.
+function cutTooEarly(field, i) {
+    const cuts = field.cuts || [];
+    const prev = cuts[i - 1], cut = cuts[i];
+    const a = cropFileRead(field.crop);
+    if (!prev || !cut || cut.harvested || !prev.month || !cut.month || !a || !a.regrowAfter) return null;
+    const ready = a.regrowAfter[String(prev.month).toUpperCase()];
+    if (!ready) return null;
+    const from = ALL_MONTHS.indexOf(String(prev.month).toUpperCase());
+    const gap = m => (ALL_MONTHS.indexOf(m) - from + 12) % 12;
+    return gap(String(cut.month).toUpperCase()) < gap(ready) ? ready : null;
 }
 
 function updateCutsField(fn) {
@@ -424,6 +462,8 @@ window.openCutsModal = function (idx) {
     if (!modal || !body) return;
     const close = () => { closeModal(modal); cutsFieldIdx = null; renderSeasonView(); };
     document.getElementById('cuts-close').addEventListener('click', close);
+    const replan = document.getElementById('cuts-replan');
+    if (replan) replan.addEventListener('click', () => updateCutsField(f => { replanCuts(getCurrentFarm(), f); }));
     modal.addEventListener('click', e => { if (e.target === modal) close(); });
     document.addEventListener('keydown', e => { if (e.key === 'Escape' && modal.style.display === 'flex') close(); });
     body.addEventListener('change', e => {
@@ -458,7 +498,6 @@ window.openCutsModal = function (idx) {
         }
         const rm = e.target.closest('.cuts-remove');
         if (rm) updateCutsField(f => { f.cuts.splice(+rm.dataset.cut, 1); f.cutsTouched = true; });
-        if (e.target.closest('.cuts-replan')) updateCutsField(f => { replanCuts(getCurrentFarm(), f); });
     });
 })();
 
@@ -2069,7 +2108,7 @@ function cropOptionsHtml(selected, emptyLabel, onlyCatch = false) {
 // Field data the edit card has no inputs for — carried through edit mode as is.
 // Rolling is set with the chip in the table, so it rides along here too; id
 // is the field's stable identity (see ensureFieldIds).
-const FIELD_EXTRA_KEYS = ['id', 'plowRequired', 'stones', 'weeds', 'weedsManual', 'deepTilled', 'work', 'workFor', 'workCleared', 'workDetected', 'workSeen', 'workRise', 'groundSeen', 'groundBaseline', 'lease', 'areaSource', 'rolling', 'rollingDone', 'limePrev', 'rotation', 'nextCrop', 'planAhead', 'plannedFrom'];
+const FIELD_EXTRA_KEYS = ['id', 'plowRequired', 'stones', 'weeds', 'weedsManual', 'deepTilled', 'work', 'workFor', 'workCleared', 'workDetected', 'workSeen', 'workRise', 'groundSeen', 'groundBaseline', 'lease', 'areaSource', 'rolling', 'rollingDone', 'limePrev', 'rotation', 'nextCrop', 'planAhead', 'plannedFrom', 'cutsCrop', 'cutsTouched'];
 
 // --- Stable field ids --------------------------------------------------------
 // Soil, field size and name, fertilization plan, feed use and straw are stored under

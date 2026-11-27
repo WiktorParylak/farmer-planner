@@ -21,6 +21,7 @@ const VIEWS = {
     'field-work-catch': `openFieldModal(getCurrentFarm().fields.findIndex(f => f.catchCrop), 'work')`,
     'work-window-catch': `openWorkModal(getCurrentFarm().fields.findIndex(f => f.catchCrop))`,
     'work-window': `openWorkModal(0)`,
+    'cuts-window': `openCutsModal(getCurrentFarm().fields.findIndex(f => f.number === '6'))`,
     'rotation': `document.querySelector('.sidebar-item[data-view="rotation"]').click()`,
     'yields-prices': `document.querySelector('.sidebar-item[data-view="yieldforecast"]').click()`,
     'yields-prices-past': `document.querySelector('.sidebar-item[data-view="yieldforecast"]').click(); document.querySelector('.yield-season-arrow[data-season]').click()`,

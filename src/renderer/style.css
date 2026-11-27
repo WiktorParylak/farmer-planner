@@ -7961,7 +7961,7 @@ button.table-chip-toggle:hover {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  width: 190px;
+  width: 172px;
 }
 
 .cuts-node-label {
@@ -8032,16 +8032,71 @@ button.table-chip-toggle:hover {
   cursor: pointer;
 }
 
-.cuts-checks input[type="checkbox"] {
-  width: 16px;
-  height: 16px;
+.cuts-game-mark {
+  font-size: var(--fs-xs);
+  color: var(--color-primary-dark);
+}
+
+.cuts-node-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.cuts-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  background-color: var(--color-surface-soft);
+  border: 1px solid var(--color-border);
+  color: var(--color-ink-soft);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+}
+
+.cuts-badge--game {
+  background-color: var(--color-primary-soft);
+  border-color: transparent;
+  color: var(--color-primary-dark);
+}
+
+.cuts-use-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.cuts-yield {
+  font-size: var(--fs-sm);
+  color: var(--color-ink-soft);
+  white-space: nowrap;
+}
+
+.cuts-warn {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  font-size: var(--fs-sm);
+  color: var(--color-rust);
+}
+
+.cuts-summary {
   margin: 0;
-  accent-color: var(--color-primary);
+  font-size: var(--fs-base);
+  color: var(--color-ink-soft);
+}
+
+.cuts-content .modal-buttons .cuts-replan {
+  margin-right: auto;
 }
 
 /* Connector between nodes, level with the month pills. */
 .cuts-link {
-  flex: 1 0 40px;
+  flex: 1 0 24px;
   max-width: 120px;
   height: 0;
   margin-top: 18px;

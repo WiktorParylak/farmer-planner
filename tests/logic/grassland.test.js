@@ -166,3 +166,12 @@ test('grassland: fertilizer counts once per cut still to fertilize; Today asks f
     assert.strictEqual(work.work === t('cutFertilizeNow'), !!need.fertilized);
     assert.deepStrictEqual(todayCutWork(farm, field, 0, 'SEPTEMBER'), {}, 'long after the cut: no reminder');
 });
+
+test('grassland: a cut planned before the field grows back is flagged with the month it is ready', () => {
+    const field = { crop: 'Grass', cuts: [{ month: 'APRIL' }, { month: 'MAY' }, { month: 'OCTOBER' }] };
+    assert.strictEqual(cutTooEarly(field, 0), null, 'the first cut has nothing before it');
+    assert.strictEqual(cutTooEarly(field, 1), CROP_AGRONOMY[cropOrderKey('Grass')].regrowAfter.APRIL);
+    assert.strictEqual(cutTooEarly(field, 2), null);
+    field.cuts[1].harvested = true;
+    assert.strictEqual(cutTooEarly(field, 1), null, 'a cut made is past warning');
+});
