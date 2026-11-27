@@ -138,3 +138,31 @@ test('grassland: the field log ticks the cut plan — mowing, fertilizer, lime, 
     log.events = [];
     assert.deepStrictEqual(run([{ id: '7', type: 'mow', crop: 'Wheat' }, { id: '8', type: 'mow', crop: 'Wheat' }]), []);
 });
+
+test('grassland: fertilizer counts once per cut still to fertilize; Today asks for it after a cut', async () => {
+    const farm = await freshFarm();
+    const field = farm.fields[0];
+    field.crop = 'Grass';
+    field.cuts = [
+        { month: 'APRIL', use: 'hay', harvested: true, fertilized: true },
+        { month: 'JULY', use: 'hay', harvested: false, fertilized: false },
+        { month: 'OCTOBER', use: 'hay', harvested: false, fertilized: false }
+    ];
+    assert.strictEqual(cutsToFertilize(field), 2);
+    assert.strictEqual(cutsToFertilize({ crop: 'Grass', cuts: [] }), 3, 'no plan: the crop\'s cuts a year');
+    const rates = { ...getSupplyRates(), assumeAllFertilized: true };
+    const rowOf = () => buildSuppliesFertRows(farm, rates).rows.find(r => r.planKey === fertPlanKey(field, 0));
+    const two = rowOf();
+    assert.strictEqual(two && two.times, 2);
+    field.cuts[1].fertilized = true;
+    const one = rowOf();
+    if (two.hasPlan) assert.ok(Math.abs(one.mineralAbs * 2 - two.mineralAbs) < 1e-6, 'half the fertilizer');
+    field.cuts[2].fertilized = true;
+    assert.ok(!rowOf(), 'every cut fertilized: nothing to buy');
+    // Today: the cut in April is done, the next not fertilized → in May "fertilize after the cut".
+    field.cuts[1].fertilized = false;
+    const need = cutChecksNeeded(farm, field, 0, 1);
+    const work = todayCutWork(farm, field, 0, 'MAY');
+    assert.strictEqual(work.work === t('cutFertilizeNow'), !!need.fertilized);
+    assert.deepStrictEqual(todayCutWork(farm, field, 0, 'SEPTEMBER'), {}, 'long after the cut: no reminder');
+});

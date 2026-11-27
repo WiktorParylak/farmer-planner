@@ -109,6 +109,25 @@ function todayGrowsPlannedCrop(field, byId) {
 }
 
 // { key, fields: [{ idx, field, extra }] } groups for the current season.
+// Grassland work between cuts, for the next cut not made yet (what the Cuts
+// window asks for it): fertilizer once a cut is made this month or the one
+// before, rolling before the first cut of the season, from its month back.
+function todayCutWork(farm, field, idx, month) {
+    const cuts = Array.isArray(field.cuts) ? field.cuts : [];
+    const nextIdx = cuts.findIndex(c => !c.harvested);
+    if (nextIdx < 0) return {};
+    const next = cuts[nextIdx];
+    const need = cutChecksNeeded(farm, field, idx, nextIdx);
+    const m = ALL_MONTHS.indexOf(month);
+    const out = {};
+    const lastDone = cuts.slice(0, nextIdx).reverse().find(c => c.harvested);
+    const ago = lastDone ? (m - ALL_MONTHS.indexOf(String(lastDone.month || '').toUpperCase()) + 12) % 12 : null;
+    if (need.fertilized && !next.fertilized && ago !== null && ago <= 1) out.work = t('cutFertilizeNow');
+    const before = (ALL_MONTHS.indexOf(String(next.month || '').toUpperCase()) - m + 12) % 12;
+    if (!lastDone && need.rolled && !next.rolled && before <= 1) out.roll = t('work_roll');
+    return out;
+}
+
 function todayFieldGroups(farm) {
     const month = getFarmCurrentMonth(farm);
     const fields = farm.fields || [];
@@ -127,6 +146,7 @@ function todayFieldGroups(farm) {
         else if (isSowingOverdue(field, month)) tasks.late = t('work_sow');
         if (planted && !cut && sow && cal[sow] && fieldInHarvestWindow(field, month) && todayGrowsPlannedCrop(field, saveById)) tasks.harvest = todayHarvestText(field, saveById);
         if (isCutCrop(field.crop) && fieldCutDue(field, month) && !todayMownLive(field, saveById)) tasks.mow = t('cutDueNow');
+        if (isCutCrop(field.crop)) Object.assign(tasks, todayCutWork(farm, field, idx, month));
         if (planted && !cut && fieldHarvestState(field, ctx.month, ctx.saveById, ctx.yearPassed) === 'harvested' && !fieldCatchStillOn(field, ctx.month, ctx.saveById)) tasks.finish = t('today_finish');
         // Weeds on an unsown field belong to what grows there now, not the planned crop.
         if (planted && field.weeds === 'needed') tasks.weeds = t('work_weeds');

@@ -1867,7 +1867,7 @@ function renderFeedPlanPanel(titleEl, bodyEl, modalEl) {
 
     html += `<div class="hub-panel-subtitle">${t('feedPlanParams')}</div>
         <div class="supply-opt-grid feed-params">
-            <label>${t('feedGrassCuts')}<input type="number" class="feed-input feed-param" data-param="grassCuts" min="1" max="8" step="1" value="${plan.grassCuts}"></label>
+            ${AVAILABLE_CROPS.some(c => isCutCrop(c) && !cropCutMonths(c).length) ? `<label>${t('feedGrassCuts')}<input type="number" class="feed-input feed-param" data-param="grassCuts" min="1" max="8" step="1" value="${plan.grassCuts}"></label>` : ''}
             <label>${t('feedChaffYield')}<input type="number" class="feed-input feed-param" data-param="chaffYield" min="0" step="100" value="${plan.chaffYield}"></label>
             <label>${t('feedStrawYield')}<input type="number" class="feed-input feed-param" data-param="strawYield" min="0" step="100" value="${plan.strawYield || ''}" placeholder="${t('feedStrawYieldAuto')}"></label>
         </div>`;
