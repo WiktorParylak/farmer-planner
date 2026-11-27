@@ -763,14 +763,80 @@ body {
 #app-settings-modal .modal-content {
   max-height: 90vh;
   overflow-y: auto;
-  max-width: 520px;
+  width: min(560px, 92vw);
+  max-width: 560px;
   justify-content: flex-start;   /* see #settings-modal: centred would spill over the top */
+  align-items: stretch;
   gap: 12px;
-  padding: 28px 34px;
+  padding: 28px 30px;
+  text-align: left;
 }
 
-#app-settings-modal .modal-content > p {
-  margin-top: 6px;
+/* One card per topic, as in the farm settings; options read left to right. */
+#app-settings-modal .modal-content > h3 {
+  text-align: center;
+  margin-bottom: 4px;
+}
+
+#app-settings-modal .settings-group {
+  gap: 10px;
+}
+
+#app-settings-modal .settings-group[hidden] {
+  display: none;
+}
+
+#app-settings-modal .settings-check {
+  color: var(--color-ink);
+  line-height: 1.4;
+}
+
+#app-settings-modal .settings-check input.fp-check {
+  align-self: flex-start;
+  margin-top: 1px;
+}
+
+.settings-check-title {
+  display: block;
+  font-weight: 600;
+}
+
+/* A choice that only works with the one above it (falling snow under the holiday look). */
+.settings-check--sub {
+  margin-left: 30px;
+}
+
+.settings-check:has(input:disabled) {
+  cursor: default;
+  opacity: 0.5;
+}
+
+#app-settings-modal .settings-hint,
+#app-settings-modal .modal-content p.settings-hint {
+  margin: 0;
+  font-size: var(--fs-sm);
+  line-height: 1.4;
+  color: var(--color-ink-soft);
+}
+
+#app-settings-modal .help-settings-actions {
+  align-items: center;
+  margin-top: 2px;
+}
+
+#app-settings-modal .language-options .lang-btn {
+  padding: 10px 14px;
+}
+
+/* Only with npm start: set apart so it isn't mistaken for a player setting. */
+.settings-group--dev {
+  border-style: dashed;
+  border-color: var(--color-border-strong);
+  background: transparent;
+}
+
+.settings-group--dev .holiday-dev-row {
+  margin-top: 0;
 }
 
 /* Farm settings: one card per topic, labels above their inputs. */

@@ -42,6 +42,8 @@ const VIEWS = {
     'season-summary': `document.querySelector('.sidebar-item[data-view="seasonsummary"]').click()`,
     'field-soil-list': `showPlannerView('fieldsoil')`,
     'settings': `document.getElementById('settings-btn').click()`,
+    'app-settings': `exitBtn.click(); setTimeout(() => document.getElementById('app-settings-btn').click(), 100)`,
+    'app-settings-bottom': `exitBtn.click(); setTimeout(() => { document.getElementById('app-settings-btn').click(); document.getElementById('dev-farm-setting').hidden = false; setTimeout(() => { const c = document.querySelector('#app-settings-modal .modal-content'); c.scrollTop = c.scrollHeight; }, 50); }, 100)`,
     'news-badge': `FT.fakeNews(); setSetting('newsSeen', '[]'); renderNewsBadge(); exitBtn.click()`,
     'news': `FT.fakeNews(); setSetting('newsSeen', '[]'); exitBtn.click(); setTimeout(() => document.getElementById('news-btn').click(), 100)`,
     'news-poll': `FT.fakeNews(); setSetting('newsVotes', JSON.stringify({ 'test-next': ['a'] })); exitBtn.click(); setTimeout(() => showNewsWindow([newsPosts()[1]]), 100)`,

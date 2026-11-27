@@ -472,6 +472,7 @@ const UI = {
     saveAndImport: "Speichern & Importieren",
     cancel: "Abbrechen",
     appSettingsTitle: "Einstellungen",
+    appSettingsAppearance: "Darstellung",
     languageLabel: "Sprache",
     close: "Schließen",
     addNewFarmTitle: "Neuen Hof hinzufügen",
