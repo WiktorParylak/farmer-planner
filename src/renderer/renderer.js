@@ -787,6 +787,11 @@ function mergeFinanceDays(rows, farm, gameData) {
         const row = rows.find(r => r.period === period);
         if (!row) return;
         const fd = row.financeDays || (row.financeDays = {});
+        // The save's own day wins over the one Farmer Planner Link filled in.
+        if (row.linkDays && row.linkDays.includes(day)) {
+            row.linkDays = row.linkDays.filter(x => x !== day);
+            changed = true;
+        }
         if (JSON.stringify(fd[day] || null) === JSON.stringify(days[d])) return;
         fd[day] = days[d];
         changed = true;
@@ -862,6 +867,7 @@ function recordMonthlySnapshot(farm, gameData) {
         }
     }
     if (mergeFinanceDays(rows, farm, gameData)) dirty = true;
+    if (typeof mergeLinkHistory === 'function' && mergeLinkHistory(rows, farm, gameData)) dirty = true;
     if (dirty) saveMonthlyHistory(farm, rows);
 }
 

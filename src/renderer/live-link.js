@@ -9,6 +9,9 @@
 //               litters); only when they change
 // The crop list decides the farm's crops (loadFarmConfigs) on the map it came
 // from, even after the game closed: display and planning, not farm.fields.
+//   history.xml one entry per finished game day (money by category, balance,
+//               loan, head count), kept across games: filed into monthly.json
+//               once the game's save has got past the day (mergeLinkHistory)
 //   animals.xml the farm's barns and herds and the births seen; only when they change
 // Each names the session that wrote it, so what an earlier game left is ignored.
 // The live fields take the place of the save's in readSaveFields for what is only
@@ -25,6 +28,7 @@
 
 const LIVE_LINK_MOD = 'FS25_FarmerPlannerLink';
 const LIVE_LINK_FORMAT = 3;
+const LIVE_HISTORY_FORMAT = 1;         // history.xml, the same as FPL.HISTORY_FORMAT
 const LIVE_LINK_TICK_MS = 3000;
 const LIVE_LINK_FRESH_MS = 30000;      // older live.xml = the game is closed or paused
 // A field counts as harvested from this share on: machines leave odd corners behind.
@@ -348,6 +352,98 @@ function readLiveLink(farm) {
     });
 }
 
+// history.xml: { format, farmId, mapTitle, days: [{ day, dpp, balance, loan,
+// animals, cats, noStats }] } in day order.
+function parseLiveHistory(root) {
+    const days = [...root.querySelectorAll(':scope > day')].map(el => {
+        const cats = {};
+        el.querySelectorAll(':scope > stat').forEach(s => {
+            const v = parseInt(s.getAttribute('value'), 10);
+            if (s.getAttribute('name') && isFinite(v)) cats[s.getAttribute('name')] = v;
+        });
+        return { day: parseInt(el.getAttribute('day'), 10), dpp: liveLinkNum(el, 'daysPerPeriod'), balance: liveLinkNum(el, 'balance'),
+            loan: liveLinkNum(el, 'loan'), animals: liveLinkNum(el, 'animals'), cats, noStats: el.getAttribute('noStats') === 'true' };
+    }).filter(d => d.day > 0).sort((a, b) => a.day - b.day);
+    return { format: parseInt(root.getAttribute('format'), 10) || 0, farmId: root.getAttribute('farmId') || '', mapTitle: root.getAttribute('mapTitle') || '', days };
+}
+
+// The farm's history.xml, or null: kept across games, so no session is
+// asked for, only this farm's game farm on this farm's map.
+function liveHistory(farm) {
+    if (!farm || !farm.saveGamePath || !autoSyncSetting(farm)) return null;
+    const dir = liveLinkDir(farm);
+    const hist = dir && liveLinkFile(path.join(dir, 'history.xml'), parseLiveHistory);
+    if (!hist || hist.format !== LIVE_HISTORY_FORMAT || hist.farmId !== gameFarmIdOf(farm)) return null;
+    const saveMap = liveLinkSaveMapTitle(farm);
+    if (saveMap && hist.mapTitle && saveMap.toLowerCase() !== hist.mapTitle.toLowerCase()) return null;
+    return hist;
+}
+
+// Files the Link's days into the monthly rows (after mergeFinanceDays): only
+// days the save has got past, so a game left without saving adds nothing;
+// never over a day the save has; a month no save saw gets its row from its
+// last day. Days are listed in row.linkDays, such rows have fromLink. Returns
+// true when a row changed.
+function mergeLinkHistory(rows, farm, gameData) {
+    const hist = liveHistory(farm);
+    const reached = parseInt(gameData.gameDay, 10);
+    const dpp = parseInt(gameData.daysPerPeriod, 10) || 1;
+    if (!hist || !(reached > 0) || !rows.length) return false;
+    const offset = parseInt(farm.monthlyPeriodOffset, 10) || 0;
+    const after = parseInt(farm.linkHistoryAfter, 10) || 0;
+    const first = rows[0].period;
+    let changed = false;
+    hist.days.forEach(d => {
+        if (d.day >= reached || d.day <= after || (d.dpp && d.dpp !== dpp)) return;
+        const gamePeriod = Math.floor((d.day - 1) / dpp);
+        const period = gamePeriod + offset;
+        if (period < first) return;
+        let row = rows.find(r => r.period === period);
+        if (!row) {
+            row = { period, month: FS_PERIOD_TO_MONTH[gamePeriod % 12], gameYear: Math.floor(gamePeriod / 12) + 1, gameDay: d.day,
+                appSeason: farm.currentSeason || 1, recordedAt: new Date().toISOString(), balance: d.balance, loan: d.loan,
+                equipment: null, animals: d.animals, avgHealth: null, production: {}, productionEst: null, fromLink: true };
+            const at = rows.findIndex(r => r.period > period);
+            rows.splice(at < 0 ? rows.length : at, 0, row);
+            changed = true;
+        } else if (row.fromLink && d.day > (row.gameDay || 0)) {
+            Object.assign(row, { gameDay: d.day, balance: d.balance, loan: d.loan, animals: d.animals });
+            changed = true;
+        }
+        const fd = row.financeDays || (row.financeDays = {});
+        if (d.noStats || fd[d.day]) return;
+        fd[d.day] = d.cats;
+        row.linkDays = [...(row.linkDays || []), d.day];
+        changed = true;
+    });
+    return changed;
+}
+
+// How much of the monthly history came from the Link: { days, months }.
+function linkHistoryCounts(farm) {
+    const rows = loadMonthlyHistory(farm);
+    return {
+        days: rows.reduce((n, r) => n + (r.linkDays ? r.linkDays.length : 0), 0),
+        months: rows.filter(r => r.fromLink).length
+    };
+}
+
+// Takes the Link's days and months out of the history; days up to the last
+// one filed stay out, later ones come in again.
+function removeLinkHistory(farm) {
+    const rows = loadMonthlyHistory(farm);
+    let last = parseInt(farm.linkHistoryAfter, 10) || 0;
+    rows.forEach(r => (r.linkDays || []).forEach(d => { last = Math.max(last, d); }));
+    const kept = rows.filter(r => !r.fromLink);
+    kept.forEach(r => {
+        (r.linkDays || []).forEach(d => { if (r.financeDays) delete r.financeDays[d]; });
+        delete r.linkDays;
+    });
+    saveMonthlyHistory(farm, kept);
+    farm.linkHistoryAfter = last;
+    saveFarmData(farm, { touch: false });
+}
+
 // What readSaveFields reads on top of the save while the game runs: { rows,
 // stones, session, rev } when the mod is live for this farm's game farm, else null.
 function liveLinkSource(farm) {
@@ -549,6 +645,7 @@ function renderLiveLinkSettings(farm) {
             ${s.modsDir ? `<button type="button" class="settings-btn" data-live-act="mods"><i class="fa-solid fa-folder-open" aria-hidden="true"></i> ${escapeHtml(t('liveOpenModsFolder'))}</button>` : ''}
             <button type="button" class="settings-btn" data-live-act="refresh"><i class="fa-solid fa-rotate" aria-hidden="true"></i> ${escapeHtml(t('liveCheckAgain'))}</button>
         </div>
+        ${liveHistorySettingsHtml(farm)}
         ${liveOffspringSettingsHtml(farm)}`;
     box.onclick = (e) => {
         const btn = e.target.closest('[data-live-act]');
@@ -558,6 +655,11 @@ function renderLiveLinkSettings(farm) {
         if (act === 'zip' && s.zip) shell.showItemInFolder(s.zip);
         else if (act === 'mods' && s.modsDir) shell.openPath(s.modsDir);
         else if (act === 'refresh') renderLiveLinkSettings(getAllFarms().find(f => f.id === farm.id) || farm);
+        else if (act === 'clearHistory') {
+            const now = getAllFarms().find(f => f.id === farm.id) || farm;
+            removeLinkHistory(now);
+            renderLiveLinkSettings(now);
+        }
         else if (act === 'clearOffspring') {
             const now = getAllFarms().find(f => f.id === farm.id) || farm;
             delete now.offspringCalibration;
@@ -565,6 +667,17 @@ function renderLiveLinkSettings(farm) {
             renderLiveLinkSettings(now);
         }
     };
+}
+
+// Days and months the Link filled into the monthly history, with a way out.
+function liveHistorySettingsHtml(farm) {
+    const n = linkHistoryCounts(farm);
+    if (!n.days && !n.months) return '';
+    return `<div class="live-offspring">
+        <span>${escapeHtml(t('liveHistoryTitle'))}</span>
+        <p class="settings-hint">${escapeHtml(t('liveHistoryRow').replace('{days}', n.days).replace('{months}', n.months))}</p>
+        <button type="button" class="settings-btn" data-live-act="clearHistory"><i class="fa-solid fa-eraser" aria-hidden="true"></i> ${escapeHtml(t('liveHistoryClear'))}</button>
+    </div>`;
 }
 
 // The young per mother measured from the mod's birth log, breed by breed.

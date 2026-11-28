@@ -8,6 +8,8 @@
 -- The console command fplDiagnostics writes what Precision Farming and the
 -- farm's finances hold to the log, for the author (reads only).
 --   animals.xml the farm's barns and herds and the births seen, only when they changed
+--   history.xml one entry per finished game day (money by category, balance,
+--               loan, head count), kept across games for about two years
 --
 -- It stays out of the game's way:
 --   * it only reads: no game function is replaced, no event is sent, nothing is
@@ -34,6 +36,8 @@ FPL.SCALE_EVERY = 5                  -- yield factors, in rounds of SLOW_MS
 FPL.SHARE_STEP = 20                  -- harvested share in 5 % steps: not every swath is news
 FPL.ANIMALS_MS = 15000               -- barns and herds
 FPL.MAX_BIRTHS = 50                  -- births kept in animals.xml
+FPL.HISTORY_FORMAT = 1               -- keep the same as LIVE_HISTORY_FORMAT in live-link.js
+FPL.HISTORY_PERIODS = 24             -- game months kept in history.xml
 
 function FPL:loadMap(name)
     self.heartbeatTimer = FPL.HEARTBEAT_MS
@@ -51,6 +55,9 @@ function FPL:loadMap(name)
     self.animalsSig = nil
     self.herds = {}                  -- barn id -> the in-game month it was last read
     self.births = {}
+    self.history = nil               -- finished days, read from history.xml on the first heartbeat
+    self.today = nil                 -- the day under way, as last read
+    self.headCount = nil
     self.scaleItems = nil
     self.sweep = nil
     self.dir = nil
@@ -73,6 +80,8 @@ function FPL:deleteMap()
     self.scaleItems = nil
     self.herds = nil
     self.births = nil
+    self.history = nil
+    self.today = nil
 end
 
 function FPL:update(dt)
@@ -105,6 +114,9 @@ function FPL:update(dt)
     if self.heartbeatTimer >= FPL.HEARTBEAT_MS then
         self.heartbeatTimer = 0
         self:safe("live", self.writeLive, self)
+        if not mission.paused then
+            self:safe("history", self.trackHistory, self)
+        end
     end
 end
 
@@ -910,6 +922,11 @@ function FPL:writeAnimals()
         put(doc, "i", k .. "#period", birth.period)
         put(doc, "b", k .. "#capped", birth.capped == true)
     end
+    local heads = 0
+    for _, row in ipairs(rows) do
+        heads = heads + (row.numAnimals or 0)
+    end
+    self.headCount = heads
     local sig = signature(doc)
     if sig == self.animalsSig then
         return
@@ -921,6 +938,128 @@ function FPL:writeAnimals()
         self.animalsSig = sig
         self.heartbeatTimer = FPL.HEARTBEAT_MS
     end
+end
+
+---------------------------------------------------------------------------
+-- history.xml: the game's Finances screen keeps only the last few days, and a
+-- save only what it had then. Each heartbeat reads the day under way; once the
+-- game day moves on, the last reading of the old day is filed. The app takes a
+-- day in only when the game's own save has got past it.
+
+-- The day under way: money by category so far, balance, loan, head count.
+function FPL:readToday()
+    local env = g_currentMission.environment
+    local farm = g_farmManager:getFarmById(self:getFarmId())
+    if farm == nil then
+        return nil
+    end
+    local day = { day = env.currentDay or 0, stats = {} }
+    day.balance = number(call(farm, "getBalance")) or number(farm.money)
+    day.loan = number(farm.loan)
+    day.animals = self.headCount
+    local finances = farm.stats ~= nil and farm.stats.finances or nil
+    local names = FinanceStats ~= nil and FinanceStats.statNames or nil
+    if type(finances) == "table" and type(names) == "table" then
+        for _, name in ipairs(names) do
+            local v = number(finances[name])
+            if v ~= nil and math.abs(v) >= 0.5 then
+                table.insert(day.stats, { name = name, value = math.floor(v + 0.5) })
+            end
+        end
+    else
+        day.noStats = true
+    end
+    return day
+end
+
+-- Days filed by earlier games of this save. Days from the current one on did
+-- not happen in this game (an older save was loaded), so they go.
+function FPL:loadHistory(path, currentDay)
+    local days = {}
+    if fileExists == nil or not fileExists(path) then
+        return days
+    end
+    local xmlFile = loadXMLFile("farmerPlannerLinkHistory", path)
+    if xmlFile == nil or xmlFile == 0 then
+        return days
+    end
+    if getXMLInt(xmlFile, ROOT .. "#format") == FPL.HISTORY_FORMAT then
+        local i = 0
+        while true do
+            local k = string.format("%s.day(%d)", ROOT, i)
+            local d = getXMLInt(xmlFile, k .. "#day")
+            if d == nil then
+                break
+            end
+            if d < currentDay then
+                local day = { day = d, stats = {}, balance = getXMLFloat(xmlFile, k .. "#balance"),
+                    loan = getXMLFloat(xmlFile, k .. "#loan"), animals = getXMLInt(xmlFile, k .. "#animals"),
+                    daysPerPeriod = getXMLInt(xmlFile, k .. "#daysPerPeriod") }
+                local j = 0
+                while true do
+                    local sk = string.format("%s.stat(%d)", k, j)
+                    local name = getXMLString(xmlFile, sk .. "#name")
+                    if name == nil then
+                        break
+                    end
+                    table.insert(day.stats, { name = name, value = getXMLInt(xmlFile, sk .. "#value") or 0 })
+                    j = j + 1
+                end
+                table.insert(days, day)
+            end
+            i = i + 1
+        end
+    end
+    delete(xmlFile)
+    return days
+end
+
+function FPL:trackHistory()
+    local dir = self:getDirectory()
+    if dir == nil then
+        return
+    end
+    local env = g_currentMission.environment
+    local current = env.currentDay or 0
+    if self.history == nil then
+        self.history = self:loadHistory(dir .. "history.xml", current)
+    end
+    local today = self.today
+    if today ~= nil and current > today.day then
+        today.daysPerPeriod = env.daysPerPeriod or 1
+        table.insert(self.history, today)
+        local keep = FPL.HISTORY_PERIODS * math.max(env.daysPerPeriod or 1, 1)
+        while #self.history > 0 and self.history[1].day <= current - keep do
+            table.remove(self.history, 1)
+        end
+        self:writeHistory(dir .. "history.xml")
+    end
+    self.today = self:readToday()
+end
+
+function FPL:writeHistory(path)
+    local doc = newDoc()
+    put(doc, "i", ROOT .. "#format", FPL.HISTORY_FORMAT)
+    put(doc, "s", ROOT .. "#session", self.session)
+    put(doc, "i", ROOT .. "#farmId", self:getFarmId())
+    put(doc, "s", ROOT .. "#mapTitle", tostring(g_currentMission.missionInfo.mapTitle or ""))
+    for i, day in ipairs(self.history) do
+        local k = string.format("%s.day(%d)", ROOT, i - 1)
+        put(doc, "i", k .. "#day", day.day)
+        put(doc, "i", k .. "#daysPerPeriod", day.daysPerPeriod)
+        put(doc, "f", k .. "#balance", day.balance)
+        put(doc, "f", k .. "#loan", day.loan)
+        put(doc, "i", k .. "#animals", day.animals)
+        if day.noStats then
+            put(doc, "b", k .. "#noStats", true)
+        end
+        for j, stat in ipairs(day.stats) do
+            local sk = string.format("%s.stat(%d)", k, j - 1)
+            put(doc, "s", sk .. "#name", stat.name)
+            put(doc, "i", sk .. "#value", stat.value)
+        end
+    end
+    writeDoc(path, doc)
 end
 
 ---------------------------------------------------------------------------
