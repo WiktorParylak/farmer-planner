@@ -97,7 +97,7 @@ function translateCropNameRaw(name) {
     if (mapTitles && mapTitles[currentLang]) return mapTitles[currentLang];
     // No title in this language: use the map's English one through our dictionary.
     const base = (mapTitles && mapTitles.en) || name;
-    if (currentLang === 'en') return base;
+    if (currentLang === 'en' && mapTitles && mapTitles.en) return base;
     const dict = CROP_NAME_TRANSLATIONS_NORMALIZED[currentLang];
     const translated = dict && (dict[normalizeCropNameKey(base)] || dict[normalizeCropNameKey(name)]);
     return translated || base;

@@ -4936,21 +4936,28 @@ const MONTH_TRANSLATIONS = {
 // The underlying field.crop / CROP_CALENDAR keys always stay in the
 // original imported form; only the visible label changes.
 const CROP_NAME_TRANSLATIONS = {
+    // English: only the game's run-together fruitType names (no map title).
+    en: {
+        "Coffeecherries": "Coffee cherries", "Oilseedradish": "Oilseed radish", "Greenbean": "Green beans", "Ricelonggrain": "Long grain rice",
+        "Sugarbeet": "Sugar beet", "Sugarcane": "Sugarcane", "Silagemaize": "Silage maize", "Greenrye": "Green rye", "Fieldgrass": "Field grass",
+        "Mustardcover": "Mustard (cover crop)", "Vetchrye": "Vetch with rye"
+    },
     pl: {
         "Wheat": "Pszenica", "Barley": "Jęczmień", "Canola": "Rzepak", "Oat": "Owies", "Oats": "Owies", "Beans": "Fasola", "Greenrye": "Żyto na zielonkę",
         "Sunflower": "Słonecznik", "Soybean": "Soja", "Soybeans": "Soja", "Corn": "Kukurydza", "Maize": "Kukurydza", "Beetroot": "Burak czerwony", "Buckwheat": "Gryka",
-        "Potato": "Ziemniaki", "Potatoes": "Ziemniaki", "Sugar Beet": "Burak Cukrowy", "Sugarbeet": "Burak Cukrowy", "Clover": "Koniczyna", "Greenbean": "Fasolka zielona",
+        "Potato": "Ziemniaki", "Potatoes": "Ziemniaki", "Sugar Beet": "Burak cukrowy", "Sugarbeet": "Burak cukrowy", "Clover": "Koniczyna", "Greenbean": "Fasolka zielona",
         "Cotton": "Bawełna", "Grape": "Winogrona", "Grapes": "Winogrona", "Olive": "Oliwki", "Olives": "Oliwki", "Meadow": "Łąka", "Millet": "Proso", "Oilseedradish": "Poplon",
         "Poplar": "Topola", "Rice": "Ryż", "Rye": "Żyto", "Triticale": "Pszenżyto", "Pea": "Zielony groszek", "Silagemaize": "Kukurydza na kiszonkę",
-        "Green Beans": "Fasola Szparagowa", "Spinach": "Szpinak", "Sugarcane": "Trzcina Cukrowa",
-        "Sugar Cane": "Trzcina Cukrowa", "Parsnip": "Pasternak", "Parsnips": "Pasternak", "Carrot": "Marchew",
-        "Long Grain Rice": "Ryż Długoziarnisty", "Rice Long Grain": "Ryż długoziarnisty", "Ricelonggrain": "Ryż długoziarnisty",
+        "Green Beans": "Fasola szparagowa", "Spinach": "Szpinak", "Sugarcane": "Trzcina cukrowa",
+        "Sugar Cane": "Trzcina cukrowa", "Parsnip": "Pasternak", "Parsnips": "Pasternak", "Carrot": "Marchew",
+        "Long Grain Rice": "Ryż długoziarnisty", "Rice Long Grain": "Ryż długoziarnisty", "Ricelonggrain": "Ryż długoziarnisty",
         "Onion": "Cebula", "Onions": "Cebula", "Sorghum": "Sorgo", "Alfalfa": "Lucerna",
-        "Semolina": "Kasza Manna", "Grass": "Trawa", "Hay": "Siano", "Silage": "Kiszonka", "Straw": "Słoma",
+        "Semolina": "Kasza manna", "Grass": "Trawa", "Hay": "Siano", "Silage": "Kiszonka", "Straw": "Słoma",
         "Chaff": "Sieczka", "Wood Chips": "Zrębki", "Manure": "Obornik", "Slurry": "Gnojowica", "Digestate": "Poferment",
         "Fallow": "Ugór",
         "Spelt": "Orkisz", "Mustard": "Gorczyca", "Flax": "Len", "Vetch": "Wyka", "Vetchrye": "Wyka z żytem",
         "Mustardcover": "Gorczyca na międzyplon", "Fieldgrass": "Trawa polowa",
+        "Banana": "Banany", "Bananas": "Banany", "Coffeecherries": "Owoce kawowca", "Coffee Cherries": "Owoce kawowca",
         // English titles from mod maps' l10n (e.g. Castile and León).
         "Forage Poplar": "Topola pastewna", "Teff": "Teff (miłka abisyńska)", "Lavender": "Lawenda", "Mint": "Mięta",
         "Thyme and Rosemary": "Tymianek i rozmaryn", "Apple": "Jabłka", "Orange": "Pomarańcze", "Cherry": "Czereśnie",

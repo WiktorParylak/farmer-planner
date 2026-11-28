@@ -2462,6 +2462,7 @@ const CROP_NAMES = {
     "Fallow": "Brache",
     "Spelt": "Dinkel", "Mustard": "Senf", "Flax": "Flachs", "Vetch": "Wicke", "Vetchrye": "Wicke mit Roggen",
     "Mustardcover": "Senf als Zwischenfrucht", "Fieldgrass": "Ackergras",
+    "Banana": "Bananen", "Bananas": "Bananen", "Coffeecherries": "Kaffeekirschen", "Coffee Cherries": "Kaffeekirschen",
     "Forage Poplar": "Futterpappel", "Teff": "Teff (Zwerghirse)", "Lavender": "Lavendel", "Mint": "Minze",
     "Thyme and Rosemary": "Thymian und Rosmarin", "Apple": "Äpfel", "Orange": "Orangen", "Cherry": "Kirschen",
     "Lemon": "Zitronen", "Quince": "Quitten", "Acorn": "Eicheln", "Chestnut": "Kastanien", "Almond (kernel)": "Mandeln",
