@@ -147,6 +147,20 @@ docs/                          logo i screenshoty do README
 - Tłumaczenia: `TRANSLATIONS` (`en` / `pl` / `de`) w `translations.js` + `translations-de.js`, funkcja `t(key)`, atrybuty `data-i18n` w HTML. Każdy nowy tekst w UI — klucz we **wszystkich trzech** językach (`APP_LANGUAGES` w `renderer.js`); brakujący klucz DE spada na EN. Są też `MONTH_/CROP_NAME_/ANIMAL_SPECIES_/PRODUCTION_FILLTYPE_TRANSLATIONS`.
 - Skrypty w `tools/` powielają parsery z `renderer.js` (regex zamiast DOMParser) — zmiana schematu parsowania w jednym miejscu wymaga zmiany w drugim.
 
+### Farmer Planner Link: komenda `fplDiagnostics` (do zrobienia w grze)
+
+Po co: odczyt gleby Precision Farming (pH, azot, próbki) na żywo i potwierdzenie, gdzie gra trzyma finanse dnia (`farm.stats.finances`).
+Kod moda ich nie zna (PF w zipie jest skompilowany), więc komenda wypisuje do logu, co jest w pamięci gry. Tylko czyta.
+
+1. `node tools/build-link-mod.js` → skopiuj `build-cache/link-mod/FS25_FarmerPlannerLink.zip` do folderu `mods` gry.
+2. Włącz konsolę deweloperską: w `My Games\FarmingSimulator2025\game.xml` w `<development>` ustaw `<controls>true</controls>` (przy zamkniętej grze).
+3. Wczytaj zapis z aktywnymi modami `FS25_FarmerPlannerLink` i `FS25_precisionFarming`, na farmie z co najmniej jednym własnym polem (najlepiej po pobraniu próbek gleby).
+4. Otwórz konsolę klawiszem `~` (tylda; drugie naciśnięcie = pole do wpisywania komend), wpisz `fplDiagnostics` i Enter.
+5. Zamknij grę i z `My Games\FarmingSimulator2025\log.txt` skopiuj wszystkie linie zaczynające się od `[FarmerPlannerLink]` (od `diagnostics 3.0.0.0` do `diagnostics done`).
+6. Wklej je Claude'owi w sesji: na ich podstawie powstaje odczyt gleby PF na żywo (plan 7.6, następna wersja Linka) i ewentualna poprawka finansów w `history.xml`.
+
+Jeśli w `modSettings/FS25_FarmerPlannerLink/savegameN/live.xml` jest atrybut `errors="…"`, wklej go też — to części moda, które w grze nie zadziałały.
+
 ## Instalator
 
 - `installer/Setup.cs` (C# 5, WPF) + `installer/Window.xaml` (wczytywany w runtime przez `XamlReader`), kompilowane przez
