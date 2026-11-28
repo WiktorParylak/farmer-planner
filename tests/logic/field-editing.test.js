@@ -267,3 +267,21 @@ test('editing: the bulk bar sets sown and tillage on the selected cards only', a
     [a, b].forEach(x => assert.deepStrictEqual([byId(x.id).state, byId(x.id).tillage], ['Planted', 'noTill'], 'field ' + x.id));
     assert.deepStrictEqual([byId(c.id).state, byId(c.id).tillage], [c.state, c.tillage], 'an unselected field keeps its own');
 });
+
+test('editing: the sowing month can come first, the crops sown in it go on top and keep it', async () => {
+    await freshFarm();
+    const idx = getCurrentFarm().fields.findIndex(f => !f.crop);
+    openFieldModal(idx, 'crop');
+    const sow = () => document.querySelector('.field-view-sow');
+    assert.strictEqual([...sow().options].filter(o => o.value).length, 12, 'no crop yet: every month');
+    await setInput('.field-view-sow', 'OCTOBER');
+    const groups = [...document.querySelectorAll('.field-view-crop optgroup')];
+    assert.strictEqual(groups.length, 2);
+    const first = [...groups[0].querySelectorAll('option')].map(o => o.value);
+    assert.ok(first.includes('Wheat') && first.every(c => cropSownIn(c, 'OCTOBER')), first.join());
+    await setInput('.field-view-crop', 'Wheat');
+    assert.deepStrictEqual([getCurrentFarm().fields[idx].crop, getCurrentFarm().fields[idx].sowingMonth], ['Wheat', 'OCTOBER']);
+    // A crop not sown in that month drops it.
+    await setInput('.field-view-crop', 'Maize');
+    assert.strictEqual(getCurrentFarm().fields[idx].sowingMonth, '');
+});

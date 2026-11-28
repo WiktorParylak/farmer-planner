@@ -5,6 +5,7 @@ All notable changes to Farmer Planner. Installers for every version are on the [
 ## 0.11.4 — unreleased
 
 **New**
+- **Sowing month first**: in the field window and the Edit cards the sowing month can be picked before the crop — with no crop yet it offers every month (the current one marked *now*), and the crop list then puts the crops sown in that month on top. Picking a crop keeps the month when the crop can be sown in it.
 - **Grassland from the map's crop files**: a crop that grows back after a cut and leaves a windrow (grass, meadows, a map's alfalfa or clover under any name) now counts as grassland — with *Cuts*, carried into the next season, as roughage in the feed planner — and the months it can be cut come from its growth table (base game grass: April, July, October). Farm settings list the grassland crops found. The feed planner and the crop generator count each grassland crop's own cuts a year.
 - **Cuts plan themselves**: a grassland field without cuts gets one for each month its crop is fully grown, for the hay, silage or grass the feed planner says the farm lacks most (or what it was for last season). A new season plans the same cuts again instead of leaving them empty. Changing a cut by hand keeps your plan; *Plan again* in the Cuts window makes a fresh one and keeps the cuts already made.
 - **The save ticks off more of the cuts**: besides mowing, fertilizer or manure, lime and rolling found in the save tick the next cut's checks. Mowing with no open cut left adds a cut, made that month, instead of being lost.

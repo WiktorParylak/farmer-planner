@@ -14,6 +14,7 @@ const VIEWS = {
     'plan-edit': `document.getElementById('edit-season-btn').click()`,
     'plan-crops-list': `document.getElementById('crops-toggle').click()`,
     'field-crop': `openFieldModal(0, 'crop')`,
+    'field-crop-month-first': `(() => { openFieldModal(getCurrentFarm().fields.findIndex(x => !x.crop), 'crop'); document.querySelector('.field-view-sow').value = 'OCTOBER'; const s = document.querySelector('.field-view-crop'); s.innerHTML = cropOptionsHtml('', t('selectPlaceholder'), false, 'OCTOBER'); s.size = 12; s.style.height = 'auto'; })()`,
     'field-work': `openFieldModal(0, 'work')`,
     'field-soil': `openFieldModal(0, 'soil')`,
     'field-history': `openFieldModal(0, 'history')`,
