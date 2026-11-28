@@ -385,6 +385,13 @@ function renderCutsModal() {
     const fromGame = escapeHtml(t('cutsFromGameHint'));
     // Month names come in capitals for the header; in a sentence Polish writes them in lower case.
     const monthWord = m => { const w = translateMonth(m).toLowerCase(); return currentLang === 'pl' ? w : w.charAt(0).toUpperCase() + w.slice(1); };
+    // How the meadow stands in the game right now (Farmer Planner Link).
+    const meadow = meadowLiveText(meadowLiveState(field, todayLiveFieldsById(farm)));
+    const liveEl = document.getElementById('cuts-live');
+    if (liveEl) {
+        liveEl.hidden = !meadow;
+        liveEl.innerHTML = meadow ? `<span class="live-link-dot" aria-hidden="true"></span> ${escapeHtml(meadow)}` : '';
+    }
     let html = '';
     cuts.forEach((c, i) => {
         const need = cutChecksNeeded(farm, field, cutsFieldIdx, i);

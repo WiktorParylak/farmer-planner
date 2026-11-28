@@ -195,3 +195,25 @@ test('grassland: the season summary counts the planned cuts per game field', () 
     ] };
     assert.deepStrictEqual(seasonSummaryPlannedCuts(farm), { Grass: 7 });
 });
+
+test('grassland: the meadow as the game has it (Farmer Planner Link\'s growth states), shown only', () => {
+    const saved = LIVE_CROP_STATES;
+    try {
+        LIVE_CROP_STATES = { GRASS: { cutState: 5, regrows: true, firstRegrowthState: 2, minHarvest: 3, maxHarvest: 4, windrow: 'GRASS_WINDROW' } };
+        const field = { number: '6', crop: 'Grass', cuts: [{ month: 'MAY', harvested: true }] };
+        const row = o => ({ 6: Object.assign({ id: '6', fruitType: 'GRASS', areaHa: 4, cutShare: null }, o) });
+        assert.deepStrictEqual(meadowLiveState(field, row({ growthState: 3, cutShare: 0.4 })), { kind: 'mowing', pct: 40 });
+        assert.deepStrictEqual(meadowLiveState(field, row({ growthState: 5 })), { kind: 'mown' });
+        assert.deepStrictEqual(meadowLiveState(field, row({ growthState: 4 })), { kind: 'ready' });
+        const growing = meadowLiveState(field, row({ growthState: 2 }));
+        assert.strictEqual(growing.kind, 'regrowing');
+        assert.strictEqual(growing.month, (cropFileRead('Grass').regrowAfter || {}).MAY || null, 'ready again from the crop file');
+        assert.strictEqual(meadowLiveState(field, row({ fruitType: 'WHEAT', growthState: 2 })), null, 'another crop in the game');
+        LIVE_CROP_STATES = {};
+        assert.strictEqual(meadowLiveState(field, row({ growthState: 5 })), null, 'without the link: nothing told');
+        assert.strictEqual(field.cuts[0].harvested, true, 'nothing ticked or changed');
+        assert.strictEqual(field.cuts.length, 1);
+    } finally {
+        LIVE_CROP_STATES = saved;
+    }
+});

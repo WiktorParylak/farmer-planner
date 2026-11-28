@@ -7947,6 +7947,22 @@ button.table-chip-toggle:hover {
   text-align: center;
 }
 
+/* How the meadow stands in the game now (Farmer Planner Link). */
+.cuts-live {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin: 0;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--color-primary-dark);
+}
+
+.cuts-live[hidden] {
+  display: none;
+}
+
 .cuts-timeline {
   display: flex;
   align-items: flex-start;

@@ -23,6 +23,8 @@ const VIEWS = {
     'work-window-catch': `openWorkModal(getCurrentFarm().fields.findIndex(f => f.catchCrop))`,
     'work-window': `openWorkModal(0)`,
     'cuts-window': `openCutsModal(getCurrentFarm().fields.findIndex(f => f.number === '6'))`,
+    // The meadow as Farmer Planner Link sees it in the game (stand-in data, put back after drawing).
+    'cuts-window-live': `(() => { const s = LIVE_CROP_STATES, f = todayLiveFieldsById; LIVE_CROP_STATES = { GRASS: { cutState: 5, regrows: true, firstRegrowthState: 2, minHarvest: 3, maxHarvest: 4, windrow: 'GRASS_WINDROW' } }; todayLiveFieldsById = () => ({ 6: { id: '6', fruitType: 'GRASS', growthState: 3, cutShare: 0.4, areaHa: 4 } }); openCutsModal(getCurrentFarm().fields.findIndex(x => x.number === '6')); LIVE_CROP_STATES = s; todayLiveFieldsById = f; })()`,
     'rotation': `document.querySelector('.sidebar-item[data-view="rotation"]').click()`,
     'yields-prices': `document.querySelector('.sidebar-item[data-view="yieldforecast"]').click()`,
     'yields-prices-past': `document.querySelector('.sidebar-item[data-view="yieldforecast"]').click(); document.querySelector('.yield-season-arrow[data-season]').click()`,

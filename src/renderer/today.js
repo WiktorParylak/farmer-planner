@@ -95,6 +95,41 @@ function todayMownLive(field, byId) {
     return !!shares && shares.length === gameFieldIds(field).length && shares.every(x => x.share >= LIVE_HARVEST_DONE);
 }
 
+// A meadow as the game has it now, from the crop's growth states that Farmer
+// Planner Link reports (LIVE_CROP_STATES) and the fields byId (live or saved),
+// or null: { kind: 'mowing', pct } | { kind: 'mown' } | { kind: 'regrowing',
+// month (ready again, or null) } | { kind: 'ready' }. Shown only, never stored.
+function meadowLiveState(field, byId) {
+    const st = LIVE_CROP_STATES[cropOrderKey(field.crop || '')];
+    if (!st || !st.regrows || !byId) return null;
+    const games = gameFieldIds(field).map(id => byId[id])
+        .filter(g => g && cropOrderKey(g.fruitType || '') === cropOrderKey(field.crop));
+    if (!games.length) return null;
+    const ha = g => g.areaHa || 1;
+    const total = games.reduce((s, g) => s + ha(g), 0);
+    // Part of each field cut: the mod's share while it mows, else from the state.
+    const cutPart = g => (g.cutShare != null ? g.cutShare : g.growthState === st.cutState ? 1 : 0);
+    const cut = games.reduce((s, g) => s + cutPart(g) * ha(g), 0) / total;
+    if (cut >= LIVE_HARVEST_DONE) return { kind: 'mown' };
+    if (cut > 0) return { kind: 'mowing', pct: Math.round(cut * 100) };
+    const growing = games.some(g => st.firstRegrowthState != null && st.minHarvest != null
+        && g.growthState >= st.firstRegrowthState && g.growthState < st.minHarvest);
+    if (!growing) return st.minHarvest != null && games.every(g => g.growthState >= st.minHarvest) ? { kind: 'ready' } : null;
+    // Ready again: the crop file's regrowth from the last cut made (this month if none is ticked).
+    const a = cropFileRead(field.crop);
+    const lastCut = (field.cuts || []).filter(c => c.harvested && c.month).pop();
+    const from = String((lastCut && lastCut.month) || getFarmCurrentMonth(getCurrentFarm()) || '').toUpperCase();
+    return { kind: 'regrowing', month: a && a.regrowAfter && from ? a.regrowAfter[from] || null : null };
+}
+
+// The meadow's state as words (Today, the cuts window), '' when there is none to tell.
+function meadowLiveText(state) {
+    if (!state) return '';
+    if (state.kind === 'mowing') return t('meadowMowing').replace('{pct}', state.pct);
+    if (state.kind === 'regrowing') return state.month ? t('meadowRegrowingUntil').replace('{month}', translateMonth(state.month)) : t('meadowRegrowing');
+    return t(state.kind === 'mown' ? 'meadowMown' : 'meadowReady');
+}
+
 // A field ticked "sown" by hand (or carried on by its rotation) may still grow
 // something else in the game. With the save at hand, harvest only when the
 // game fields of the row grow the planned crop, until the last of them is
@@ -145,7 +180,11 @@ function todayFieldGroups(farm) {
         if (!planted && sow === month) tasks.sow = t('work_sow');
         else if (isSowingOverdue(field, month)) tasks.late = t('work_sow');
         if (planted && !cut && sow && cal[sow] && fieldInHarvestWindow(field, month) && todayGrowsPlannedCrop(field, saveById)) tasks.harvest = todayHarvestText(field, saveById);
-        if (isCutCrop(field.crop) && fieldCutDue(field, month) && !todayMownLive(field, saveById)) tasks.mow = t('cutDueNow');
+        if (isCutCrop(field.crop) && fieldCutDue(field, month) && !todayMownLive(field, saveById)) {
+            // Nothing to mow while it grows back; under way, how far it got.
+            const meadow = meadowLiveState(field, saveById);
+            if (!meadow || meadow.kind !== 'regrowing') tasks.mow = meadow && meadow.kind === 'mowing' ? meadowLiveText(meadow) : t('cutDueNow');
+        }
         if (isCutCrop(field.crop)) Object.assign(tasks, todayCutWork(farm, field, idx, month));
         if (planted && !cut && fieldHarvestState(field, ctx.month, ctx.saveById, ctx.yearPassed) === 'harvested' && !fieldCatchStillOn(field, ctx.month, ctx.saveById)) tasks.finish = t('today_finish');
         // Weeds on an unsown field belong to what grows there now, not the planned crop.
