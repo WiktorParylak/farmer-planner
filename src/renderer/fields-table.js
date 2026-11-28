@@ -598,8 +598,9 @@ function renderFieldModal() {
     const choice = (cls, label, current, options) => `<div class="settings-field"><span>${label}</span><div class="tillage-switch field-view-switch" role="group" aria-label="${escapeHtml(label)}">${options.map(([v, text, mod]) => `<button type="button" class="tillage-switch-option tillage-switch-option--${mod} ${cls}${current === v ? ' is-active' : ''}" data-value="${v}" aria-pressed="${current === v}">${text}</button>`).join('')}</div></div>`;
     const identity = fieldViewIdentityHtml(farm, field, num, name);
     tabs.crop += section(t('fieldViewCrop'), `<div class="field-view-crop-grid">
-        ${sel('field-view-crop', t('thCrop'), cropOptionsHtml(field.crop, t('selectPlaceholder'), false, field.sowingMonth || ''))}
+        ${sel('field-view-crop', t('thCrop'), cropOptionsHtml(field.crop, t('selectPlaceholder')))}
         ${sel('field-view-sow', t('thSowingMth'), generateMonthOptionsHtml(field.crop, field.sowingMonth))}
+        ${sowPickChipsHtml(field.sowingMonth, field.crop)}
         ${choice('field-view-state', t('thState'), field.state === 'Planted' ? 'Planted' : 'To Plant', [['To Plant', t('toPlant'), 'plowed'], ['Planted', t('planted'), 'notill']])}
         ${choice('field-view-tillage', t('thTillage'), field.tillage || '', [['plowed', t('tillagePlowed'), 'plowed'], ['noTill', t('tillageNoTill'), 'notill']])}
     </div><p class="settings-hint">${t('fieldViewCropHint')}</p>${fieldMoistureLineHtml(field, farm)}${fieldHarvestLineHtml(field, idx, farm)}${fieldFinishHtml(farm, field, idx)}`);
@@ -885,6 +886,15 @@ window.openFieldModal = function (idx, tab) {
         const idx = fieldModalIdx;
         const field = farm && (farm.fields || [])[idx];
         if (!field) return;
+        const pick = e.target.closest('.sow-pick-chip');
+        if (pick) {
+            const before = JSON.parse(JSON.stringify(farm.fields));
+            field.crop = pick.dataset.crop;
+            migrateFieldKeys(farm, before, farm.fields);
+            saveFarmData(farm);
+            rerenderKeepingFocus(renderFieldModal, modal.querySelector('.modal-content'));
+            return;
+        }
         const stateBtn = e.target.closest('.field-view-state');
         if (stateBtn) {
             field.state = stateBtn.dataset.value;
@@ -2104,16 +2114,29 @@ function isCatchCropChoice(crop) {
 }
 
 // onlyCatch: list just the catch crops (a saved choice outside it stays listed).
-// With a sowing month picked: the crops sown in it first, the rest below.
-function cropOptionsHtml(selected, emptyLabel, onlyCatch = false, month = '') {
+function cropOptionsHtml(selected, emptyLabel, onlyCatch = false) {
     const crops = AVAILABLE_CROPS.filter(c => !onlyCatch || isCatchCropChoice(c));
     if (selected && !crops.includes(selected)) crops.push(selected);
-    const opt = c => `<option value="${escapeHtml(c)}" ${selected === c ? 'selected' : ''}>${escapeHtml(translateCropName(c))}</option>`;
-    const html = `<option value="">${emptyLabel}</option>`;
-    const fits = month ? crops.filter(c => cropSownIn(c, month)) : [];
-    if (!fits.length) return html + crops.map(opt).join('');
-    return html + `<optgroup label="${escapeHtml(t('cropsSownIn').replace('{month}', translateMonth(month)))}">${fits.map(opt).join('')}</optgroup>`
-        + `<optgroup label="${escapeHtml(t('cropsOther'))}">${crops.filter(c => !fits.includes(c)).map(opt).join('')}</optgroup>`;
+    let html = `<option value="">${emptyLabel}</option>`;
+    crops.forEach(c => {
+        html += `<option value="${escapeHtml(c)}" ${selected === c ? 'selected' : ''}>${escapeHtml(translateCropName(c))}</option>`;
+    });
+    return html;
+}
+
+// Month first: with a sowing month and no crop yet, the crops sown in that
+// month as chips to pick from (the crop list still has them all). '' otherwise.
+function sowPickChipsHtml(month, crop) {
+    if (!month || crop) return '';
+    const fits = AVAILABLE_CROPS.filter(c => cropSownIn(c, month));
+    // Month names come in capitals for the menus; in a sentence Polish writes them in lower case.
+    const low = translateMonth(month).toLowerCase();
+    const word = currentLang === 'pl' ? low : low.charAt(0).toUpperCase() + low.slice(1);
+    if (!fits.length) return `<p class="settings-hint sow-pick">${escapeHtml(t('cropsSownInNone').replace('{month}', word))}</p>`;
+    return `<div class="sow-pick" role="group" aria-label="${escapeHtml(t('cropsSownIn').replace('{month}', word))}">
+        <span class="sow-pick-label">${escapeHtml(t('cropsSownIn').replace('{month}', word))}</span>
+        <div class="gen-crop-chips">${fits.map(c => `<button type="button" class="rotation-area-chip sow-pick-chip" style="--crop-color:${rotationCropColor(c)}" data-crop="${escapeHtml(c)}">${escapeHtml(translateCropName(c))}</button>`).join('')}</div>
+    </div>`;
 }
 
 // Builds one editable field as a self-contained "tile" — a <tr> holding a
@@ -2189,7 +2212,7 @@ function buildFieldEditCard(field, opts) {
     const isNew = !!opts.isNew;
     const isSplit = !!opts.isSplit;
 
-    const cropOptions = cropOptionsHtml(field.crop, t('selectPlaceholder'), false, field.sowingMonth || '');
+    const cropOptions = cropOptionsHtml(field.crop, t('selectPlaceholder'));
     const catchCropOptions = cropOptionsHtml(field.catchCrop, t('catchCropNone'), true);
 
     const monthOptions = generateMonthOptionsHtml(isNew ? '' : field.crop, isNew ? null : field.sowingMonth);
@@ -2237,6 +2260,7 @@ function buildFieldEditCard(field, opts) {
                             <select class="edit-input field-sow" onchange="onSowChange(this)">${monthOptions}</select>
                         </div>
                     </div>
+                    <div class="fc-sow-pick">${sowPickChipsHtml(isNew ? '' : field.sowingMonth, field.crop)}</div>
                     <div class="field-card-row field-card-row--grid field-card-row--catch">
                         <div class="fc-cell">
                             <span class="fc-label" title="${t('catchCropHint')}">${t('thCatchCrop')}</span>
@@ -2308,13 +2332,28 @@ window.onCropChange = function (selectEl) {
     const row = selectEl.closest('tr');
     const sow = row.querySelector('.field-sow'), month = sow.value;
     sow.innerHTML = generateMonthOptionsHtml(selectEl.value, !selectEl.value || cropSownIn(selectEl.value, month) ? month : null);
+    updateSowPick(row);
 };
 
-// The month first: the crop list puts the crops sown in it on top.
+// The month first: chips of the crops sown in it, under the card's selects.
 window.onSowChange = function (selectEl) {
-    const crop = selectEl.closest('tr').querySelector('.field-crop');
-    crop.innerHTML = cropOptionsHtml(crop.value, t('selectPlaceholder'), false, selectEl.value);
+    updateSowPick(selectEl.closest('tr'));
 };
+
+function updateSowPick(row) {
+    const box = row && row.querySelector('.fc-sow-pick');
+    if (box) box.innerHTML = sowPickChipsHtml(row.querySelector('.field-sow').value, row.querySelector('.field-crop').value);
+}
+
+// A chip picks the crop as the list would (change event: mirrored to the
+// other selected cards like a pick in the list).
+if (fieldsBody) fieldsBody.addEventListener('click', e => {
+    const chip = isEditMode && e.target.closest('.fc-sow-pick .sow-pick-chip');
+    if (!chip) return;
+    const sel = chip.closest('tr').querySelector('.field-crop');
+    sel.value = chip.dataset.crop;
+    sel.dispatchEvent(new Event('change', { bubbles: true }));
+});
 
 window.onCatchCropChange = function (selectEl) {
     const row = selectEl.closest('tr');

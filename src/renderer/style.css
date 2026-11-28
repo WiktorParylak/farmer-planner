@@ -9901,6 +9901,48 @@ button.field-open.has-callout .field-number-chip {
   font-size: var(--fs-sm);
 }
 
+/* Month first: the crops sown in the picked month, as chips to pick from. */
+.sow-pick {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.sow-pick-label {
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--color-ink-soft);
+}
+
+.sow-pick-chip {
+  font: inherit;
+  font-size: var(--fs-sm);
+  color: var(--color-ink);
+  border-top: 0;
+  border-right: 0;
+  border-bottom: 0;
+  cursor: pointer;
+}
+
+.sow-pick-chip:hover {
+  box-shadow: 0 0 0 1px var(--color-primary);
+}
+
+.sow-pick-chip:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--color-primary-soft);
+}
+
+.field-view-crop-grid > .sow-pick {
+  grid-column: 1 / -1;
+  margin-top: 0;
+}
+
+.fc-sow-pick:empty {
+  display: none;
+}
+
 .rotation-area-chip {
   padding: 2px 9px;
   border-left: 4px solid var(--crop-color, transparent);
