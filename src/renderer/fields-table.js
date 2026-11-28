@@ -663,6 +663,7 @@ function renderFieldModal() {
                 <span>${t('fertPlanColOrg')}</span>
                 <span class="fertplan-input-wrap"><input type="number" min="0" step="5" class="field-view-fert" data-key="orgN" value="${d.orgRate > 0 ? d.orgRate : ''}" placeholder="0"><span class="supply-unit">${kgN}</span></span>
             </label>
+            ${fertOrgVolHtml(d, fmt)}
             <p class="details-category field-view-fert-result"><span>${t('fertPlanColMineralN')}</span><span class="details-category-value">${status}</span></p>
             <label class="fertplan-field fertplan-checkbox-field">
                 <span>${t('fertPlanManureApplied')}</span>

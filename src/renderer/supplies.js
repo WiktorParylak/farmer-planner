@@ -362,6 +362,19 @@ function setFertPlanValue(planKey, key, raw) {
     saveSupplyRates(r);
 }
 
+// How much manure, slurry or digestate brings the organic nitrogen, per ha and
+// for the field ('' without organic nitrogen). Fertilization plan and field window.
+function fertOrgVolHtml(d, num) {
+    if (!(d.orgRate > 0)) return '';
+    const row = (label, perHa) => `<span><span class="fertplan-org-vol-label">${t(label)}</span> ${num(perHa)} l/ha <span class="supply-sub">${num(perHa * d.area)} l</span></span>`;
+    return `<div class="fertplan-org-vol">
+        <span class="fertplan-org-vol-hint">${t('fertPlanOrgVolHint')}</span>
+        ${row('suppliesOrgManure', d.orgVol.manure)}
+        ${row('suppliesOrgSlurry', d.orgVol.slurry)}
+        ${row('suppliesOrgDigestate', d.orgVol.digestate)}
+    </div>`;
+}
+
 function renderFieldFertPlan(titleEl, bodyEl, planKey, soilKey, displayNumber, cropKey, area) {
     const rates = getSupplyRates();
     const d = computeFieldFertPlan(planKey, soilKey, cropKey, area, rates);
@@ -393,12 +406,7 @@ function renderFieldFertPlan(titleEl, bodyEl, planKey, soilKey, displayNumber, c
             <span>${t('fertPlanColOrg')}</span>
             <span class="fertplan-input-wrap"><input type="number" min="0" step="5" class="fertplan-org-input" value="${orgVal}" placeholder="0"><span class="supply-unit">${kgN}</span></span>
         </label>
-        ${d.orgRate > 0 ? `<div class="fertplan-org-vol">
-            <span class="fertplan-org-vol-hint">${t('fertPlanOrgVolHint')}</span>
-            <span><span class="fertplan-org-vol-label">${t('suppliesOrgManure')}</span> ${num(d.orgVol.manure)} l/ha <span class="supply-sub">${num(d.orgVol.manure * d.area)} l</span></span>
-            <span><span class="fertplan-org-vol-label">${t('suppliesOrgSlurry')}</span> ${num(d.orgVol.slurry)} l/ha <span class="supply-sub">${num(d.orgVol.slurry * d.area)} l</span></span>
-            <span><span class="fertplan-org-vol-label">${t('suppliesOrgDigestate')}</span> ${num(d.orgVol.digestate)} l/ha <span class="supply-sub">${num(d.orgVol.digestate * d.area)} l</span></span>
-        </div>` : ''}
+        ${fertOrgVolHtml(d, num)}
         <p class="details-category"><span>${t('fertPlanColMineralN')}</span><span class="details-category-value">${num(d.mineralRate)} ${kgN} · ${num(d.mineralRate * d.area)} kg</span></p>
         <p class="details-category"><span>${t('fertPlanColMineralL')}</span><span class="details-category-value">${num(d.mineralLitres)} ${t('suppliesSeedRateUnit')} · ${num(d.mineralLitres * d.area * d.buffer)} l</span></p>
         <p class="details-category"><span>${t('fertPlanColStatus')}</span><span class="details-category-value">${status}</span></p>

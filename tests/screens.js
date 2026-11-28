@@ -17,6 +17,7 @@ const VIEWS = {
     'field-crop-month-first': `(() => { openFieldModal(getCurrentFarm().fields.findIndex(x => !x.crop), 'crop'); document.querySelector('.field-view-sow').value = 'OCTOBER'; document.querySelector('.field-view-sow').closest('label').insertAdjacentHTML('afterend', sowPickChipsHtml('OCTOBER', '')); })()`,
     'field-work': `openFieldModal(0, 'work')`,
     'field-soil': `openFieldModal(0, 'soil')`,
+    'field-soil-nitrogen': `(() => { openFieldModal(0, 'soil'); document.querySelector('#field-modal-body .field-view-fert-target').closest('section').scrollIntoView({ block: 'start' }); })()`,
     'field-history': `openFieldModal(0, 'history')`,
     'field-shared-leased': `openFieldModal(getCurrentFarm().fields.findIndex(f => f.lease), 'crop')`,
     'field-work-catch': `openFieldModal(getCurrentFarm().fields.findIndex(f => f.catchCrop), 'work')`,

@@ -1665,6 +1665,12 @@ tbody tr:hover {
   color: var(--color-ink-soft);
 }
 
+/* The field total next to the rate, not under it. */
+.fertplan-org-vol .supply-sub {
+  display: inline;
+  margin-left: 8px;
+}
+
 .fertplan-org-vol-hint {
   font-family: var(--font-body);
   font-size: var(--fs-xs);
