@@ -434,7 +434,7 @@ const UI = {
     liveBadgeLiveHint: "Der Mod Farmer Planner Link sendet alle paar Sekunden den Feldzustand aus dem laufenden Spiel.",
     liveBadgeSaveHint: "Das Spiel sendet keine Live-Daten mehr — der Planer liest wieder den letzten Spielstand.",
     liveSettingsTitle: "Live-Daten aus dem Spiel (Mod Farmer Planner Link):",
-    liveSettingsHint: "Kopiere die Zip-Datei des Mods in deinen Mods-Ordner und aktiviere ihn beim Laden dieses Spielstands. Während du spielst, folgen Ertragsverluste, Betriebsmittelpreise mit der Wirtschaftsschwierigkeit, die Rezepte der Grundspiel-Produktionen und der Stand jeder Ernte in Was heute zu tun ist dem Spiel. Die Plantabelle und die Arbeitslisten ändern sich nur beim Speichern des Spiels, und ein Feld wechselt erst zur nächsten Frucht, wenn du es sagst. Der Mod liest das Spiel nur; die App schreibt nichts in den Spielordner.",
+    liveSettingsHint: "Kopiere die Zip-Datei des Mods in deinen Mods-Ordner und aktiviere ihn beim Laden dieses Spielstands. Während du spielst, folgen Ertragsverluste, Betriebsmittelpreise mit der Wirtschaftsschwierigkeit, die Rezepte der Grundspiel-Produktionen, die Feldfrüchte der Karte, der Stand jeder Ernte und Wiese, lose Ballen und Fahrsilos und die Vorhersage dem Spiel, und in den Spielständen fehlende Finanztage werden ergänzt. Die Plantabelle und die Arbeitslisten ändern sich nur beim Speichern des Spiels, und ein Feld wechselt erst zur nächsten Frucht, wenn du es sagst. Der Mod liest das Spiel nur; die App schreibt nichts in den Spielordner.",
     fieldsViewLabel: "Planansicht",
     fieldsViewTable: "Tabelle",
     fieldsViewTimeline: "Zeitleiste",
