@@ -49,7 +49,7 @@ function readMapCrops(careerSavegamePath, parseGrowthXml, formatName) {
         const ftRel = (cfg.match(/<fruitTypes\b[^>]*filename="([^"]+)"/) || [])[1];
         let listBody = '';
         if (ftRel) {
-            if (/^\$data\//i.test(ftRel)) return { ok: false, reason: 'basemap', modName };
+            if (/^\$data\//i.test(ftRel)) return { ok: false, reason: 'basemap', modName, baseList: /^\$data\/maps\/maps_fruitTypes\.xml$/i.test(ftRel) };
             const ftXml = stripComments(read(ftRel) || '');
             listBody = (ftXml.match(/<fruitTypes>([\s\S]*?)<\/fruitTypes>/) || [])[1] || '';
         } else {

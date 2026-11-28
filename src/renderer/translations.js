@@ -4946,7 +4946,7 @@ const CROP_NAME_TRANSLATIONS = {
         "Wheat": "Pszenica", "Barley": "Jęczmień", "Canola": "Rzepak", "Oat": "Owies", "Oats": "Owies", "Beans": "Fasola", "Greenrye": "Żyto na zielonkę",
         "Sunflower": "Słonecznik", "Soybean": "Soja", "Soybeans": "Soja", "Corn": "Kukurydza", "Maize": "Kukurydza", "Beetroot": "Burak czerwony", "Buckwheat": "Gryka",
         "Potato": "Ziemniaki", "Potatoes": "Ziemniaki", "Sugar Beet": "Burak cukrowy", "Sugarbeet": "Burak cukrowy", "Clover": "Koniczyna", "Greenbean": "Fasolka zielona",
-        "Cotton": "Bawełna", "Grape": "Winogrona", "Grapes": "Winogrona", "Olive": "Oliwki", "Olives": "Oliwki", "Meadow": "Łąka", "Millet": "Proso", "Oilseedradish": "Poplon",
+        "Cotton": "Bawełna", "Grape": "Winogrona", "Grapes": "Winogrona", "Olive": "Oliwki", "Olives": "Oliwki", "Meadow": "Łąka", "Millet": "Proso", "Oilseedradish": "Rzodkiew oleista",
         "Poplar": "Topola", "Rice": "Ryż", "Rye": "Żyto", "Triticale": "Pszenżyto", "Pea": "Zielony groszek", "Silagemaize": "Kukurydza na kiszonkę",
         "Green Beans": "Fasola szparagowa", "Spinach": "Szpinak", "Sugarcane": "Trzcina cukrowa",
         "Sugar Cane": "Trzcina cukrowa", "Parsnip": "Pasternak", "Parsnips": "Pasternak", "Carrot": "Marchew",

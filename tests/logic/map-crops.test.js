@@ -26,3 +26,20 @@ test('map crops: a list written into the map config counts, PF seed rates and de
         fs.rmSync(tmp, { recursive: true, force: true });
     }
 });
+
+test('map crops: a base game map grows the shared list and its meadow, no bananas or coffee', () => {
+    const tmp = fs.mkdtempSync(path.join(require('os').tmpdir(), 'fp-mapcrops-'));
+    const farm = getCurrentFarm();
+    try {
+        const game = path.join(tmp, 'FarmingSimulator2025');
+        fs.mkdirSync(path.join(game, 'savegame1'), { recursive: true });
+        const save = path.join(game, 'savegame1', 'careerSavegame.xml');
+        fs.writeFileSync(save, '<careerSavegame><settings><mapId>MapUS</mapId></settings></careerSavegame>');
+        loadFarmConfigs({ ...farm, saveGamePath: save });
+        assert.ok(AVAILABLE_CROPS.includes('Wheat') && AVAILABLE_CROPS.includes('Meadow') && AVAILABLE_CROPS.includes('Oilseedradish'), AVAILABLE_CROPS.join());
+        assert.ok(!AVAILABLE_CROPS.includes('Banana') && !AVAILABLE_CROPS.includes('Coffeecherries'), AVAILABLE_CROPS.join());
+    } finally {
+        loadFarmConfigs(farm);
+        fs.rmSync(tmp, { recursive: true, force: true });
+    }
+});

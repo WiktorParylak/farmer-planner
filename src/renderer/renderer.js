@@ -4015,7 +4015,7 @@ function loadFarmConfigs(farm) {
 
     // The map mod's own crop list (if the savegame points at a mod map):
     // decides which crops exist on this farm and their menu order.
-    let mapCropNames = null;
+    let mapCropNames = null, onBaseList = false;
     if (farm.saveGamePath) {
         const res = readMapCrops(farm.saveGamePath, parseCropGrowthXml, formatCropName);
         mapCropsInfo = res;
@@ -4033,6 +4033,12 @@ function loadFarmConfigs(farm) {
                 if (c.calendar) CROP_CALENDAR[c.name] = { ...(CROP_CALENDAR[c.name] || {}), ...c.calendar };
                 if (c.titles) MAP_CROP_TITLES[cropOrderKey(c.name)] = c.titles;
             });
+        } else if (res.reason === 'basemap' && (!res.modName || res.baseList)) {
+            // A base game map (or a mod map on the game's shared list) grows the
+            // shared list (data/maps/maps_fruitTypes.xml); each base map adds its
+            // meadow. Bananas, coffee and onions there belong to no map.
+            mapCropNames = res.modName ? [...BASE_CROP_ORDER] : [...BASE_CROP_ORDER, 'Meadow'];
+            onBaseList = true;
         }
     }
 
@@ -4070,7 +4076,9 @@ function loadFarmConfigs(farm) {
                 CROP_CALENDAR[cropName] = { ...(CROP_CALENDAR[cropName] || {}), ...imported[cropName] };
                 // A manually imported crop is on the map even if the mod's
                 // list couldn't be read or doesn't name it.
-                if (mapCropNames && !mapCropNames.some(n => cropOrderKey(n) === cropOrderKey(cropName))) mapCropNames.push(cropName);
+                // On a base map, base game crops the map doesn't grow stay off.
+                if (mapCropNames && !mapCropNames.some(n => cropOrderKey(n) === cropOrderKey(cropName))
+                    && !(onBaseList && Object.keys(DEFAULT_CROPS).some(n => cropOrderKey(n) === cropOrderKey(cropName)))) mapCropNames.push(cropName);
             });
         }
     } catch (e) { console.error('Bad crops_config.json for farm', farm.id, e); }
