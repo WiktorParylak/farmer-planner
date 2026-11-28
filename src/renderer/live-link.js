@@ -104,7 +104,7 @@ function parseLiveHead(root) {
         modVersion: root.getAttribute('modVersion') || '',
         mapTitle: (root.getAttribute('mapTitle') || '').trim(),
         errors: root.getAttribute('errors') || '',
-        time: time ? { dayTime: liveLinkNum(time, 'dayTime'), monotonicDay: liveLinkNum(time, 'monotonicDay'), period: liveLinkNum(time, 'period'), dayInPeriod: liveLinkNum(time, 'dayInPeriod') } : null,
+        time: time ? { dayTime: liveLinkNum(time, 'dayTime'), monotonicDay: liveLinkNum(time, 'monotonicDay'), period: liveLinkNum(time, 'period'), dayInPeriod: liveLinkNum(time, 'dayInPeriod'), daysPerPeriod: liveLinkNum(time, 'daysPerPeriod') } : null,
         weather: weatherEl ? {
             temperature: liveLinkNum(weatherEl, 'temperature'),
             isRaining: weatherEl.getAttribute('isRaining') === 'true',
@@ -254,7 +254,41 @@ function parseLiveAnimals(root) {
         period: liveLinkNum(e, 'period'),
         capped: e.getAttribute('capped') === 'true'
     })).filter(e => e.subType && e.mothers > 0 && e.period !== null);
-    return { session: root.getAttribute('session') || '', rev: parseInt(root.getAttribute('rev'), 10) || 0, barns, births };
+    return { session: root.getAttribute('session') || '', rev: parseInt(root.getAttribute('rev'), 10) || 0, barns, births, storage: parseLiveStorage(root) };
+}
+
+// animals.xml <storage>: { bales: [{ fillType, wrapped, count, litres,
+// fermenting, fermentingPct }], bunkers: [{ id, state, fillType, litres,
+// fermentingPct, compactedPct }] }, or null from a mod without it.
+function parseLiveStorage(root) {
+    const el = root.querySelector(':scope > storage');
+    if (!el) return null;
+    const bales = [...el.querySelectorAll(':scope > bales')].map(b => ({
+        fillType: String(b.getAttribute('fillType') || '').toUpperCase(),
+        wrapped: b.getAttribute('wrapped') === 'true',
+        count: liveLinkNum(b, 'count') || 0,
+        litres: liveLinkNum(b, 'litres') || 0,
+        fermenting: liveLinkNum(b, 'fermenting') || 0,
+        fermentingPct: liveLinkNum(b, 'fermentingPct')
+    })).filter(b => b.fillType && b.count > 0);
+    const bunkers = [...el.querySelectorAll(':scope > bunker')].map(b => ({
+        id: b.getAttribute('id') || '',
+        state: STORAGE_BUNKER_STATES[liveLinkNum(b, 'state')] || null,
+        fillType: String(b.getAttribute('fillType') || '').toUpperCase(),
+        litres: liveLinkNum(b, 'litres') || 0,
+        fermentingPct: liveLinkNum(b, 'fermentingPct'),
+        compactedPct: liveLinkNum(b, 'compactedPct')
+    })).filter(b => b.id);
+    return { bales, bunkers };
+}
+
+// The farm's loose bales and bunker silos as the running game has them, with
+// the game's days per month, or null. Shown only: farm.storage keeps the save's.
+function liveStorage(farm) {
+    if (!farm || !farm.saveGamePath || !autoSyncSetting(farm)) return null;
+    const live = readLiveLink(farm);
+    if (!live || !live.fresh || live.farmId !== gameFarmIdOf(farm) || !live.animals || !live.animals.storage) return null;
+    return Object.assign({ daysPerPeriod: (live.time && live.time.daysPerPeriod) || 1 }, live.animals.storage);
 }
 
 // Sums the birth log into farm.offspringCalibration. Each event counts once
@@ -511,6 +545,7 @@ function runLiveLinkTick() {
         const now = getAllFarms().find(f => f.id === liveLinkFarmId) || farm;
         if (applyLiveBirths(now, live.animals, live.session)) saveFarmData(now, { touch: false });
     }
+    if (animalsRev !== seen.animalsRev && live.animals && live.animals.storage && currentPlannerView === 'storage') openHubPanel('storage');
     if (fieldsRev !== seen.fieldsRev) {
         const now = getAllFarms().find(f => f.id === liveLinkFarmId) || farm;
         const stones = live.fields ? Object.keys(live.fields.stones).length > 0 : false;

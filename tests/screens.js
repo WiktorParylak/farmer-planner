@@ -40,6 +40,8 @@ const VIEWS = {
     'feed-plan-mixer': `showPlannerView('feedplan'); (document.querySelector('#hub-panel-body .mixer') || document.querySelector('#hub-panel-body .feed-ing-grid')).scrollIntoView({ block: 'start' })`,
     'feed-plan-bottom': `showPlannerView('feedplan'); (() => { const d = document.querySelector('#hub-panel-body .feed-settings'); d.open = true; setTimeout(() => document.querySelector('#hub-panel-body .feed-notes').scrollIntoView({ block: 'end' }), 50); })()`,
     'storage': `document.querySelector('.sidebar-item[data-view="storage"]').click()`,
+    // Loose bales and bunker silos live from Farmer Planner Link (stand-in data, put back after drawing).
+    'storage-live': `(() => { const f = liveStorage; liveStorage = () => ({ daysPerPeriod: 3, bales: [{ fillType: 'SILAGE', wrapped: true, count: 5, litres: 20000, fermenting: 2, fermentingPct: 60 }, { fillType: 'STRAW', wrapped: false, count: 3, litres: 6000, fermenting: 0, fermentingPct: null }], bunkers: [{ id: 'dev-bunker', state: 'closed', fillType: 'CHAFF', litres: 150000, fermentingPct: 25, compactedPct: 100 }] }); document.querySelector('.sidebar-item[data-view="storage"]').click(); liveStorage = f; })()`,
     'supplies': `setSetting('suppliesTab', 'seed'); document.querySelector('.sidebar-item[data-view="supplies"]').click()`,
     'supplies-fertilizer': `setSetting('suppliesTab', 'fert'); document.querySelector('.sidebar-item[data-view="supplies"]').click()`,
     'finance': `document.querySelector('.sidebar-item[data-view="finance"]').click()`,

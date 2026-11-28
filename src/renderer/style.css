@@ -7947,6 +7947,17 @@ button.table-chip-toggle:hover {
   text-align: center;
 }
 
+/* Storage panel: loose bales and bunker silos live from Farmer Planner Link. */
+.storage-live {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--color-primary-dark);
+}
+
 /* How the meadow stands in the game now (Farmer Planner Link). */
 .cuts-live {
   display: flex;

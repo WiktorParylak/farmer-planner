@@ -7,7 +7,8 @@
 --               the animal breeds, only when they changed
 -- The console command fplDiagnostics writes what Precision Farming and the
 -- farm's finances hold to the log, for the author (reads only).
---   animals.xml the farm's barns and herds and the births seen, only when they changed
+--   animals.xml the farm's barns and herds and the births seen, its loose bales
+--               and bunker silos (fermenting too), only when they changed
 --   history.xml one entry per finished game day (money by category, balance,
 --               loan, head count), kept across games for about two years
 --
@@ -922,6 +923,7 @@ function FPL:writeAnimals()
         put(doc, "i", k .. "#period", birth.period)
         put(doc, "b", k .. "#capped", birth.capped == true)
     end
+    self:safe("storage", self.addStorage, self, doc)
     local heads = 0
     for _, row in ipairs(rows) do
         heads = heads + (row.numAnimals or 0)
@@ -937,6 +939,101 @@ function FPL:writeAnimals()
     if writeDoc(dir .. "animals.xml", doc) then
         self.animalsSig = sig
         self.heartbeatTimer = FPL.HEARTBEAT_MS
+    end
+end
+
+---------------------------------------------------------------------------
+-- Loose bales and bunker silos of the farm, as they stand now. Bales in sheds
+-- come from the save: the shed's own list is not read.
+
+local function fillTypeName(index)
+    if type(index) == "string" then
+        return index
+    end
+    if index == nil or g_fillTypeManager == nil then
+        return nil
+    end
+    return call(g_fillTypeManager, "getFillTypeNameByIndex", index)
+end
+
+local function fraction(value)
+    local v = number(value)
+    if v == nil then
+        return nil
+    end
+    if v > 1 then
+        v = v / 100
+    end
+    return math.max(0, math.min(1, v))
+end
+
+function FPL:addStorage(doc)
+    local farmId = self:getFarmId()
+    local mission = g_currentMission
+    -- Bales by fill type, wrapped or not: count, litres, fermenting and how far.
+    local groups, order = {}, {}
+    local items = mission.itemSystem ~= nil and mission.itemSystem.itemsToSave or {}
+    for _, entry in pairs(items) do
+        local bale = type(entry) == "table" and (entry.item or entry) or nil
+        if type(bale) == "table" and bale.fillLevel ~= nil and call(bale, "getOwnerFarmId") == farmId then
+            local name = fillTypeName(bale.fillType)
+            local litres = number(bale.fillLevel) or 0
+            if name ~= nil and litres > 0 then
+                local wrapped = (number(bale.wrappingState) or 0) >= 0.99
+                local key = name .. (wrapped and "|w" or "|")
+                local g = groups[key]
+                if g == nil then
+                    g = { fillType = name, wrapped = wrapped, count = 0, litres = 0, fermenting = 0, progress = 0 }
+                    groups[key] = g
+                    table.insert(order, key)
+                end
+                g.count = g.count + 1
+                g.litres = g.litres + litres
+                if bale.isFermenting == true then
+                    g.fermenting = g.fermenting + 1
+                    g.progress = g.progress + (fraction(bale.fermentingPercentage) or 0)
+                end
+            end
+        end
+    end
+    table.sort(order)
+    for i, key in ipairs(order) do
+        local g = groups[key]
+        local k = string.format("%s.storage.bales(%d)", ROOT, i - 1)
+        put(doc, "s", k .. "#fillType", g.fillType)
+        put(doc, "b", k .. "#wrapped", g.wrapped)
+        put(doc, "i", k .. "#count", g.count)
+        put(doc, "i", k .. "#litres", math.floor(g.litres + 0.5))
+        if g.fermenting > 0 then
+            put(doc, "i", k .. "#fermenting", g.fermenting)
+            put(doc, "i", k .. "#fermentingPct", math.floor(g.progress / g.fermenting * 100))
+        end
+    end
+    -- Bunker silos: state (0 filling, 1 covered, 2 fermented, 3 opened), what is in them.
+    local n = 0
+    local placeables = mission.placeableSystem ~= nil and mission.placeableSystem.placeables or {}
+    for _, placeable in pairs(placeables) do
+        local spec = type(placeable) == "table" and placeable.spec_bunkerSilo or nil
+        local silo = spec ~= nil and spec.bunkerSilo or nil
+        if silo ~= nil and call(placeable, "getOwnerFarmId") == farmId then
+            local state = number(silo.state) or 0
+            local k = string.format("%s.storage.bunker(%d)", ROOT, n)
+            n = n + 1
+            put(doc, "s", k .. "#id", tostring(call(placeable, "getUniqueId") or placeable.uniqueId or ""))
+            put(doc, "i", k .. "#state", state)
+            put(doc, "s", k .. "#fillType", fillTypeName(state >= 2 and silo.outputFillType or silo.inputFillType))
+            put(doc, "i", k .. "#litres", math.floor((number(silo.fillLevel) or 0) + 0.5))
+            if state == 1 then
+                local pct = fraction(silo.fermentingPercent)
+                if pct ~= nil then
+                    put(doc, "i", k .. "#fermentingPct", math.floor(pct * 100))
+                end
+            end
+            local compacted = fraction(silo.compactedPercent)
+            if compacted ~= nil then
+                put(doc, "i", k .. "#compactedPct", math.floor(compacted * 100))
+            end
+        end
     end
 end
 

@@ -260,7 +260,8 @@ function devStorage() {
         totals: {
             WHEAT: { silo: 42000 }, BARLEY: { silo: 18000 }, CANOLA: { silo: 9000 }, SILAGE: { bunker: 240000, bale: 28000 },
             STRAW: { bale: 60000 }, MINERAL_FEED: { pallet: 1500 }, SEEDS: { pallet: 2000 }
-        }
+        },
+        looseBales: { SILAGE: 28000 }
     };
 }
 
