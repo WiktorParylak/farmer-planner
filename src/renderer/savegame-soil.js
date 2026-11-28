@@ -5,13 +5,15 @@
 //                                           PF soilTypeIndex 1..4; bit 4 = sampled)
 //   <map>.i3d  gameplay/fields/fieldNN/polygonPoints   field outlines (no margins)
 //   <map>.i3d  InfoLayer "farmlands"        farmland id per pixel -> field id
-// The map is found from careerSavegame.xml <mapId> ("FS25_Solek.SampleModMap"
-// -> mods/FS25_Solek, unpacked folder or .zip). Base-game maps live inside the
-// game's archives and aren't supported.
+// The map is found from careerSavegame.xml <mapId>: a map mod
+// ("FS25_Solek.SampleModMap" -> mods/FS25_Solek, unpacked folder or .zip) or a
+// base game map ("MapUS" -> data/maps/mapUS, unpacked in the game's install
+// folder). DLC maps ("pdlc_….…") come packed in .dlc files and can't be read.
 const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
 const { locateMod } = require('./mod-locator');
+const { findGameInstall } = require('./game-install');
 
 // --- Map source: an unpacked mod folder or a mod .zip -----------------------
 // Reads only the central directory and the requested entries (map mods can be
@@ -233,38 +235,68 @@ const PH_OPTIMAL_STATE = PH_OPTIMAL.map(v => Math.round((v - 4.375) / 0.125));
 // <limeUsage usagePerState="730">: litres per ha per 0.125 pH step.
 const LIME_L_PER_STATE = 730;
 
+// --- The save's map -------------------------------------------------------------
+// Open for reading: { ok, mod (close it), modName, i3d, mapSize, mapRel(ref) }
+// or { ok:false, reason, modName }. mapRel turns a file the i3d names into a
+// path inside the source: "$data/…" from the game's folder, anything else next
+// to the i3d.
+function openSaveMap(careerSavegamePath, career) {
+    const mapId = (career.match(/<mapId>([^<]+)<\/mapId>/) || [])[1];
+    if (!mapId) return { ok: false, reason: 'nomapid' };
+    let mod = null, modName, cfgRel;
+    if (mapId.indexOf('.') < 0) {
+        // Base game map: "MapUS" -> data/maps/mapUS/mapUS.xml (folder name, any case).
+        modName = mapId;
+        const install = findGameInstall(path.dirname(path.dirname(careerSavegamePath)));
+        if (!install) return { ok: false, reason: 'noinstall', modName };
+        let folder = null;
+        try { folder = fs.readdirSync(path.join(install, 'data', 'maps')).find(f => f.toLowerCase() === mapId.toLowerCase()); } catch { /* none */ }
+        if (!folder) return { ok: false, reason: 'nomap', modName };
+        mod = openMod(path.dirname(install), path.basename(install));
+        cfgRel = `data/maps/${folder}/${folder}.xml`;
+    } else {
+        modName = mapId.split('.')[0];
+        if (/^pdlc_/i.test(modName)) return { ok: false, reason: 'dlcmap', modName };
+        const modsDir = locateMod(careerSavegamePath, modName);
+        mod = modsDir ? openMod(modsDir, modName) : null;
+        if (!mod) return { ok: false, reason: 'nomod', modName };
+        const modDesc = (mod.read('modDesc.xml') || '').toString('utf-8');
+        cfgRel = (modDesc.match(/<map\b[^>]*configFilename="([^"]+)"/) || [])[1];
+    }
+    const ref = r => String(r).replace(/\\/g, '/').replace(/^\$/, '');
+    const cfg = cfgRel ? (mod.read(cfgRel) || '').toString('utf-8') : '';
+    const i3dRaw = (cfg.match(/<filename>\s*([^<\s]+)\s*<\/filename>/) || [])[1];
+    const i3dRel = i3dRaw ? ref(i3dRaw) : null;
+    const i3dBuf = i3dRel ? mod.read(i3dRel) : null;
+    if (!i3dBuf) { mod.close(); return { ok: false, reason: 'nomap', modName }; }
+    const i3dDir = path.posix.dirname(i3dRel);
+    return {
+        ok: true, mod, modName,
+        i3d: i3dBuf.toString('utf-8'),
+        mapSize: parseFloat((cfg.match(/<map\b[^>]*\swidth="([\d.]+)"/) || [])[1]) || 2048,
+        mapRel: r => (String(r).startsWith('$') ? ref(r) : path.posix.join(i3dDir, ref(r)))
+    };
+}
+
 // --- Main entry ---------------------------------------------------------------
 // Returns { ok:true, mapTitle, fields: { "<fieldId>": { ha, counts:[4 soils] } } }
 // or { ok:false, reason } with reason one of nopath | nosave | nomapid |
-// nomod | nomap | nofields | nosoil | parse.
+// noinstall | dlcmap | nomod | nomap | nofields | nosoil | parse.
 function readFieldSoilFromSave(careerSavegamePath) {
     let mod = null;
     try {
         if (!careerSavegamePath || !fs.existsSync(careerSavegamePath)) return { ok: false, reason: 'nosave' };
         const saveDir = path.dirname(careerSavegamePath);
         const career = fs.readFileSync(careerSavegamePath, 'utf-8');
-        const mapId = (career.match(/<mapId>([^<]+)<\/mapId>/) || [])[1];
         const mapTitle = (career.match(/<mapTitle>([^<]+)<\/mapTitle>/) || [])[1] || '';
-        if (!mapId || mapId.indexOf('.') < 0) return { ok: false, reason: 'nomapid' };
-
-        const modName = mapId.split('.')[0];
-        const modsDir = locateMod(careerSavegamePath, modName);
-        mod = modsDir ? openMod(modsDir, modName) : null;
-        if (!mod) return { ok: false, reason: 'nomod', modName };
-
-        const modDesc = (mod.read('modDesc.xml') || '').toString('utf-8');
-        const cfgRel = (modDesc.match(/<map\b[^>]*configFilename="([^"]+)"/) || [])[1];
-        const cfg = cfgRel ? (mod.read(cfgRel) || '').toString('utf-8') : '';
-        const i3dRel = (cfg.match(/<filename>\s*([^<\s]+)\s*<\/filename>/) || [])[1];
-        const i3dBuf = i3dRel ? mod.read(i3dRel) : null;
-        if (!i3dBuf) return { ok: false, reason: 'nomap', modName };
-        const i3d = i3dBuf.toString('utf-8');
-        const mapSize = parseFloat((cfg.match(/<map\b[^>]*\swidth="([\d.]+)"/) || [])[1]) || 2048;
-        const i3dDir = path.posix.dirname(i3dRel.replace(/\\/g, '/'));
+        const map = openSaveMap(careerSavegamePath, career);
+        if (!map.ok) return map;
+        mod = map.mod;
+        const { modName, i3d, mapSize, mapRel } = map;
 
         const fields = readFieldPolygons(i3d);
         const flFile = infoLayerFile(i3d, 'farmlands');
-        const farmlands = flFile ? readLayer(mod, path.posix.join(i3dDir, flFile)) : null;
+        const farmlands = flFile ? readLayer(mod, mapRel(flFile)) : null;
         if (!fields.length || !farmlands) return { ok: false, reason: 'nofields', modName };
 
         // The savegame copy is the live one (and carries the "sampled" bit);
@@ -273,7 +305,7 @@ function readFieldSoilFromSave(careerSavegamePath) {
         let soil = fs.existsSync(saveSoil) ? decodeGrle(fs.readFileSync(saveSoil)) : null;
         if (!soil) {
             const soilFile = infoLayerFile(i3d, 'soilMap');
-            soil = soilFile ? readLayer(mod, path.posix.join(i3dDir, soilFile)) : null;
+            soil = soilFile ? readLayer(mod, mapRel(soilFile)) : null;
         }
         if (!soil) return { ok: false, reason: 'nosoil', modName };
 
@@ -380,25 +412,13 @@ function readFarmlandAreas(careerSavegamePath, farmId = '1') {
         const saveDir = path.dirname(careerSavegamePath);
         const career = fs.readFileSync(careerSavegamePath, 'utf-8');
         const mapId = (career.match(/<mapId>([^<]+)<\/mapId>/) || [])[1];
-        if (!mapId || mapId.indexOf('.') < 0) return { ok: false, reason: 'nomapid' };
-
-        const modName = mapId.split('.')[0];
-        const modsDir = locateMod(careerSavegamePath, modName);
-        mod = modsDir ? openMod(modsDir, modName) : null;
-        if (!mod) return { ok: false, reason: 'nomod', modName };
-
-        const modDesc = (mod.read('modDesc.xml') || '').toString('utf-8');
-        const cfgRel = (modDesc.match(/<map\b[^>]*configFilename="([^"]+)"/) || [])[1];
-        const cfg = cfgRel ? (mod.read(cfgRel) || '').toString('utf-8') : '';
-        const i3dRel = (cfg.match(/<filename>\s*([^<\s]+)\s*<\/filename>/) || [])[1];
-        const i3dBuf = i3dRel ? mod.read(i3dRel) : null;
-        if (!i3dBuf) return { ok: false, reason: 'nomap', modName };
-        const i3d = i3dBuf.toString('utf-8');
-        const mapSize = parseFloat((cfg.match(/<map\b[^>]*\swidth="([\d.]+)"/) || [])[1]) || 2048;
-        const i3dDir = path.posix.dirname(i3dRel.replace(/\\/g, '/'));
+        const map = openSaveMap(careerSavegamePath, career);
+        if (!map.ok) return map;
+        mod = map.mod;
+        const { modName, i3d, mapSize, mapRel } = map;
 
         const flFile = infoLayerFile(i3d, 'farmlands');
-        const farmlands = flFile ? readLayer(mod, path.posix.join(i3dDir, flFile)) : null;
+        const farmlands = flFile ? readLayer(mod, mapRel(flFile)) : null;
         if (!farmlands) return { ok: false, reason: 'nofields', modName };
 
         const counts = {};

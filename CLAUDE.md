@@ -120,7 +120,8 @@ src/renderer/afc-editor.js      edytor AFC: krzywe pobierania/produkcji ras w an
 src/renderer/afc-editor-core.js logika edytora AFC bez DOM-u: parsowanie krzywych, podmiana tylko linii <key>, zapis do zipa z kopią
 src/renderer/news.js            aktualności z farmerplanner.pl/news.json: okno przy starcie, przycisk na ekranie startowym, ankiety (PO mod-manager.js)
 src/renderer/style.css         style
-src/renderer/savegame-soil.js  gleby pól z Precision Farming (parsowanie GRLE)
+src/renderer/savegame-soil.js  gleby pól z Precision Farming (parsowanie GRLE); mapa z moda albo mapa podstawowa z folderu instalacji (mapy DLC są zaszyfrowane)
+src/renderer/game-install.js   folder instalacji gry (log.txt gry, biblioteki Steama, domyślne foldery) — tam leżą rozpakowane mapy podstawowe data/maps/mapUS…
 src/renderer/map-crops.js      uprawy i kalendarz z moda mapy
 src/renderer/mod-locator.js    szukanie folderów modów (gameSettings.xml, FSG Mod Assistant)
 src/renderer/mod-files.js      czytanie plików z modów (folder/zip)

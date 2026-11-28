@@ -896,7 +896,7 @@ const UI = {
     fieldSoilImportMissing: "Auf der Karte nicht gefunden (unverändert): {list}.",
     fieldSoilImportArea: "Fläche weicht vom Kartenumriss ab: {list}.",
     fieldSoilImportFail: "Böden konnten nicht aus dem Spiel gelesen werden ({reason}).",
-    fieldSoilImportReasons: {"nosave":"Spielstand-Datei nicht gefunden","nomapid":"keine Karte in careerSavegame.xml","nomod":"Karten-Mod {mod} in keinem Mod-Ordner gefunden (Standard, gameSettings-Überschreibung oder Mod-Assistant-Sammlungen)","nomap":"Kartendatei in {mod} nicht gefunden","nofields":"Karte hat keine Feldumrisse / Grundstücksebene","nosoil":"keine Bodenkarte (ist Precision Farming aktiv?)","parse":"Fehler beim Lesen der Datei"},
+    fieldSoilImportReasons: {"nosave":"Spielstand-Datei nicht gefunden","noinstall":"Installationsordner des Spiels nicht gefunden (von dort wird die Grundspiel-Karte {mod} gelesen)","dlcmap":"DLC-Karten ({mod}) sind vom Spiel verpackt und lassen sich nicht lesen","nomapid":"keine Karte in careerSavegame.xml","nomod":"Karten-Mod {mod} in keinem Mod-Ordner gefunden (Standard, gameSettings-Überschreibung oder Mod-Assistant-Sammlungen)","nomap":"Kartendatei in {mod} nicht gefunden","nofields":"Karte hat keine Feldumrisse / Grundstücksebene","nosoil":"keine Bodenkarte (ist Precision Farming aktiv?)","parse":"Fehler beim Lesen der Datei"},
     suppliesSoilHint: "Lege die Bodenart in der Feldansicht fest, oder für alle Felder unter Einstellungen → Planer.",
     suppliesTitle: "Einkauf für die Saison",
     suppliesCostTotal: "Gesamt",
