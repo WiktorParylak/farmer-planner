@@ -111,7 +111,7 @@ src/renderer/tramlines.js      narzędzie ścieżek technologicznych: widok, bib
 src/renderer/tramlines-worker.js proces potomny (fork, ELECTRON_RUN_AS_NODE): wycinanie, wklejanie, kopie mapy owoców
 src/renderer/tramlines-core.js kodeki GDM / PNG / XCF (wspólne dla workera i renderera)
 src/renderer/map-scale.js      narzędzie skalowania mapy ×2: widok, wybór plików (PO tramlines.js)
-src/renderer/map-scale-worker.js proces potomny: lista map, odczyt warstw, kopia + skalowanie do Documents\Farmer Planner\maps\<mapa>\{backup,scaled}\<data>\
+src/renderer/map-scale-worker.js proces potomny: lista map (mody i mapy podstawowe z data/maps instalacji gry), odczyt warstw, kopia + skalowanie do Documents\Farmer Planner\maps\<mapa>\{backup,scaled}\<data>\
 src/renderer/map-scale-core.js strumieniowe skalowanie GDM / GRLE / PNG (paskami, mapy 4x do 32768²); ponowne kodowanie 1:1 daje pliki gry bajt w bajt
 src/renderer/mod-manager.js     menedżer modów: biblioteki (foldery modów jak kolekcje FSG Mod Assistant), lista modów z ikonami, problemy, porównanie z zapisem, ModHub (PO map-scale.js)
 src/renderer/mod-library-core.js logika menedżera bez DOM-u: mod-libraries.json, skan modDesc, problemy, gameSettings.xml, kopiowanie/przenoszenie, import FSG, lista ModHuba

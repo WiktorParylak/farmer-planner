@@ -36,6 +36,7 @@ All notable changes to Farmer Planner. Installers for every version are on the [
 
 **Fixed**
 - **Soils from Precision Farming on the base game maps**: *Load from the game* (and the pH and nitrogen from PF) now works on Riverbend Springs, Hutan Pantai and Zielonka too — the app finds the game's install folder (from the game's log, Steam's libraries or the usual folders) and reads the map there. DLC maps come packed by the game and still can't be read; the app now says so instead of looking for a map mod.
+- **Map scaling on the base game maps**: Riverbend Springs, Zielonka and Hutan Pantai are on the tool's map list too, read from the game's install folder (only read: the scaled files go to Documents as always, ready to go into a copy of the map packed as a mod). Tramlines needed nothing: they only use the save's files and work on every map.
 - **Fattening sells before the first young**: the breeding planner's *Fattening* could suggest keeping the animals past their first young when feed was cheap.
 - **AnimalFoodCalculator also scales what the animals give**: milk, eggs, wool, manure and slurry are now multiplied by the mod's scale (e.g. × days per month in auto mode) the way the game does, and follow the curves of the mod's reference source, not just food, water and straw.
 - **No foreign breeds from AnimalFoodCalculator**: with the mod's own animals.xml as the reference, breeds the game hasn't loaded (alpacas, Charolais and other cows of other maps) no longer show up in Breed norms.

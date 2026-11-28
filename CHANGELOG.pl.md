@@ -36,6 +36,7 @@ Polska wersja listy zmian, pokazywana w aplikacji w oknie „Co nowego”. Wersj
 
 **Poprawki**
 - **Gleby z Precision Farming na mapach z gry podstawowej**: *Wczytaj z gry* (oraz pH i azot z PF) działa teraz także na Riverbend Springs, Hutan Pantai i Zielonce — aplikacja sama znajduje folder instalacji gry (z logu gry, bibliotek Steama albo typowych folderów) i czyta mapę stamtąd. Mapy z DLC gra trzyma w zaszyfrowanych paczkach i nadal nie da się ich odczytać; aplikacja mówi to wprost, zamiast szukać moda mapy.
+- **Skalowanie mapy dla map z gry podstawowej**: Riverbend Springs, Zielonka i Hutan Pantai są teraz na liście map narzędzia, czytane z folderu instalacji gry (tylko odczyt: przeskalowane pliki trafiają jak zawsze do Dokumentów, gotowe do kopii mapy spakowanej jako mod). Ścieżki technologiczne nie wymagały zmian: używają tylko plików zapisu i działają na każdej mapie.
 - **Tucz sprzedaje przed pierwszym przychówkiem**: *Tucz* w planerze hodowli przy taniej paszy mógł proponować trzymanie zwierząt po pierwszym przychówku.
 - **AnimalFoodCalculator skaluje też to, co dają zwierzęta**: mleko, jaja, wełna, obornik i gnojowica są teraz mnożone przez mnożnik moda (np. × dni w miesiącu w trybie auto) tak jak w grze i idą za krzywymi wybranego w modzie źródła, nie tylko pasza, woda i słoma.
 - **Bez obcych ras z AnimalFoodCalculator**: gdy źródłem jest własny animals.xml moda, rasy, których gra nie wczytała (alpaki, krowy Charolaise i inne z cudzych map), nie pojawiają się już w Normach rasy.

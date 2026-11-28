@@ -52,10 +52,26 @@ function readText(mod, rel) {
     return b ? b.toString('utf-8') : null;
 }
 
-// modDesc.xml -> { title, config } when the mod is a map.
-function mapOfMod(mod) {
+// The base game maps, unpacked in the game's install folder (data/maps/mapUS…):
+// no modDesc, the config is <name>.xml beside the i3d.
+const BASE_MAP_TITLES = { mapus: 'Riverbend Springs', mapeu: 'Zielonka', mapas: 'Hutan Pantai' };
+
+// A base map names its own files from the game's root ("$data/maps/mapUS/data/
+// dem.png"): that path inside the map's folder, else the reference as it is.
+function localRef(ref, name) {
+    const r = String(ref || '').replace(/\\/g, '/');
+    const prefix = ('$data/maps/' + name + '/').toLowerCase();
+    return r.toLowerCase().startsWith(prefix) ? { rel: r.slice(prefix.length), root: true } : { rel: r, root: false };
+}
+
+// modDesc.xml -> { title, config } when the mod is a map; a base game map
+// (no modDesc) -> { title, config, base: true }.
+function mapOfMod(mod, name) {
     const desc = readText(mod, 'modDesc.xml');
-    if (!desc) return null;
+    if (!desc) {
+        const cfg = name && readText(mod, name + '.xml');
+        return cfg && /<map\b/.test(cfg) ? { title: BASE_MAP_TITLES[name.toLowerCase()] || name, config: name + '.xml', base: true } : null;
+    }
     const tag = (desc.match(/<map\b[^>]*\bconfigFilename="[^"]*"[^>]*>/) || [])[0];
     if (!tag) return null;
     const titleBlock = (desc.match(/<title>([\s\S]*?)<\/title>/) || [])[1] || '';
@@ -64,9 +80,21 @@ function mapOfMod(mod) {
 }
 
 const ops = {
-    // Every map mod in the given folders: [{ dir, name, title, zip }].
-    listMaps({ dirs }) {
-        const seen = new Set(), out = [];
+    // Every map mod in the given folders: [{ dir, name, title, zip }], then the
+    // base game's maps from baseDir (the install's data/maps), with base: true.
+    listMaps({ dirs, baseDir }) {
+        const seen = new Set(), out = [], base = [];
+        let baseNames = [];
+        try { baseNames = baseDir ? fs.readdirSync(baseDir, { withFileTypes: true }).filter(e => e.isDirectory()).map(e => e.name) : []; } catch (e) { /* no install */ }
+        baseNames.forEach(name => {
+            let mod = null;
+            try {
+                mod = openMod(baseDir, name);
+                const map = mod && mapOfMod(mod, name);
+                if (map && map.base) base.push({ dir: baseDir, name, title: map.title, zip: false, base: true });
+            } catch (err) { /* not a map */ }
+            finally { if (mod) mod.close(); }
+        });
         (dirs || []).forEach(dir => {
             let entries = [];
             try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch (e) { return; }
@@ -84,7 +112,7 @@ const ops = {
                 finally { if (mod) mod.close(); }
             });
         });
-        return out.sort((a, b) => a.title.localeCompare(b.title));
+        return [...out.sort((a, b) => a.title.localeCompare(b.title)), ...base.sort((a, b) => a.title.localeCompare(b.title))];
     },
 
     // The map's terrain and its scalable layer files.
@@ -92,23 +120,26 @@ const ops = {
         const mod = openMod(dir, name);
         if (!mod) fail('MS_NO_MOD');
         try {
-            const map = mapOfMod(mod);
+            const map = mapOfMod(mod, name);
             if (!map) fail('MS_NO_MAP');
             const cfg = readText(mod, map.config) || '';
-            const i3dRel = safeRel((cfg.match(/<filename>\s*([^<\s]+)\s*<\/filename>/) || [])[1] || '');
+            const i3dRef = localRef((cfg.match(/<filename>\s*([^<\s]+)\s*<\/filename>/) || [])[1] || '', name);
+            const i3dRel = safeRel(i3dRef.rel);
             const i3d = i3dRel && /\.i3d$/i.test(i3dRel) ? readText(mod, i3dRel) : null;
             if (!i3d) fail('MS_NO_I3D');
             const baseDir = path.posix.dirname(i3dRel);
+            const under = rel => (baseDir === '.' ? rel : path.posix.join(baseDir, rel));
             const terrain = (i3d.match(/<TerrainTransformGroup\b[^>]*>/) || [])[0] || '';
             const upp = parseFloat(attr(terrain, 'unitsPerPixel')) || 1;
             const demId = (attr(terrain, 'heightMapId') || '').match(/^\d+$/) ? attr(terrain, 'heightMapId') : null;
             const demTag = demId ? (i3d.match(new RegExp('<File\\b[^>]*\\bfileId="' + demId + '"[^>]*>')) || [])[0] : null;
-            const demRel = (safeRel(demTag ? path.posix.join(baseDir, (attr(demTag, 'filename') || '').replace(/\\/g, '/')) : path.posix.join(baseDir, 'data/dem.png')) || '').toLowerCase();
+            const demRef = demTag ? localRef(attr(demTag, 'filename') || '', name) : { rel: 'data/dem.png', root: false };
+            const demRel = (safeRel(demRef.root ? demRef.rel : under(demRef.rel)) || '').toLowerCase();
             // Layers can sit anywhere under the map folder (data/, data/density/,
             // data/fieldGround/…); the height map is whatever the terrain names.
             const files = [];
             let demW = 0;
-            mod.listAll(baseDir.toLowerCase() + '/').sort().forEach(low => {
+            mod.listAll(baseDir === '.' ? '' : baseDir.toLowerCase() + '/').sort().forEach(low => {
                 const base = path.posix.basename(low);
                 const dem = low === demRel;
                 if (!dem && !LAYER_RE.test(base)) return;

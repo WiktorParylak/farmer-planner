@@ -1399,6 +1399,8 @@ const UI = {
     msDone: "{n} Dateien skaliert",
     msDoneHint: "Kopiere den Inhalt des Ordners mit den skalierten Dateien in den Mod-Ordner {mod} und behalte die Unterordner bei.",
     msDoneZip: "Kopiere den Inhalt des Ordners mit den skalierten Dateien in das Mod-Archiv {mod} und behalte die Unterordner bei.",
+    msBaseMap: "Grundspiel",
+    msDoneBase: "Das ist eine Grundspiel-Karte: Lass den Spielordner ({mod}) unverändert und lege die skalierten Dateien mit ihren Ordnern in eine Kopie der Karte, die als Mod gepackt ist.",
     msDoneI3d: "{i3d} liegt bei, mit unitsPerPixel {from} → {to}.",
     msNewSave: "Bestehende Spielstände behalten ihre Ebenen in der alten Auflösung: Skaliere sie unter Spielstand oder starte einen neuen Spielstand auf der skalierten Karte.",
     msOpenScaled: "Skalierte öffnen",
