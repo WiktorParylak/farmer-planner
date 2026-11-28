@@ -455,12 +455,15 @@ function buildDevFarm({ pl }) {
         daysPerPeriod: 3,
         gameDay: 23,
         dayMinutes: 600,
-        // Rain from 16:00 for 3 hours (two entries in a row), then sun.
+        // Rain from 16:00 for 3 hours (two entries in a row), then two dry days and rain again.
         forecast: [
             { type: "SUN", startDay: 23, startMin: 360, minutes: 600 },
             { type: "RAIN", startDay: 23, startMin: 960, minutes: 120 },
             { type: "RAIN", startDay: 23, startMin: 1080, minutes: 60 },
-            { type: "CLOUDY", startDay: 23, startMin: 1140, minutes: 300 }
+            { type: "CLOUDY", startDay: 23, startMin: 1140, minutes: 300 },
+            { type: "SUN", startDay: 24, startMin: 0, minutes: 1440 },
+            { type: "CLOUDY", startDay: 25, startMin: 0, minutes: 1440 },
+            { type: "RAIN", startDay: 26, startMin: 300, minutes: 600 }
         ],
         devMarket: devMarket(),
         // What the link mod would report: the game's yield multiplier per fruit

@@ -97,6 +97,13 @@ function parseLiveHead(root) {
     }
     const time = root.querySelector(':scope > time');
     const weatherEl = root.querySelector(':scope > weather');
+    // The forecast in farm.forecast's shape (readGameData): times in game minutes.
+    const forecast = [...root.querySelectorAll(':scope > forecast > instance')].map(el => ({
+        type: String(el.getAttribute('typeName') || '').toUpperCase(),
+        startDay: parseInt(el.getAttribute('startDay'), 10),
+        startMin: Math.round((liveLinkNum(el, 'startDayTime') || 0) / 60000),
+        minutes: Math.round((liveLinkNum(el, 'duration') || 0) / 60000)
+    })).filter(f => f.type && isFinite(f.startDay));
     return {
         session: root.getAttribute('session') || '',
         counter: parseInt(root.getAttribute('counter'), 10) || 0,
@@ -104,7 +111,8 @@ function parseLiveHead(root) {
         modVersion: root.getAttribute('modVersion') || '',
         mapTitle: (root.getAttribute('mapTitle') || '').trim(),
         errors: root.getAttribute('errors') || '',
-        time: time ? { dayTime: liveLinkNum(time, 'dayTime'), monotonicDay: liveLinkNum(time, 'monotonicDay'), period: liveLinkNum(time, 'period'), dayInPeriod: liveLinkNum(time, 'dayInPeriod'), daysPerPeriod: liveLinkNum(time, 'daysPerPeriod') } : null,
+        forecast: root.querySelector(':scope > forecast') ? forecast : null,
+        time: time ? { day: liveLinkNum(time, 'day'), dayTime: liveLinkNum(time, 'dayTime'), monotonicDay: liveLinkNum(time, 'monotonicDay'), period: liveLinkNum(time, 'period'), dayInPeriod: liveLinkNum(time, 'dayInPeriod'), daysPerPeriod: liveLinkNum(time, 'daysPerPeriod') } : null,
         weather: weatherEl ? {
             temperature: liveLinkNum(weatherEl, 'temperature'),
             isRaining: weatherEl.getAttribute('isRaining') === 'true',
@@ -280,6 +288,18 @@ function parseLiveStorage(root) {
         compactedPct: liveLinkNum(b, 'compactedPct')
     })).filter(b => b.id);
     return { bales, bunkers };
+}
+
+// The forecast with the game's clock now, from the running game when the
+// Link is live, else from the last save: { list, gameDay, dayMinutes } or null.
+// Shown only, never stored.
+function todayForecastSource(farm) {
+    const live = farm && farm.saveGamePath && autoSyncSetting(farm) ? readLiveLink(farm) : null;
+    if (live && live.fresh && live.forecast && live.time && live.time.day > 0) {
+        return { list: live.forecast, gameDay: live.time.day, dayMinutes: Math.floor((live.time.dayTime || 0) / 60000), live: true };
+    }
+    if (!farm || !Array.isArray(farm.forecast) || !farm.gameDay) return null;
+    return { list: farm.forecast, gameDay: farm.gameDay, dayMinutes: farm.dayMinutes || 0, live: false };
 }
 
 // The farm's loose bales and bunker silos as the running game has them, with

@@ -336,9 +336,11 @@ function todayBarnIssueText(issue) {
 const TODAY_WEATHER_HOURS = 24;
 const TODAY_WET_WEATHER = ['RAIN', 'SNOW', 'HAIL', 'THUNDER', 'STORM'];
 function todayWetWeather(farm) {
-    const list = farm && farm.forecast;
-    if (!Array.isArray(list) || !list.length || !farm.gameDay) return null;
-    const now = farm.gameDay * 1440 + (farm.dayMinutes || 0);
+    const src = typeof todayForecastSource === 'function' ? todayForecastSource(farm)
+        : (farm && farm.gameDay ? { list: farm.forecast, gameDay: farm.gameDay, dayMinutes: farm.dayMinutes || 0 } : null);
+    const list = src && src.list;
+    if (!Array.isArray(list) || !list.length) return null;
+    const now = src.gameDay * 1440 + (src.dayMinutes || 0);
     const spells = [];
     list.forEach(f => {
         if (!TODAY_WET_WEATHER.some(w => f.type.includes(w))) return;
@@ -350,6 +352,54 @@ function todayWetWeather(farm) {
     const spell = spells.find(sp => sp.end > now && sp.start < now + TODAY_WEATHER_HOURS * 60);
     if (!spell) return null;
     return { type: spell.type, inHours: Math.max(0, (spell.start - now) / 60), hours: (spell.end - Math.max(spell.start, now)) / 60 };
+}
+
+// The forecast day by day from today: [{ day (0 = today), type (the wettest of
+// the day, else the longest), wet }], as far as it reaches, and how many dry
+// days come before the first wet one (dry = the whole list when none is wet).
+function todayForecastDays(farm) {
+    const src = typeof todayForecastSource === 'function' ? todayForecastSource(farm) : null;
+    if (!src || !Array.isArray(src.list) || !src.list.length) return null;
+    const byDay = {};
+    src.list.forEach(f => {
+        // A spell over midnight counts on each day it touches.
+        for (let m = f.startMin, d = f.startDay, left = Math.max(1, f.minutes); left > 0; d++, m = 0) {
+            const span = Math.min(left, 1440 - m);
+            const rel = d - src.gameDay;
+            if (rel >= 0 && (rel > 0 || m + span > src.dayMinutes)) {
+                const e = byDay[rel] || (byDay[rel] = { day: rel, type: f.type, len: 0, wet: false });
+                const wet = TODAY_WET_WEATHER.some(w => f.type.includes(w));
+                if ((wet && !e.wet) || (wet === e.wet && span > e.len)) { e.type = f.type; e.len = span; }
+                e.wet = e.wet || wet;
+            }
+            left -= span;
+        }
+    });
+    const days = Object.values(byDay).sort((a, b) => a.day - b.day);
+    if (!days.length) return null;
+    const firstWet = days.findIndex(d => d.wet);
+    return { days, dry: firstWet < 0 ? days.length : firstWet, live: !!src.live };
+}
+
+function todayForecastIcon(type) {
+    if (TODAY_WET_WEATHER.some(w => type.includes(w))) return todayWeatherIcon(type);
+    if (type.includes('FOG')) return 'fa-smog';
+    if (type.includes('CLOUD')) return 'fa-cloud';
+    return 'fa-sun';
+}
+
+// The strip of days with the dry spell in words, for hay and mowing.
+function todayForecastHtml(fc) {
+    const dryText = fc.dry === 0 ? t('todayForecastWetToday')
+        : t(fc.dry >= fc.days.length ? 'todayForecastDryAll' : 'todayForecastDry').replace('{n}', fc.dry);
+    const dayName = d => (d === 0 ? t('todayForecastToday') : t('todayForecastInDays').replace('{n}', d));
+    return `<div class="today-group today-forecast">
+        <h3 class="today-group-title"><i class="fa-solid fa-cloud-sun" aria-hidden="true"></i> ${t('todayForecastTitle')}
+            ${fc.live ? '<span class="live-link-dot" aria-hidden="true"></span>' : ''}</h3>
+        <p class="today-forecast-dry">${escapeHtml(dryText)}</p>
+        <div class="today-forecast-days">${fc.days.map(d => `<span class="today-forecast-day${d.wet ? ' is-wet' : ''}" title="${escapeHtml(dayName(d.day))}">
+            <i class="fa-solid ${todayForecastIcon(d.type)}" aria-hidden="true"></i><small>${escapeHtml(dayName(d.day))}</small></span>`).join('')}</div>
+    </div>`;
 }
 
 function todayWeatherIcon(type) {
@@ -447,6 +497,9 @@ function renderTodayPanel() {
             </span></div>
         </div>`;
     }
+    // The days ahead when there is something to mow, make hay of or harvest.
+    const forecastDays = ['harvest', 'mow'].some(k => groups[k].length) ? todayForecastDays(farm) : null;
+    if (forecastDays) body += todayForecastHtml(forecastDays);
     TODAY_GROUPS.forEach(g => {
         const items = groups[g.key];
         if (!items.length) return;

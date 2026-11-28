@@ -1,7 +1,7 @@
 -- Farmer Planner Link
 -- Tells the Farmer Planner app what a running game looks like, through three
 -- small files of its own in modSettings/FS25_FarmerPlannerLink/savegame<N>/:
---   live.xml    the heartbeat: time and weather, every 10 s
+--   live.xml    the heartbeat: time, weather and the forecast, every 10 s
 --   fields.xml  one row per owned field, only when something on them changed
 --   data.xml    the game's crop list, input prices, yield factors, recipes and
 --               the animal breeds, only when they changed
@@ -214,6 +214,25 @@ end
 
 local ROOT = "farmerPlannerLink"
 
+local function call(obj, method, ...)
+    if obj == nil or type(obj[method]) ~= "function" then
+        return nil
+    end
+    local ok, value = pcall(obj[method], obj, ...)
+    if ok then
+        return value
+    end
+    return nil
+end
+
+local function number(value)
+    if type(value) == "number" then
+        return value
+    end
+    return nil
+end
+
+
 ---------------------------------------------------------------------------
 -- live.xml
 
@@ -268,6 +287,49 @@ function FPL:addWeather(doc)
     end
     if weather.getGroundWetness ~= nil then
         put(doc, "f", k .. "#groundWetness", weather:getGroundWetness() or 0)
+    end
+    self:safe("forecast", self.addForecast, self, doc, weather)
+end
+
+-- The name of a weather object's type, as the save writes it (SUN, RAIN...).
+local function weatherTypeName(object)
+    if type(object) ~= "table" then
+        return nil
+    end
+    local index = object.weatherType
+    if type(index) == "string" then
+        return index
+    end
+    if index ~= nil and g_weatherTypeManager ~= nil then
+        local wt = call(g_weatherTypeManager, "getWeatherTypeByIndex", index)
+        if type(wt) == "table" and wt.name ~= nil then
+            return tostring(wt.name)
+        end
+    end
+    if index ~= nil and type(WeatherType) == "table" then
+        for name, value in pairs(WeatherType) do
+            if value == index and type(name) == "string" then
+                return name
+            end
+        end
+    end
+    return object.typeName
+end
+
+-- The forecast as environment.xml has it: type, start day, start (ms), length (ms).
+function FPL:addForecast(doc, weather)
+    local n = 0
+    for _, item in ipairs(weather.forecastItems or {}) do
+        local object = call(weather, "getWeatherObjectByIndex", item.season, item.objectIndex)
+        local name = weatherTypeName(object)
+        if name ~= nil and item.startDay ~= nil then
+            local k = string.format("%s.forecast.instance(%d)", ROOT, n)
+            n = n + 1
+            put(doc, "s", k .. "#typeName", string.upper(tostring(name)))
+            put(doc, "i", k .. "#startDay", item.startDay)
+            put(doc, "f", k .. "#startDayTime", number(item.startDayTime) or 0)
+            put(doc, "f", k .. "#duration", number(item.duration) or 0)
+        end
     end
 end
 
@@ -627,24 +689,6 @@ end
 -- EnhancedAnimalSystem's offspring table); animals.xml the farm's barns and
 -- herds, and a log of the births seen between two reads (the young per mother
 -- of this game with these mods, which no file says).
-
-local function call(obj, method, ...)
-    if obj == nil or type(obj[method]) ~= "function" then
-        return nil
-    end
-    local ok, value = pcall(obj[method], obj, ...)
-    if ok then
-        return value
-    end
-    return nil
-end
-
-local function number(value)
-    if type(value) == "number" then
-        return value
-    end
-    return nil
-end
 
 local function curveAt(curve, age)
     if type(curve) ~= "table" or type(curve.get) ~= "function" then
