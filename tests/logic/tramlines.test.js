@@ -57,3 +57,41 @@ test('tramlines: fields are picked by their outline, there is no "Fields from th
     assert.ok(!html.includes('tl-detect-map'));
     assert.ok(html.includes('tl-detect-ground'));
 });
+
+// The editor's Save: says it saved, and says why when it couldn't.
+test('tramlines: the editor confirms a save and explains a failed one', async () => {
+    const tmp = fs.mkdtempSync(path.join(require('os').tmpdir(), 'fp-tledit-'));
+    const keep = { editor: tl.editor, entries: tl.entries, save: tlCurrentSave, refresh: tlRefreshLibrary, notice: showNotice, zoom: tlZoomTo };
+    const notices = [];
+    try {
+        const file = path.join(tmp, 'set.json');
+        const entry = { name: 'set', file, mapSize: 4096, x: 100, y: 100, w: 4, h: 4 };
+        const editor = (f) => {
+            const rgba = new Uint8ClampedArray(8 * 8 * 4);
+            rgba[(3 * 8 + 3) * 4 + 3] = 255;
+            return { name: 'set', entry: { ...entry, file: f }, x: 96, y: 96, w: 8, h: 8, rgba, undo: [], mode: 'paint', dirty: true, canvas: null };
+        };
+        tlCurrentSave = () => ({ dir: tmp, name: 'savegame1', title: 'Test' });
+        tlRefreshLibrary = () => { tl.entries = [{ ...entry }]; };
+        tlZoomTo = () => {};
+        showNotice = async (title, body) => { notices.push(body); };
+        tl.editor = editor(file);
+        assert.strictEqual(await tlEditorSave(), true);
+        assert.ok(fs.existsSync(file) && fs.existsSync(path.join(tmp, 'set.png')), 'both files written');
+        assert.ok(!fs.existsSync(file + '.tmp'), 'no temporary file left');
+        assert.strictEqual(JSON.parse(fs.readFileSync(file, 'utf-8')).px, 1);
+        assert.ok(tl.editor.savedNote && !tl.editor.dirty);
+        assert.ok(tlEditorHtml(tlCurrentSave()).includes('tl-saved'), 'the panel says it saved');
+        assert.strictEqual(notices.length, 0);
+        // A folder that isn't there: a notice with the reason, nothing claimed saved.
+        tl.editor = editor(path.join(tmp, 'gone', 'set.json'));
+        assert.strictEqual(await tlEditorSave(), false);
+        assert.strictEqual(notices.length, 1);
+        assert.ok(/ENOENT/.test(notices[0]));
+        assert.ok(tl.editor.dirty && !tl.editor.savedNote, 'still unsaved');
+    } finally {
+        tl.editor = keep.editor; tl.entries = keep.entries;
+        tlCurrentSave = keep.save; tlRefreshLibrary = keep.refresh; showNotice = keep.notice; tlZoomTo = keep.zoom;
+        fs.rmSync(tmp, { recursive: true, force: true });
+    }
+});

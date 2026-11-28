@@ -10377,6 +10377,17 @@ button.field-open.has-callout .field-number-chip {
   margin: 0;
 }
 
+/* Tramline editor: the set was saved. */
+.tl-saved {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--color-primary-dark);
+}
+
 .tl-row {
   display: flex;
   flex-wrap: wrap;

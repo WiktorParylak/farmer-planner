@@ -1686,6 +1686,8 @@ const UI = {
     tlUndo: "Rückgängig",
     tlEditorSave: "Speichern",
     tlEditorEmpty: "Nichts mehr zu speichern — lösch den Satz lieber im Reiter Einfügen.",
+    tlEditorSaved: "Gespeichert: {name}.",
+    tlEditorSaveFailed: "Der Satz konnte nicht gespeichert werden: {err}\n\nPrüfe, ob in den Ordner Farmer Planner unter Dokumente geschrieben werden kann (OneDrive oder ein Virenscanner kann die Datei sperren), und versuche es erneut.",
     tlEditorDiscard: "Die bearbeiteten Fahrgassen sind nicht gespeichert. Änderungen verwerfen?",
     tlDiscard: "Verwerfen",
     tlGameDir: "Spielordner (Spielstände)",
