@@ -3,8 +3,10 @@
 -- small files of its own in modSettings/FS25_FarmerPlannerLink/savegame<N>/:
 --   live.xml    the heartbeat: time and weather, every 10 s
 --   fields.xml  one row per owned field, only when something on them changed
---   data.xml    input prices, yield factors, recipes and the animal breeds,
---               only when they changed
+--   data.xml    the game's crop list, input prices, yield factors, recipes and
+--               the animal breeds, only when they changed
+-- The console command fplDiagnostics writes what Precision Farming and the
+-- farm's finances hold to the log, for the author (reads only).
 --   animals.xml the farm's barns and herds and the births seen, only when they changed
 --
 -- It stays out of the game's way:
@@ -58,9 +60,11 @@ function FPL:loadMap(name)
     self.fruitQueries = {}
     self.errors = {}
     self.errorNames = {}
+    addConsoleCommand("fplDiagnostics", "Farmer Planner Link: writes what Precision Farming and the farm's finances hold to the log (read only).", "consoleDiagnostics", self)
 end
 
 function FPL:deleteMap()
+    removeConsoleCommand("fplDiagnostics")
     self.errors = nil                -- update does nothing until the next loadMap
     self.sweep = nil
     self.fieldState = nil
@@ -477,6 +481,7 @@ function FPL:writeData()
     self.slowRound = self.slowRound + 1
 
     local doc = newDoc()
+    self:safe("crops", self.addCrops, self, doc)
     self:safe("prices", self.addPrices, self, doc)
     append(doc, self.scaleItems or {})
     self:safe("productions", self.addProductions, self, doc)
@@ -637,6 +642,40 @@ local function curveAt(curve, age)
         return number(value)
     end
     return nil
+end
+
+-- The crops of the running game: the map's list as the game loaded it (DLC
+-- maps too, whose files the app can't read), with each crop's title in the
+-- game's language and the growth states the app needs to tell a mown meadow
+-- from a growing one.
+function FPL:addCrops(doc)
+    local root = ROOT .. ".crops"
+    if type(g_languageShort) == "string" then
+        put(doc, "s", root .. "#lang", g_languageShort)
+    end
+    for i, desc in ipairs(g_fruitTypeManager:getFruitTypes()) do
+        local k = string.format("%s.crop(%d)", root, i - 1)
+        put(doc, "s", k .. "#name", tostring(desc.name or ""))
+        local fillType = desc.fillType
+        if type(fillType) == "table" then
+            put(doc, "s", k .. "#fillType", tostring(fillType.name or ""))
+            if type(fillType.title) == "string" then
+                put(doc, "s", k .. "#title", fillType.title)
+            end
+        end
+        put(doc, "b", k .. "#allowsSeeding", desc.allowsSeeding ~= false)
+        put(doc, "i", k .. "#numGrowthStates", number(desc.numGrowthStates))
+        put(doc, "i", k .. "#minHarvest", number(desc.minHarvestingGrowthState))
+        put(doc, "i", k .. "#maxHarvest", number(desc.maxHarvestingGrowthState))
+        put(doc, "i", k .. "#cutState", number(desc.cutState))
+        put(doc, "b", k .. "#regrows", desc.regrows == true)
+        if desc.regrows == true then
+            put(doc, "i", k .. "#firstRegrowthState", number(desc.firstRegrowthState))
+        end
+        if desc.hasWindrow == true and type(desc.windrowName) == "string" then
+            put(doc, "s", k .. "#windrow", desc.windrowName)
+        end
+    end
 end
 
 -- Ages (months) the price curves are read at: every month while animals
@@ -882,6 +921,148 @@ function FPL:writeAnimals()
         self.animalsSig = sig
         self.heartbeatTimer = FPL.HEARTBEAT_MS
     end
+end
+
+---------------------------------------------------------------------------
+-- fplDiagnostics (console): what the app has no confirmed way to read yet,
+-- written to log.txt for the author: Precision Farming's maps (pH, nitrogen,
+-- soil, samples) and the farm's finance statistics. Reads only: of the
+-- methods, only get…AtWorldPos ones are called, each under pcall.
+
+local DIAG_LINE_KEYS = 12
+
+local function diagPrint(fmt, ...)
+    print("[FarmerPlannerLink] " .. string.format(fmt, ...))
+end
+
+local function diagValue(value)
+    local kind = type(value)
+    if kind == "number" or kind == "boolean" then
+        return tostring(value)
+    elseif kind == "string" then
+        return '"' .. string.sub(value, 1, 40) .. '"'
+    end
+    return kind
+end
+
+local function diagList(label, list)
+    table.sort(list)
+    if #list == 0 then
+        diagPrint("%s: (none)", label)
+    end
+    for i = 1, #list, DIAG_LINE_KEYS do
+        local part = {}
+        for j = i, math.min(i + DIAG_LINE_KEYS - 1, #list) do
+            table.insert(part, list[j])
+        end
+        diagPrint("%s: %s", label, table.concat(part, ", "))
+    end
+end
+
+-- The methods a table gets from its class chain (Class() puts them in __index).
+local function diagMethods(t)
+    local methods, seen = {}, {}
+    local mt = getmetatable(t)
+    for _ = 1, 8 do
+        if mt == nil or type(rawget(mt, "__index")) ~= "table" then
+            break
+        end
+        local index = rawget(mt, "__index")
+        for key, value in pairs(index) do
+            if type(value) == "function" and not seen[key] then
+                seen[key] = true
+                table.insert(methods, tostring(key))
+            end
+        end
+        mt = getmetatable(index)
+    end
+    return methods
+end
+
+-- A table's own fields (name=value or name:type) and its methods.
+local function diagDescribe(label, t)
+    if type(t) ~= "table" then
+        diagPrint("%s = %s", label, diagValue(t))
+        return
+    end
+    local fields = {}
+    for key, value in pairs(t) do
+        table.insert(fields, tostring(key) .. "=" .. diagValue(value))
+    end
+    diagList(label .. " fields", fields)
+    diagList(label .. " methods", diagMethods(t))
+end
+
+-- Calls the table's get…AtWorldPos methods at one point and logs what they return.
+local function diagReadAt(label, t, x, z)
+    for _, name in ipairs(diagMethods(t)) do
+        if string.match(name, "^get.*AtWorldPos") then
+            local results = { pcall(t[name], t, x, z) }
+            local out = {}
+            for i = 2, #results do
+                table.insert(out, diagValue(results[i]))
+            end
+            diagPrint("%s:%s(%.1f, %.1f) -> %s %s", label, name, x, z, results[1] and "ok" or "error", table.concat(out, ", "))
+        end
+    end
+end
+
+function FPL:consoleDiagnostics()
+    diagPrint("diagnostics %s, farm %d, map %s", FPL.modVersion, self:getFarmId(), tostring(g_currentMission.missionInfo.mapTitle or ""))
+
+    -- A point in the middle of the first owned field, for the sample reads.
+    local x, z
+    for _, field in ipairs(g_fieldManager:getFields()) do
+        local farmland = field.farmland
+        if farmland ~= nil and g_farmlandManager:getFarmlandOwner(farmland.id) == self:getFarmId() then
+            x, z = field:getCenterOfFieldWorldPosition()
+            if x ~= nil then
+                diagPrint("sample point: field %s at %.1f, %.1f (farmland %s)", tostring(field:getId()), x, z, tostring(farmland.id))
+                break
+            end
+        end
+    end
+
+    local pf = (FS25_precisionFarming ~= nil and FS25_precisionFarming.g_precisionFarming) or g_precisionFarming
+    if type(pf) ~= "table" then
+        diagPrint("Precision Farming: not loaded")
+    else
+        diagDescribe("pf", pf)
+        for key, value in pairs(pf) do
+            -- Its maps and anything else that is an object of its own.
+            if type(value) == "table" and getmetatable(value) ~= nil then
+                diagDescribe("pf." .. tostring(key), value)
+                if x ~= nil then
+                    diagReadAt("pf." .. tostring(key), value, x, z)
+                end
+            end
+        end
+    end
+
+    local farm = g_farmManager ~= nil and g_farmManager:getFarmById(self:getFarmId()) or nil
+    if farm == nil then
+        diagPrint("farm: not found")
+    else
+        diagPrint("balance %s", diagValue(call(farm, "getBalance")))
+        local stats = farm.stats
+        diagDescribe("farm.stats", stats)
+        if type(stats) == "table" then
+            diagDescribe("farm.stats.finances", stats.finances)
+            if type(stats.financesHistory) == "table" then
+                diagPrint("farm.stats.financesHistory: %d entries", #stats.financesHistory)
+                diagDescribe("farm.stats.financesHistory[1]", stats.financesHistory[1])
+            end
+        end
+        if FinanceStats ~= nil and type(FinanceStats.statNames) == "table" then
+            local names = {}
+            for _, name in ipairs(FinanceStats.statNames) do
+                local today = type(stats) == "table" and type(stats.finances) == "table" and stats.finances[name] or nil
+                table.insert(names, tostring(name) .. "=" .. diagValue(today))
+            end
+            diagList("FinanceStats.statNames (today)", names)
+        end
+    end
+    diagPrint("diagnostics done")
 end
 
 addModEventListener(FarmerPlannerLink)

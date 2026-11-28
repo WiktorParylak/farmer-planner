@@ -842,6 +842,7 @@ const UI = {
     confirm: "Bestätigen",
     stateToggleHint: "Klicken, um als gesät / nicht gesät zu markieren",
     cropsFromMapMod: "Feldfruchtliste und Reihenfolge automatisch aus der Karten-Mod {mod} gelesen.",
+    cropsFromLink: "Feldfruchtliste und Reihenfolge aus dem laufenden Spiel (Farmer Planner Link).",
     grasslandOnMap: "Grünland (mehrere Schnitte im Jahr): {list}.",
     cropsLoaded: "Feldfrucht/-früchte.",
     noCropsLoadedYet: "Noch keine Feldfrüchte geladen.",

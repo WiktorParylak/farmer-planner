@@ -4,8 +4,11 @@
 //   live.xml    heartbeat: time and weather, every ~10 s
 //   fields.xml  a row per owned field, with the attribute names of the game's own
 //               fields.xml plus stoneShare and cutShare; only when they change
-//   data.xml    input prices, yield factors, recipes and the animal breeds as the
-//               game has them (prices, dealer ages, EAS litters); only when they change
+//   data.xml    the game's crop list, input prices, yield factors, recipes and the
+//               animal breeds as the game has them (prices, dealer ages, EAS
+//               litters); only when they change
+// The crop list decides the farm's crops (loadFarmConfigs) on the map it came
+// from, even after the game closed: display and planning, not farm.fields.
 //   animals.xml the farm's barns and herds and the births seen; only when they change
 // Each names the session that wrote it, so what an earlier game left is ignored.
 // The live fields take the place of the save's in readSaveFields for what is only
@@ -141,7 +144,45 @@ function parseLiveData(root) {
             outputs: fills(r, 'output')
         })).filter(r => r.inputs.length || r.outputs.length)
     })).filter(p => p.filename && p.recipes.length);
-    return { session: root.getAttribute('session') || '', rev: parseInt(root.getAttribute('rev'), 10) || 0, prices, harvestScale, productions, animals: parseLiveAnimalTypes(root) };
+    return { session: root.getAttribute('session') || '', rev: parseInt(root.getAttribute('rev'), 10) || 0, prices, harvestScale, productions, animals: parseLiveAnimalTypes(root), crops: parseLiveCrops(root) };
+}
+
+// data.xml's <crops>: the running game's crop list, { lang, list: [{ name,
+// fillType, title, allowsSeeding, numGrowthStates, minHarvest, maxHarvest,
+// cutState, regrows, firstRegrowthState, windrow }] } in the game's order, or
+// null. Decoration foliage is never grown on a field.
+function parseLiveCrops(root) {
+    const el = root.querySelector(':scope > crops');
+    if (!el) return null;
+    const list = [...el.querySelectorAll(':scope > crop')].map(c => ({
+        name: String(c.getAttribute('name') || '').toUpperCase(),
+        fillType: String(c.getAttribute('fillType') || '').toUpperCase(),
+        title: (c.getAttribute('title') || '').trim(),
+        allowsSeeding: c.getAttribute('allowsSeeding') !== 'false',
+        numGrowthStates: liveLinkNum(c, 'numGrowthStates'),
+        minHarvest: liveLinkNum(c, 'minHarvest'),
+        maxHarvest: liveLinkNum(c, 'maxHarvest'),
+        cutState: liveLinkNum(c, 'cutState'),
+        regrows: c.getAttribute('regrows') === 'true',
+        firstRegrowthState: liveLinkNum(c, 'firstRegrowthState'),
+        windrow: c.getAttribute('windrow') ? String(c.getAttribute('windrow')).toUpperCase() : null
+    })).filter(c => c.name && !/^DECO/.test(c.name));
+    return list.length ? { lang: (el.getAttribute('lang') || '').toLowerCase(), list } : null;
+}
+
+// What tells two crop lists apart: the names in the game's order.
+function liveCropsKey(crops) {
+    return crops ? crops.list.map(c => c.name).join(',') : '';
+}
+
+// The crops of the game the mod last ran on this farm's map, or null. The
+// files stay when the game closes, so the list holds until a game on another
+// map writes over them. Display and planning only: farm.fields keep their crops.
+function liveLinkMapCrops(farm) {
+    if (!farm || !farm.saveGamePath || !autoSyncSetting(farm)) return null;
+    const live = readLiveLink(farm);
+    if (!live || live.unsupported || live.otherMap || !live.data) return null;
+    return live.data.crops || null;
 }
 
 // data.xml's <animals>: { priceMultiplier, subTypes: { NAME: { type, buyAges,
@@ -360,7 +401,15 @@ function runLiveLinkTick() {
     // Same as auto-sync: never under an open edit; try again on the next tick.
     if (isEditMode) return;
     liveLinkSeen = { fieldsRev, dataRev, animalsRev };
-    if (dataRev !== seen.dataRev && live.data) applyLiveLinkToFarm(farm, live);
+    if (dataRev !== seen.dataRev && live.data) {
+        applyLiveLinkToFarm(farm, live);
+        // Another crop list than the one loaded (the first from the game, or
+        // other mods): the farm's crops are read again.
+        if (live.data.crops && liveCropsKey(live.data.crops) !== LIVE_CROPS_KEY) {
+            loadFarmConfigs(getAllFarms().find(f => f.id === liveLinkFarmId) || farm);
+            renderSeasonView();
+        }
+    }
     // The birth log: the only animal data the farm keeps (see the top).
     if (animalsRev !== seen.animalsRev && live.animals && live.farmId === gameFarmIdOf(farm)) {
         const now = getAllFarms().find(f => f.id === liveLinkFarmId) || farm;

@@ -3285,6 +3285,11 @@ let AVAILABLE_CROPS = [];
 let CROP_ORDER = [];
 // Last readMapCrops() result for the open farm (shown in Settings).
 let mapCropsInfo = null;
+// Farmer Planner Link: the running game's crop list in use (liveCropsKey), ''
+// without one, and each crop's growth states (cropOrderKey -> { cutState,
+// regrows, firstRegrowthState, minHarvest, maxHarvest, numGrowthStates, windrow }).
+let LIVE_CROPS_KEY = '';
+let LIVE_CROP_STATES = {};
 // Animal mods active in the open farm's savegame (readAnimalMods), or null.
 let ANIMAL_MODS = null;
 // Land plot areas for the open farm (Settings toggle) — see readFarmlandAreas.
@@ -4015,7 +4020,7 @@ function loadFarmConfigs(farm) {
 
     // The map mod's own crop list (if the savegame points at a mod map):
     // decides which crops exist on this farm and their menu order.
-    let mapCropNames = null, onBaseList = false;
+    let mapCropNames = null, exactList = false;
     if (farm.saveGamePath) {
         const res = readMapCrops(farm.saveGamePath, parseCropGrowthXml, formatCropName);
         mapCropsInfo = res;
@@ -4038,8 +4043,28 @@ function loadFarmConfigs(farm) {
             // shared list (data/maps/maps_fruitTypes.xml); each base map adds its
             // meadow. Bananas, coffee and onions there belong to no map.
             mapCropNames = res.modName ? [...BASE_CROP_ORDER] : [...BASE_CROP_ORDER, 'Meadow'];
-            onBaseList = true;
+            exactList = true;
         }
+    }
+
+    // Farmer Planner Link: the running game's own list (DLC maps too) wins over
+    // the files, in the game's order, with its titles where the files have none.
+    LIVE_CROPS_KEY = '';
+    LIVE_CROP_STATES = {};
+    const liveCrops = liveLinkMapCrops(farm);
+    if (liveCrops) {
+        const calendarKey = new Map(Object.keys(CROP_CALENDAR).map(k => [cropOrderKey(k), k]));
+        mapCropNames = liveCrops.list.map(c => calendarKey.get(cropOrderKey(c.name)) || formatCropName(c.name));
+        CROP_ORDER = [...mapCropNames];
+        exactList = true;
+        liveCrops.list.forEach((c, i) => {
+            const key = cropOrderKey(mapCropNames[i]);
+            LIVE_CROP_STATES[key] = { cutState: c.cutState, regrows: c.regrows, firstRegrowthState: c.firstRegrowthState, minHarvest: c.minHarvest, maxHarvest: c.maxHarvest, numGrowthStates: c.numGrowthStates, windrow: c.windrow };
+            if (c.title && liveCrops.lang && !(MAP_CROP_TITLES[key] && MAP_CROP_TITLES[key][liveCrops.lang])) {
+                MAP_CROP_TITLES[key] = { ...(MAP_CROP_TITLES[key] || {}), [liveCrops.lang]: c.title };
+            }
+        });
+        LIVE_CROPS_KEY = liveCropsKey(liveCrops);
     }
 
     // The test farm has no save: its stand-in map crop, as if read from a map mod.
@@ -4076,9 +4101,9 @@ function loadFarmConfigs(farm) {
                 CROP_CALENDAR[cropName] = { ...(CROP_CALENDAR[cropName] || {}), ...imported[cropName] };
                 // A manually imported crop is on the map even if the mod's
                 // list couldn't be read or doesn't name it.
-                // On a base map, base game crops the map doesn't grow stay off.
+                // With the map's exact list, base game crops it doesn't grow stay off.
                 if (mapCropNames && !mapCropNames.some(n => cropOrderKey(n) === cropOrderKey(cropName))
-                    && !(onBaseList && Object.keys(DEFAULT_CROPS).some(n => cropOrderKey(n) === cropOrderKey(cropName)))) mapCropNames.push(cropName);
+                    && !(exactList && Object.keys(DEFAULT_CROPS).some(n => cropOrderKey(n) === cropOrderKey(cropName)))) mapCropNames.push(cropName);
             });
         }
     } catch (e) { console.error('Bad crops_config.json for farm', farm.id, e); }
@@ -4160,6 +4185,8 @@ function clearFarmConfigs() {
     CROP_ORDER = [];
     mapCropsInfo = null;
     MAP_CROP_TITLES = {};
+    LIVE_CROPS_KEY = '';
+    LIVE_CROP_STATES = {};
     ANIMAL_MODS = null;
     ANIMAL_NEEDS_DATA = {};
     ROLLING_OVERRIDES = {};
@@ -6300,7 +6327,8 @@ if (settingsBtn) {
             let info = AVAILABLE_CROPS.length > 0
                 ? `${t('currentlyLoaded')}: ${AVAILABLE_CROPS.length} ${t('cropsLoaded')}`
                 : t('noCropsLoadedYet');
-            if (mapCropsInfo && mapCropsInfo.ok) info += ' ' + t('cropsFromMapMod').replace('{mod}', mapCropsInfo.modName);
+            if (LIVE_CROPS_KEY) info += ' ' + t('cropsFromLink');
+            else if (mapCropsInfo && mapCropsInfo.ok) info += ' ' + t('cropsFromMapMod').replace('{mod}', mapCropsInfo.modName);
             // Which crops the crop files make grassland (cut several times, carried over).
             const grassland = AVAILABLE_CROPS.filter(isCutCrop);
             if (grassland.length) info += ' ' + t('grasslandOnMap').replace('{list}', grassland.map(translateCropName).join(', '));

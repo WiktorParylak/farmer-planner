@@ -164,6 +164,9 @@ function cropFileRead(crop) {
 function isCutCrop(crop) {
     const a = cropFileRead(crop);
     if (a) return !!a.cutCrop;
+    // No crop file (a DLC map's): the running game's rule, as Farmer Planner Link reports it.
+    const live = LIVE_CROP_STATES[cropOrderKey(crop || '')];
+    if (live) return !!(live.regrows && live.windrow && live.windrow !== 'STRAW');
     return CUT_CROPS.some(c => cropOrderKey(c) === cropOrderKey(crop || ''));
 }
 // The months a crop is fully grown in an established field ([] = unknown).
