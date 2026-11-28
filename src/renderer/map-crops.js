@@ -2,7 +2,8 @@
 // read straight from the map mod — no folder import needed:
 //   careerSavegame.xml <mapId>   "FS25_Solek.SampleModMap" -> mods/FS25_Solek(.zip)
 //   modDesc.xml <map configFilename>  -> map config (mapUS.xml / map.xml)
-//   map config <fruitTypes filename>  -> the map's fruitTypes list
+//   map config <fruitTypes filename>  -> the map's fruitTypes list (or the
+//                                        list written into the config itself)
 //   each <fruitType filename>         -> that crop's growth XML
 // The game loads the base crops first and the map's list after (re-declared
 // base crops keep their slot), unless the map replaces the base list — see
@@ -46,10 +47,19 @@ function readMapCrops(careerSavegamePath, parseGrowthXml, formatName) {
         const cfgRel = (modDesc.match(/<map\b[^>]*configFilename="([^"]+)"/) || [])[1];
         const cfg = cfgRel ? stripComments(read(cfgRel) || '') : '';
         const ftRel = (cfg.match(/<fruitTypes\b[^>]*filename="([^"]+)"/) || [])[1];
-        if (!ftRel) return { ok: false, reason: 'nofruittypes', modName };
-        if (/^\$data\//i.test(ftRel)) return { ok: false, reason: 'basemap', modName };
-        const ftXml = stripComments(read(ftRel) || '');
-        const listBody = (ftXml.match(/<fruitTypes>([\s\S]*?)<\/fruitTypes>/) || [])[1] || '';
+        let listBody = '';
+        if (ftRel) {
+            if (/^\$data\//i.test(ftRel)) return { ok: false, reason: 'basemap', modName };
+            const ftXml = stripComments(read(ftRel) || '');
+            listBody = (ftXml.match(/<fruitTypes>([\s\S]*?)<\/fruitTypes>/) || [])[1] || '';
+        } else {
+            // Some maps (Carpathian Countryside) list their crops right in the
+            // map config. The first <fruitTypes> naming crop files is the list;
+            // another one there (Precision Farming's seed rates) names none.
+            listBody = [...cfg.matchAll(/<fruitTypes\s*>([\s\S]*?)<\/fruitTypes>/g)].map(m => m[1])
+                .find(body => /<fruitType\b[^>]*\bfilename="/.test(body)) || '';
+            if (!listBody) return { ok: false, reason: 'nofruittypes', modName };
+        }
 
         const crops = [];
         const seen = new Set();
@@ -67,6 +77,9 @@ function readMapCrops(careerSavegamePath, parseGrowthXml, formatName) {
             }
             // "meadowUS.xml" -> the folder name ("meadow") is the crop.
             if (!name) name = formatName(path.posix.basename(path.posix.dirname(norm)) || base);
+            // Decoration foliage (decoGardenCrops, decoBush…) is painted on the
+            // map, never grown on a field.
+            if (/^deco/i.test(rawName || base) || /^deco/i.test(name)) continue;
             const key = name.replace(/[_\s]+/g, '').toUpperCase();
             if (seen.has(key)) continue;
             seen.add(key);
