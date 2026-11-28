@@ -11,7 +11,7 @@ const { readMapCrops, readModL10n, readPfSeedRates, readMapAnimalFood } = requir
 const { readAnimalMods, easFoodFactor, easMilkFactor, afcShearMonths, AFC_FIRST_SHEAR_AGE, parseEasSubTypeBody } = require('./animal-mods');
 const { readMoistureSystem, moistureYieldFactor } = require('./moisture-mod');
 const grassCore = require('./grassland-core');
-const { DEV_FARM_ID, buildDevFarm } = require('./dev-farm');
+const { DEV_FARM_ID, DEV_MAP_CROPS, buildDevFarm } = require('./dev-farm');
 const { TRANSLATIONS, MONTH_TRANSLATIONS, CROP_NAME_TRANSLATIONS, ANIMAL_SPECIES_TRANSLATIONS, PRODUCTION_FILLTYPE_TRANSLATIONS } = require('./translations');
 const diagnostics = require('./diagnostics');
 
@@ -4034,6 +4034,17 @@ function loadFarmConfigs(farm) {
                 if (c.titles) MAP_CROP_TITLES[cropOrderKey(c.name)] = c.titles;
             });
         }
+    }
+
+    // The test farm has no save: its stand-in map crop, as if read from a map mod.
+    if (farm.id === DEV_FARM_ID && !farm.saveGamePath) {
+        mapCropNames = [...BASE_CROP_ORDER, ...DEV_MAP_CROPS.map(c => c.name)];
+        CROP_ORDER = [...mapCropNames];
+        CROP_AGRONOMY = buildCropAgronomy(DEV_MAP_CROPS);
+        DEV_MAP_CROPS.forEach(c => {
+            CROP_CALENDAR[c.name] = { ...c.calendar };
+            MAP_CROP_TITLES[cropOrderKey(c.name)] = c.titles;
+        });
     }
 
     const dir = farmDir(farm);

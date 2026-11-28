@@ -984,6 +984,7 @@ const UI = {
     seasonSummaryColMown: "Gemäht",
     seasonSummaryColLost: "Verloren",
     seasonSummaryCuts: "{n}×",
+    seasonSummaryCutsOfPlan: "{n}× von {p} geplanten",
     seasonSummaryNoArea: "Einträge ohne Fläche: {n} (zusammengelegtes Feld in einem Spielstand ohne Precision Farming). Sie fehlen in der Hektarsumme.",
     seasonSummarySince: "Erfasst seit: {date}. Arbeit, die zwischen zwei Speicherständen begonnen und rückgängig gemacht wurde, ist nicht sichtbar. Das Datum ist das des Speicherstands, der sie zuerst zeigt.",
     seasonSummaryLog: "Alle Arbeiten in diesem Jahr ({n})",

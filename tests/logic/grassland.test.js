@@ -43,18 +43,18 @@ test('grassland: a map\'s meadow under its own name is grassland, with cut month
 
 test('grassland: the crop files decide, the old names only for crops not read', async () => {
     await freshFarm();
-    const key = cropOrderKey('Lucernemeadow');
+    const key = cropOrderKey('Clovermeadow');
     const saved = CROP_AGRONOMY[key];
     try {
         assert.ok(isCutCrop('Grass') && isPerennialCrop('Grass'), 'base game grass from default-agronomy.json');
         assert.deepStrictEqual(cropCutMonths('Grass'), ['APRIL', 'JULY', 'OCTOBER']);
-        assert.ok(!isCutCrop('Lucernemeadow'), 'unknown name, file not read');
+        assert.ok(!isCutCrop('Clovermeadow'), 'unknown name, file not read');
         CROP_AGRONOMY[key] = parseCropGrowthXml(grassFruitXml('lucerneMeadow')).agronomy;
-        assert.ok(isCutCrop('Lucernemeadow') && isPerennialCrop('Lucernemeadow'));
-        assert.deepStrictEqual(feedCropUses('Lucernemeadow'), { feed: 'ROUGHAGE' });
-        assert.strictEqual(cutsPerYear('Lucernemeadow', { grassCuts: 5 }), 3, 'cuts from the file, not the setting');
+        assert.ok(isCutCrop('Clovermeadow') && isPerennialCrop('Clovermeadow'));
+        assert.deepStrictEqual(feedCropUses('Clovermeadow'), { feed: 'ROUGHAGE' });
+        assert.strictEqual(cutsPerYear('Clovermeadow', { grassCuts: 5 }), 3, 'cuts from the file, not the setting');
         CROP_AGRONOMY[key] = parseCropGrowthXml(grassFruitXml('lucerneMeadow', { withered: true })).agronomy;
-        assert.ok(isCutCrop('Lucernemeadow') && !isPerennialCrop('Lucernemeadow'), 'dies off: sown again each year');
+        assert.ok(isCutCrop('Clovermeadow') && !isPerennialCrop('Clovermeadow'), 'dies off: sown again each year');
         assert.ok(isCutCrop('Alfalfa'), 'a crop not read keeps the old list');
         assert.ok(!isCutCrop('Sugarcane') && !isCutCrop('Wheat'));
     } finally {
@@ -174,4 +174,24 @@ test('grassland: a cut planned before the field grows back is flagged with the m
     assert.strictEqual(cutTooEarly(field, 2), null);
     field.cuts[1].harvested = true;
     assert.strictEqual(cutTooEarly(field, 1), null, 'a cut made is past warning');
+});
+
+test('grassland: the test farm\'s map meadow counts as grassland and gets its own two cuts', async () => {
+    const farm = await freshFarm();
+    const field = farm.fields.find(f => f.crop === 'Lucernemeadow');
+    assert.ok(field, 'the map meadow is on the test farm');
+    assert.ok(isCutCrop('Lucernemeadow') && AVAILABLE_CROPS.includes('Lucernemeadow'));
+    assert.deepStrictEqual(cropCutMonths('Lucernemeadow'), ['MAY', 'AUGUST']);
+    fillAutoCutPlans(farm);
+    assert.deepStrictEqual(field.cuts.map(c => c.month), ['MAY', 'AUGUST']);
+    assert.ok(field.cuts.every(c => c.auto));
+});
+
+test('grassland: the season summary counts the planned cuts per game field', () => {
+    const farm = { fields: [
+        { number: '6', crop: 'Grass', cuts: [{}, {}, {}] },
+        { number: '7+8', crop: 'Grass', cuts: [{}, {}] },
+        { number: '9', crop: 'Wheat', cuts: [{}] }
+    ] };
+    assert.deepStrictEqual(seasonSummaryPlannedCuts(farm), { Grass: 7 });
 });

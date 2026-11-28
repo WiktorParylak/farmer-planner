@@ -292,6 +292,16 @@ function seasonSummaryRows(events) {
     return { list, noArea };
 }
 
+// Per grassland crop, the cuts the plan has for this season, one per game field.
+function seasonSummaryPlannedCuts(farm) {
+    const out = {};
+    (farm.fields || []).forEach(f => {
+        if (!f.crop || !isCutCrop(f.crop) || !Array.isArray(f.cuts) || !f.cuts.length) return;
+        out[f.crop] = (out[f.crop] || 0) + f.cuts.length * Math.max(1, gameFieldIds(f).length);
+    });
+    return out;
+}
+
 function fieldLogSummaryDue(farm) {
     const log = loadFieldLog(farm);
     return log && log.summaryDue ? log.summaryDue : null;
@@ -323,6 +333,9 @@ function renderSeasonSummaryPanel(titleEl, bodyEl, year) {
         : `<span class="yield-season-arrow is-disabled" aria-hidden="true"><i class="fa-solid fa-chevron-${dir < 0 ? 'left' : 'right'}"></i></span>`;
     const inYear = events.filter(e => e.y === shown);
     const { list, noArea } = seasonSummaryRows(inYear);
+    // The year the game is in: the cuts made against the ones planned (counted
+    // per game field, like the log).
+    const planned = shown === log.year ? seasonSummaryPlannedCuts(farm) : {};
     const ha = v => (v > 0 ? `${v.toFixed(2)} ha` : '–');
     const showMown = list.some(r => r.cuts), showLost = list.some(r => r.lost > 0);
     const total = key => list.reduce((s, r) => s + r[key], 0);
@@ -336,7 +349,7 @@ function renderSeasonSummaryPanel(titleEl, bodyEl, year) {
             </tr></thead><tbody>`;
         list.forEach(r => {
             html += `<tr><td>${escapeHtml(translateCropName(r.crop))}</td><td>${ha(r.sown)}</td><td>${ha(r.harvested)}</td>
-                ${showMown ? `<td>${ha(r.mown)}${r.cuts ? ` <span class="season-summary-cuts">(${escapeHtml(t('seasonSummaryCuts').replace('{n}', r.cuts))})</span>` : ''}</td>` : ''}
+                ${showMown ? `<td>${ha(r.mown)}${r.cuts ? ` <span class="season-summary-cuts">(${escapeHtml((planned[r.crop] ? t('seasonSummaryCutsOfPlan').replace('{p}', planned[r.crop]) : t('seasonSummaryCuts')).replace('{n}', r.cuts))})</span>` : ''}</td>` : ''}
                 ${showLost ? `<td>${ha(r.lost)}</td>` : ''}</tr>`;
         });
         html += `</tbody><tfoot><tr class="supply-total-row"><td>${t('suppliesTotal')}</td><td>${ha(total('sown'))}</td><td>${ha(total('harvested'))}</td>

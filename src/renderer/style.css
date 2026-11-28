@@ -11557,6 +11557,14 @@ button.timeline-bar:hover {
   background-color: var(--color-primary-dark);
 }
 
+.timeline-cut.is-auto:not(.is-done) {
+  border-style: dashed;
+}
+
+.timeline-cut.is-early {
+  border-color: var(--color-rust);
+}
+
 .timeline-legend {
   position: sticky;
   bottom: 0;

@@ -3,7 +3,8 @@
 // It is meant to show every state the planner has in one place:
 //   fields   — sow now / overdue / planted / empty row, a field shared by two
 //              crops with hectares left unassigned, a catch crop, grassland
-//              with cuts, two leases (return / buy), a field with an empty work
+//              with cuts (and a map's own meadow, planned by the app),
+//              two leases (return / buy), a field with an empty work
 //              list, every lime state (limed this season with an undo history,
 //              limed earlier, low pH, never limed, a crop that takes no lime),
 //              a no-till field the game wants ploughed (ploughing required);
@@ -105,7 +106,9 @@ function devFields() {
         // A field bought but not planned yet; its rotation fills in wheat when the planner opens (October).
         devField("15", 1.75, "", "", "To Plant", null, { rotation: { id: "rot_dev_norfolk", step: 0, stepSeason: 1 } }),
         // Nothing planned and no cycle: giving it one fills in the step's crop.
-        devField("16", 0.9, "", "", "To Plant", null, {})
+        devField("16", 0.9, "", "", "To Plant", null, {}),
+        // The map's own grassland under its own name: no cuts yet, the app plans them.
+        devField("17", 2.2, "Lucernemeadow", "APRIL", "Planted", null, {})
     ];
 }
 
@@ -564,4 +567,18 @@ function buildDevFarm({ pl }) {
     };
 }
 
-module.exports = { DEV_FARM_ID, buildDevFarm };
+// The test farm has no save, so no map mod: this crop stands in for a map's
+// own, read from its crop file (grassland by its regrowth and windrow, cut
+// twice a year).
+const DEV_MAP_CROPS = [{
+    name: "Lucernemeadow",
+    titles: { en: "Lucerne meadow", pl: "Łąka z lucerną", de: "Luzernewiese" },
+    calendar: { MARCH: "JUNE", APRIL: "JULY", MAY: "AUGUST", AUGUST: "MAY", SEPTEMBER: "MAY" },
+    agronomy: {
+        seed: 120, yield: 52000, cutStates: [5], readyStates: [4], regrowState: 1,
+        cutCrop: true, windrow: "ALFALFA_WINDROW", cutMonths: ["MAY", "AUGUST"],
+        regrowAfter: { MAY: "AUGUST", JUNE: "SEPTEMBER", JULY: "MAY", AUGUST: "MAY", SEPTEMBER: "MAY", OCTOBER: "MAY" }
+    }
+}];
+
+module.exports = { DEV_FARM_ID, DEV_MAP_CROPS, buildDevFarm };
