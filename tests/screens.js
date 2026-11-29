@@ -148,8 +148,10 @@ module.exports = async function ({ win, js, wait, consoleErrors, repo }) {
                 await js(`FT.freshView(${JSON.stringify(VIEWS[name])})`);
                 await wait(250);
                 const { issues, cut } = await js(CHECK);
-                // Looking at a screen must not change the farm.
-                if (await js('getCurrentFarm() && JSON.stringify(getCurrentFarm().fields)') !== fieldsBefore && name !== 'start-screen' && !name.startsWith('holiday-start') && !name.startsWith('holiday-advent') && name !== 'holiday-fireworks' && !name.startsWith('mod-manager') && !name.startsWith('news') && !name.startsWith('afc-editor')) issues.push('opening it changed the fields');
+                // Looking at a screen must not change the farm. A screen shown from
+                // the start screen (app settings) has no farm open: nothing to compare.
+                const fieldsAfter = await js('getCurrentFarm() && JSON.stringify(getCurrentFarm().fields)');
+                if (fieldsAfter && fieldsAfter !== fieldsBefore && name !== 'start-screen' && !name.startsWith('holiday-start') && !name.startsWith('holiday-advent') && name !== 'holiday-fireworks' && !name.startsWith('mod-manager') && !name.startsWith('news') && !name.startsWith('afc-editor')) issues.push('opening it changed the fields');
                 consoleErrors.filter(e => !/ResizeObserver loop/.test(e)).forEach(e => issues.push('console error: ' + e));
                 // The first capture after a change can return the frame before it.
                 // Two painted frames first (capped, a hidden page paints none).

@@ -52,7 +52,7 @@ Wymaga Node.js 20+ i Gita. Tożsamość gita: `Wiktor Parylak <parylakw@gmail.co
 | Komenda | Co robi |
 |---|---|
 | `npm start` | uruchamia aplikację (`tools/start.js`): z głównego folderu repo odpala worktree z najnowszą gałęzią `dev/vX.Y.Z` z `.claude/worktrees/`, w innym wypadku `electron .` |
-| `npm test` | testy logiki w prawdziwej aplikacji (ukryte okno, ok. 30 s): lista prac, płodozmian, sezony, edycja pola, tłumaczenia |
+| `npm test` | testy logiki w prawdziwej aplikacji (ukryte okno, ok. 2,5 min): lista prac, płodozmian, sezony, edycja pola, tłumaczenia, cały samouczek krok po kroku (`tutorial.test.js`: każdy krok ma element i tekst w en/pl/de). Każdy `console.error` aplikacji = porażka — test, który celowo wywołuje błąd, przechwytuje go sam. `FP_TEST_ONLY=tutorial npm test` = tylko pliki z tą nazwą |
 | `npm run test:screens` | przegląd ekranów: wszystkie główne ekrany farmy testowej w en/pl/de, sprawdzenie i zdjęcia do `test-output/screens/index.html` (widoczne okno, ok. 1,5 min, nie klikaj w nie) |
 | `npm run build` | electron-builder (NSIS → `dist/payload/`), potem `tools/build-installer.js` → własny instalator `dist/Farmer Planner Setup X.Y.Z.exe` |
 | `node tools/build-link-mod.js` | pakuje `link-mod/` w `build-cache/link-mod/FS25_FarmerPlannerLink.zip` (robi to też `npm run build` i aplikacja przy `npm start`) |

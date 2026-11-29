@@ -84,8 +84,17 @@ test('tramlines: the editor confirms a save and explains a failed one', async ()
         assert.ok(tlEditorHtml(tlCurrentSave()).includes('tl-saved'), 'the panel says it saved');
         assert.strictEqual(notices.length, 0);
         // A folder that isn't there: a notice with the reason, nothing claimed saved.
+        // The app logs the failure: expected here, so it stays out of the run's console.
         tl.editor = editor(path.join(tmp, 'gone', 'set.json'));
-        assert.strictEqual(await tlEditorSave(), false);
+        const logged = [];
+        const consoleError = console.error;
+        console.error = (...args) => { logged.push(args.join(' ')); };
+        try {
+            assert.strictEqual(await tlEditorSave(), false);
+        } finally {
+            console.error = consoleError;
+        }
+        assert.ok(logged.some(l => /save failed/.test(l)), 'the failure is logged');
         assert.strictEqual(notices.length, 1);
         assert.ok(/ENOENT/.test(notices[0]));
         assert.ok(tl.editor.dirty && !tl.editor.savedNote, 'still unsaved');
