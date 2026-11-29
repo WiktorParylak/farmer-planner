@@ -601,7 +601,11 @@ function FPL:readPfSoil(field)
     for v = 1, 4 do
         shares[v] = string.format("%.3f", counts[v] / total)
     end
-    local pxHa = q.pxHa or ((call(field, "getAreaHa") or 0) / total)
+    -- The pixels the polygon touches cover a little more than the field: the
+    -- game's own field area, spread over them, keeps the hectares (and the lime)
+    -- the game's and the save reader's.
+    local areaHa = number(call(field, "getAreaHa")) or number(field.areaHa)
+    local pxHa = (areaHa ~= nil and areaHa > 0) and areaHa / total or q.pxHa or 0
     local res = { soil = table.concat(shares, ","), ha = round(total * pxHa, 3), sampled = round(sampled / total, 3) }
     if sampled <= 0 then
         return res
