@@ -152,12 +152,14 @@ docs/                          logo i screenshoty do README
 Po co: odczyt gleby Precision Farming (pH, azot, próbki) na żywo i potwierdzenie, gdzie gra trzyma finanse dnia (`farm.stats.finances`).
 Kod moda ich nie zna (PF w zipie jest skompilowany), więc komenda wypisuje do logu, co jest w pamięci gry. Tylko czyta.
 
-1. `node tools/build-link-mod.js` → skopiuj `build-cache/link-mod/FS25_FarmerPlannerLink.zip` do folderu `mods` gry.
+1. `node tools/build-link-mod.js` → skopiuj `build-cache/link-mod/FS25_FarmerPlannerLink.zip` do folderu modów, którego gra używa (przy `modsDirectoryOverride` w `gameSettings.xml` to folder biblioteki, na głównym komputerze `Farming - misc\MODY\Mody - Solek`), nadpisując stary zip — przy zamkniętej grze. Numer wersji (3.0.0.0) się nie zmienia, więc po nim nie widać, czy zip jest nowy; nie zostawiaj obok rozpakowanego folderu `FS25_FarmerPlannerLink`.
 2. Włącz konsolę deweloperską: w `My Games\FarmingSimulator2025\game.xml` w `<development>` ustaw `<controls>true</controls>` (przy zamkniętej grze).
 3. Wczytaj zapis z aktywnymi modami `FS25_FarmerPlannerLink` i `FS25_precisionFarming`, na farmie z co najmniej jednym własnym polem (najlepiej po pobraniu próbek gleby).
-4. Otwórz konsolę klawiszem `~` (tylda; drugie naciśnięcie = pole do wpisywania komend), wpisz `fplDiagnostics` i Enter.
-5. Zamknij grę i z `My Games\FarmingSimulator2025\log.txt` skopiuj wszystkie linie zaczynające się od `[FarmerPlannerLink]` (od `diagnostics 3.0.0.0` do `diagnostics done`).
-6. Wklej je Claude'owi w sesji: na ich podstawie powstaje odczyt gleby PF na żywo (plan 7.6, następna wersja Linka) i ewentualna poprawka finansów w `history.xml`.
+4. Otwórz konsolę klawiszem `~` (tylda; drugie naciśnięcie = pole do wpisywania komend), wpisz `fplDiagnostics` (pierwsze własne pole) albo `fplDiagnostics 7` (pole nr 7) i Enter.
+5. Wynik jest w `My Games\FarmingSimulator2025\log.txt` w liniach zawierających `[FarmerPlannerLink]` (przed nimi stoi data i godzina), od `diagnostics 3.0.0.0` do `diagnostics done`; log zapisuje się na bieżąco, gry nie trzeba zamykać. Na komputerze z grą Claude czyta `log.txt` sam — wystarczy napisać „gotowe”; na drugim wklej te linie. Linia `diagnostics failed: …` = błąd w komendzie, też go przekaż.
+6. Dla odczytu pola: zapisz, co gra pokazuje dla tego pola w menu Precision Farming (rodzaj gleby, pH, azot, czy są próbki), żeby porównać z liniami `field read`, `soil type`, `pH`, `N`.
+
+Wynik z 2026-11-29 (Solek, pole 7): mapy PF to `bitVectorMap` bez metod odczytu w punkcie — `soilMap` (kanały 0–1 rodzaj, kanał 2 = próbka), `pHMap` (0–4, 1…31, `pHValuePerState=0.125`, skala 4,50–8,25), `nitrogenMap` (0–5, 1…45, `amountPerState=5`, skala 0–220 kg/ha, osobna mapa `bitVectorMapNOffset`, funkcja `getTargetLevelAtWorldPos`), `coverMap` (1–4, `sampledValue=8`). Czyta się je jak kamienie: `DensityMapModifier` + `field:getDensityMapPolygon()` + `executeGet`. pH i N są w mapie także bez próbek — pokazuj tylko pobrane (maska z kanału 2 `soilMap`). Finanse: `farm.stats.finances` = bieżący dzień, `financesHistory` = 4 poprzednie — `history.xml` czyta dobrze.
 
 Jeśli w `modSettings/FS25_FarmerPlannerLink/savegameN/live.xml` jest atrybut `errors="…"`, wklej go też — to części moda, które w grze nie zadziałały.
 

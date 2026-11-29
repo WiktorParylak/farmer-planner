@@ -1206,8 +1206,10 @@ end
 ---------------------------------------------------------------------------
 -- fplDiagnostics (console): what the app has no confirmed way to read yet,
 -- written to log.txt for the author: Precision Farming's maps (pH, nitrogen,
--- soil, samples) and the farm's finance statistics. Reads only: of the
--- methods, only get…AtWorldPos ones are called, each under pcall.
+-- soil, samples), the tables that turn their values into pH and kg N/ha, a
+-- test read of one field, and the farm's finance statistics. Reads only: of
+-- the methods, only get…AtWorldPos ones are called, each under pcall, and
+-- the field is read with executeGet, as the stone share is.
 
 local DIAG_LINE_KEYS = 12
 
@@ -1273,9 +1275,68 @@ local function diagDescribe(label, t)
     diagList(label .. " methods", diagMethods(t))
 end
 
--- Calls the table's get…AtWorldPos methods at one point and logs what they return.
+-- What the table's metatable chain looks like, to see why no methods were found.
+local function diagClassInfo(label, t)
+    local parts = {}
+    local mt = getmetatable(t)
+    for _ = 1, 8 do
+        if mt == nil then
+            break
+        end
+        local index = type(mt) == "table" and rawget(mt, "__index") or nil
+        local count = 0
+        if type(index) == "table" then
+            for _ in pairs(index) do
+                count = count + 1
+            end
+        end
+        table.insert(parts, type(mt) .. "/__index=" .. type(index) .. "(" .. count .. ")")
+        if type(index) ~= "table" then
+            break
+        end
+        mt = getmetatable(index)
+    end
+    diagPrint("%s class chain: %s", label, #parts > 0 and table.concat(parts, " > ") or "(no metatable)")
+end
+
+-- A table's contents, nested tables up to the given depth, at most 200 entries.
+local function diagDump(label, t, depth)
+    if type(t) ~= "table" then
+        diagPrint("%s = %s", label, diagValue(t))
+        return
+    end
+    local entries, nested = {}, {}
+    local count = 0
+    for key, value in pairs(t) do
+        count = count + 1
+        if count > 200 then
+            table.insert(entries, "…")
+            break
+        end
+        if type(value) == "table" and depth > 0 then
+            table.insert(nested, { key = tostring(key), value = value })
+        else
+            table.insert(entries, tostring(key) .. "=" .. diagValue(value))
+        end
+    end
+    if #entries > 0 or #nested == 0 then
+        diagList(label, entries)
+    end
+    table.sort(nested, function(a, b) return a.key < b.key end)
+    for _, item in ipairs(nested) do
+        diagDump(label .. "." .. item.key, item.value, depth - 1)
+    end
+end
+
+-- Calls the table's get…AtWorldPos methods and own functions at one point and logs what they return.
 local function diagReadAt(label, t, x, z)
-    for _, name in ipairs(diagMethods(t)) do
+    local names = diagMethods(t)
+    for key, value in pairs(t) do
+        if type(value) == "function" then
+            table.insert(names, tostring(key))
+        end
+    end
+    for _, name in ipairs(names) do
         if string.match(name, "^get.*AtWorldPos") then
             local results = { pcall(t[name], t, x, z) }
             local out = {}
@@ -1287,20 +1348,142 @@ local function diagReadAt(label, t, x, z)
     end
 end
 
-function FPL:consoleDiagnostics()
-    diagPrint("diagnostics %s, farm %d, map %s", FPL.modVersion, self:getFarmId(), tostring(g_currentMission.missionInfo.mapTitle or ""))
+-- Area of the field whose map value (channels first..first+num-1) lies in
+-- lo..hi, optionally only where the mask filter also holds. Returns sum,
+-- area, total area, or nil and the error.
+local function diagFieldGet(polygon, mapId, first, num, lo, hi, mask)
+    local ok, sum, area, total = pcall(function()
+        local modifier = DensityMapModifier.new(mapId, first, num, g_terrainNode)
+        polygon:applyToModifier(modifier)
+        local filter = DensityMapFilter.new(modifier)
+        filter:setValueCompareParams(DensityValueCompareType.BETWEEN, lo, hi)
+        if mask ~= nil then
+            return modifier:executeGet(filter, mask)
+        end
+        return modifier:executeGet(filter)
+    end)
+    if not ok then
+        return nil, tostring(sum)
+    end
+    return sum, area, total
+end
 
-    -- A point in the middle of the first owned field, for the sample reads.
-    local x, z
+-- How much of the field has each value of one map: "value:area" pairs, the
+-- average of the values above 0 and the total area.
+local function diagFieldHistogram(label, polygon, mapId, first, num, maxValue, mask)
+    if mapId == nil or first == nil or num == nil then
+        diagPrint("%s: no map (id %s, channels %s+%s)", label, tostring(mapId), tostring(first), tostring(num))
+        return
+    end
+    local parts = {}
+    local weighted, valued, total = 0, 0, nil
+    for v = 0, maxValue do
+        local _, area, all = diagFieldGet(polygon, mapId, first, num, v, v, mask)
+        if area == nil then
+            diagPrint("%s: error %s", label, tostring(all))
+            return
+        end
+        total = all
+        if area > 0 then
+            table.insert(parts, v .. ":" .. string.format("%.0f", area))
+            if v > 0 then
+                weighted = weighted + v * area
+                valued = valued + area
+            end
+        end
+    end
+    local average = valued > 0 and string.format("%.3f", weighted / valued) or "-"
+    diagPrint("%s (map %s, channels %d+%d): total %s, average of values > 0: %s", label, tostring(mapId), first, num, tostring(total), average)
+    for i = 1, #parts, DIAG_LINE_KEYS * 2 do
+        diagPrint("%s values: %s", label, table.concat(parts, " ", i, math.min(i + DIAG_LINE_KEYS * 2 - 1, #parts)))
+    end
+end
+
+-- Test read of one field from Precision Farming's maps, the way the mod
+-- reads stones: the field's polygon over the map, executeGet per value.
+local function diagFieldSoil(pf, field)
+    local polygon = field ~= nil and call(field, "getDensityMapPolygon") or nil
+    if polygon == nil then
+        diagPrint("field read: no field polygon")
+        return
+    end
+    diagPrint("field read: field %s, area %s ha", tostring(call(field, "getId")), diagValue(call(field, "getAreaHa") or field.areaHa))
+    local soil, ph, n, cover = pf.soilMap, pf.pHMap, pf.nitrogenMap, pf.coverMap
+    local mask
+    if type(soil) == "table" and soil.bitVectorMap ~= nil and soil.coverChannel ~= nil then
+        local ok, value = pcall(function()
+            local filter = DensityMapFilter.new(soil.bitVectorMap, soil.coverChannel, 1)
+            filter:setValueCompareParams(DensityValueCompareType.BETWEEN, 1, 1)
+            return filter
+        end)
+        if ok then
+            mask = value
+        else
+            diagPrint("field read: sampled mask error %s", tostring(value))
+        end
+    end
+    if type(soil) == "table" then
+        diagFieldHistogram("soil type", polygon, soil.bitVectorMap, soil.typeFirstChannel, soil.typeNumChannels, 3)
+        diagFieldHistogram("soil sampled", polygon, soil.bitVectorMap, soil.coverChannel, 1, 1)
+    end
+    if type(ph) == "table" then
+        diagFieldHistogram("pH", polygon, ph.bitVectorMap, ph.firstChannel, ph.numChannels, ph.maxValue or 31)
+        if mask ~= nil then
+            diagFieldHistogram("pH sampled", polygon, ph.bitVectorMap, ph.firstChannel, ph.numChannels, ph.maxValue or 31, mask)
+        end
+    end
+    if type(n) == "table" then
+        diagFieldHistogram("N", polygon, n.bitVectorMap, n.firstChannel, n.numChannels, n.maxValue or 45)
+        if mask ~= nil then
+            diagFieldHistogram("N sampled", polygon, n.bitVectorMap, n.firstChannel, n.numChannels, n.maxValue or 45, mask)
+        end
+        local offsets = type(n.nOffsetIndexToOffset) == "table" and #n.nOffsetIndexToOffset or 0
+        if n.bitVectorMapNOffset ~= nil and offsets > 0 then
+            local bits = 1
+            while 2 ^ bits < offsets do
+                bits = bits + 1
+            end
+            diagFieldHistogram("N offset", polygon, n.bitVectorMapNOffset, 0, bits, 2 ^ bits - 1)
+        end
+    end
+    if type(cover) == "table" then
+        diagFieldHistogram("cover", polygon, cover.bitVectorMap, cover.firstChannel, cover.numChannels, 2 ^ (cover.numChannels or 4) - 1)
+    end
+end
+
+-- fplDiagnostics [field id]: without an id, the first field the farm owns.
+function FPL:consoleDiagnostics(fieldArg)
+    local ok, err = pcall(self.runDiagnostics, self, tonumber(fieldArg))
+    if not ok then
+        diagPrint("diagnostics failed: %s", tostring(err))
+    end
+    diagPrint("diagnostics done")
+end
+
+function FPL:runDiagnostics(wantedId)
+    diagPrint("diagnostics %s, farm %s, map %s", FPL.modVersion, tostring(self:getFarmId()), tostring(g_currentMission.missionInfo.mapTitle or ""))
+
+    -- A point in the middle of the field, for the sample reads.
+    local x, z, sampleField
     for _, field in ipairs(g_fieldManager:getFields()) do
         local farmland = field.farmland
-        if farmland ~= nil and g_farmlandManager:getFarmlandOwner(farmland.id) == self:getFarmId() then
+        local wanted
+        if wantedId ~= nil then
+            wanted = call(field, "getId") == wantedId
+        else
+            wanted = farmland ~= nil and g_farmlandManager:getFarmlandOwner(farmland.id) == self:getFarmId()
+        end
+        if wanted then
             x, z = field:getCenterOfFieldWorldPosition()
             if x ~= nil then
-                diagPrint("sample point: field %s at %.1f, %.1f (farmland %s)", tostring(field:getId()), x, z, tostring(farmland.id))
+                sampleField = field
+                diagPrint("sample point: field %s at %.1f, %.1f (farmland %s)", tostring(field:getId()), x, z, tostring(farmland ~= nil and farmland.id))
                 break
             end
         end
+    end
+    if sampleField == nil then
+        diagPrint("sample point: no field %s", wantedId ~= nil and tostring(wantedId) or "owned by the farm")
     end
 
     local pf = (FS25_precisionFarming ~= nil and FS25_precisionFarming.g_precisionFarming) or g_precisionFarming
@@ -1317,6 +1500,24 @@ function FPL:consoleDiagnostics()
                 end
             end
         end
+        -- The tables that turn map values into pH, kg N/ha and soil types.
+        diagClassInfo("pf.pHMap", pf.pHMap)
+        local maps = { "pHMap", "nitrogenMap", "soilMap", "coverMap" }
+        local tables = {
+            pHMap = { "pHValues", "pHValuesToDisplay", "valueTransformations", "yieldCurve" },
+            nitrogenMap = { "nitrogenValues", "nOffsetIndexToOffset", "initialValues", "applicationRates", "fruitRequirements" },
+            soilMap = { "soilTypes" },
+            coverMap = {},
+        }
+        for _, mapName in ipairs(maps) do
+            local map = pf[mapName]
+            if type(map) == "table" then
+                for _, name in ipairs(tables[mapName]) do
+                    diagDump("pf." .. mapName .. "." .. name, map[name], 2)
+                end
+            end
+        end
+        diagFieldSoil(pf, sampleField)
     end
 
     local farm = g_farmManager ~= nil and g_farmManager:getFarmById(self:getFarmId()) or nil
@@ -1342,7 +1543,6 @@ function FPL:consoleDiagnostics()
             diagList("FinanceStats.statNames (today)", names)
         end
     end
-    diagPrint("diagnostics done")
 end
 
 addModEventListener(FarmerPlannerLink)
