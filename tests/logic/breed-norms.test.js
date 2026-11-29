@@ -1,10 +1,10 @@
-// Breed norms: a view of its own in the sidebar, no longer folded into Animals.
+// Breed norms: a tab of the Livestock panel, apart from the barns.
 
-test('breed norms: the view opens from the sidebar, the Animals panel no longer has it', async () => {
+test('breed norms: the tab opens from Livestock, the barn overview does not have it', async () => {
     await freshFarm();
-    document.querySelector('.sidebar-item[data-view="animals"]').click();
+    showPlannerView('animals');
     assert.ok(!document.querySelector('#hub-panel-body .breed-norms'));
-    document.querySelector('.sidebar-item[data-view="breednorms"]').click();
+    document.querySelector('#livestock-tabs .livestock-tab[data-tab="breeds"]').click();
     assert.strictEqual(currentPlannerView, 'breednorms');
     assert.ok(document.querySelector('#hub-panel-body .breed-norms .breed-curve'), 'the chart is drawn');
     assert.ok(document.querySelector('#hub-panel-body .breed-norms-table tbody tr'), 'and the figures');

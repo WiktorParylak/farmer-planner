@@ -504,7 +504,8 @@ function tlEditorHtml(save) {
             <div class="tl-row">
                 <button type="button" class="settings-btn tl-undo" ${ed.undo.length ? '' : 'disabled'}>${t('tlUndo')}</button>
                 <button type="button" class="settings-btn tl-editor-save" ${ed.dirty ? '' : 'disabled'}>${t('tlEditorSave')}</button>
-            </div>` : `<p class="settings-hint">${escapeHtml(t('tlEditorPick'))}</p>`}`;
+            </div>
+            ${ed.savedNote && !ed.dirty ? `<p class="tl-saved" role="status"><i class="fa-solid fa-circle-check" aria-hidden="true"></i> ${escapeHtml(t('tlEditorSaved').replace('{name}', ed.name))}</p>` : ''}` : `<p class="settings-hint">${escapeHtml(t('tlEditorPick'))}</p>`}`;
 }
 
 function tlSettingsHtml() {
@@ -795,13 +796,24 @@ async function tlEditorSave() {
     const img = tlCore.padRgba(out, w, h, ed.x + x0, ed.y + y0, ed.entry.mapSize);
     const meta = { ...ed.entry, x: img.x, y: img.y, w: img.w, h: img.h, px, editedAt: new Date().toISOString() };
     delete meta.name; delete meta.file;
-    fs.writeFileSync(ed.entry.file.replace(/\.json$/i, '.png'), tlCore.encodePngRgba(img.rgba, img.w, img.h));
-    fs.writeFileSync(ed.entry.file, JSON.stringify(meta, null, 2));
+    // Each file whole or not at all (temporary file + rename); a failure says why.
+    try {
+        const write = (file, data) => { fs.writeFileSync(file + '.tmp', data); fs.renameSync(file + '.tmp', file); };
+        write(ed.entry.file.replace(/\.json$/i, '.png'), tlCore.encodePngRgba(img.rgba, img.w, img.h));
+        write(ed.entry.file, JSON.stringify(meta, null, 2));
+    } catch (e) {
+        console.error('Tramline editor: save failed', e);
+        await showNotice(t('tlTitle'), t('tlEditorSaveFailed').replace('{err}', e.message || String(e)), true);
+        return false;
+    }
     const name = ed.name;
     tlRefreshLibrary();
     tlEditorOpenKeepView(name);
+    // Said in the panel until the next stroke: the greyed-out button alone looked like nothing happened.
+    if (tl.editor) tl.editor.savedNote = true;
     tlRenderSide();
     tlDraw();
+    return true;
 }
 
 function tlEditorOpenKeepView(name) {

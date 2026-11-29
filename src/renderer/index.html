@@ -55,6 +55,8 @@
                     </div>
                 </div>
                 <div class="start-tools">
+                    <button type="button" id="advent-btn" class="settings-btn tramlines-btn holiday-advent-btn" hidden><i class="fa-solid fa-gift" aria-hidden="true"></i> <span data-i18n="adventBtn">Advent calendar</span><span id="advent-badge" class="news-badge" hidden></span></button>
+                    <button type="button" id="year-review-btn" class="settings-btn tramlines-btn holiday-advent-btn" hidden><i class="fa-solid fa-champagne-glasses" aria-hidden="true"></i> <span>Your year on the farm</span></button>
                     <button type="button" id="news-btn" class="settings-btn tramlines-btn news-open-btn"><i class="fa-solid fa-newspaper" aria-hidden="true"></i> <span data-i18n="newsBtn">News</span><span id="news-badge" class="news-badge" hidden></span></button>
                     <button type="button" id="tramlines-btn" class="settings-btn tramlines-btn"><i class="fa-solid fa-road" aria-hidden="true"></i> <span data-i18n="tlTitle">Tramlines</span></button>
                     <button type="button" id="mapscale-btn" class="settings-btn tramlines-btn"><i class="fa-solid fa-up-right-and-down-left-from-center" aria-hidden="true"></i> <span data-i18n="msTitle">Map scaling</span></button>
@@ -103,6 +105,16 @@
                 <div id="mm-main" class="mm-main"></div>
             </div>
         </div>
+        <div id="afced-view" class="tramlines-view afced-view" hidden>
+            <header class="tl-header">
+                <button type="button" id="afced-back" class="edit-season-btn"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i> <span data-i18n="tlBack">Back</span></button>
+                <h1 class="tl-title" data-i18n="afcEdTitle">AnimalFoodCalculator editor</h1>
+            </header>
+            <div class="tl-body">
+                <aside id="afced-side" class="tl-side"></aside>
+                <div id="afced-main" class="afced-main"></div>
+            </div>
+        </div>
         <div class="planner-view" id="planner-view">
             <div class="planner-header">
                 <h1 id="planner-farm-name" class="save-name"></h1>
@@ -144,17 +156,9 @@
                         <span class="sidebar-item-label" data-i18n="hubNotes">Notes</span>
                     </button>
                     <div class="sidebar-group-title" data-i18n="navGroupFarm">Farm</div>
-                    <button type="button" class="sidebar-item sidebar-item--animals" data-view="animals" data-i18n-title="hubAnimals">
+                    <button type="button" class="sidebar-item sidebar-item--animals" data-view="livestock" data-i18n-title="livestockTitle">
                         <span class="sidebar-item-icon" aria-hidden="true"><i class="fa-solid fa-paw" aria-hidden="true"></i></span>
-                        <span class="sidebar-item-label" data-i18n="hubAnimals">Animals</span>
-                    </button>
-                    <button type="button" class="sidebar-item sidebar-item--feedplan" data-view="feedplan" data-i18n-title="hubFeedPlan">
-                        <span class="sidebar-item-icon" aria-hidden="true"><i class="fa-solid fa-wheat-awn" aria-hidden="true"></i></span>
-                        <span class="sidebar-item-label" data-i18n="hubFeedPlan">Feed planner</span>
-                    </button>
-                    <button type="button" class="sidebar-item sidebar-item--breednorms" data-view="breednorms" data-i18n-title="breedNormsTitle">
-                        <span class="sidebar-item-icon" aria-hidden="true"><i class="fa-solid fa-scale-balanced" aria-hidden="true"></i></span>
-                        <span class="sidebar-item-label" data-i18n="breedNormsTitle">Breed norms</span>
+                        <span class="sidebar-item-label" data-i18n="livestockTitle">Livestock</span>
                     </button>
                     <button type="button" class="sidebar-item sidebar-item--storage" data-view="storage" data-i18n-title="hubStorage">
                         <span class="sidebar-item-icon" aria-hidden="true"><i class="fa-solid fa-warehouse" aria-hidden="true"></i></span>
@@ -173,6 +177,10 @@
                     <button type="button" class="sidebar-item sidebar-item--seasonsummary" data-view="seasonsummary" data-i18n-title="hubSeasonSummary">
                         <span class="sidebar-item-icon" aria-hidden="true"><i class="fa-solid fa-clipboard-check" aria-hidden="true"></i></span>
                         <span class="sidebar-item-label" data-i18n="hubSeasonSummary">Season summary</span>
+                    </button>
+                    <button type="button" id="year-review-side" class="sidebar-item sidebar-item--yearreview" hidden>
+                        <span class="sidebar-item-icon" aria-hidden="true"><i class="fa-solid fa-champagne-glasses" aria-hidden="true"></i></span>
+                        <span class="sidebar-item-label">Your year on the farm</span>
                     </button>
                 </div>
                 <div class="sidebar-footer">
@@ -223,7 +231,7 @@
                                         <th class="is-sortable" data-sort="crop" data-i18n="thCrop">Crop</th>
                                         <th class="is-sortable" data-sort="sow" data-i18n="thSowingMth">Sowing Mth</th>
                                         <th class="is-sortable" data-sort="state" data-i18n="thState">State</th>
-                                        <th data-i18n="thTillage">Tillage</th>
+                                                                                <th data-i18n="thPlanNext">Next</th>
                                         <th data-i18n="thSoil">Soil</th>
                                     </tr>
                                 </thead>
@@ -272,6 +280,7 @@
             </div>
             <section id="hub-view" class="hub-view" hidden>
                 <h2 id="hub-panel-title" class="hub-view-title">-</h2>
+                <div id="livestock-tabs" class="livestock-tabs" role="tablist" data-i18n-aria-label="livestockTitle" aria-label="Livestock" hidden></div>
                 <div id="hub-panel-body" class="hub-panel-body"></div>
             </section>
             </div>
@@ -409,56 +418,117 @@
         <div id="app-settings-modal" class="modal">
             <div class="modal-content">
                 <h3 data-i18n="appSettingsTitle">Settings</h3>
-                <p data-i18n="languageLabel">Language</p>
-                <div class="language-options">
-                    <button type="button" id="lang-btn-pl" class="lang-btn" data-lang="pl">Polski</button>
-                    <button type="button" id="lang-btn-en" class="lang-btn" data-lang="en">English</button>
-                    <button type="button" id="lang-btn-de" class="lang-btn" data-lang="de">Deutsch</button>
-                </div>
-                <p data-i18n="discordSettingLabel" style="margin-bottom:4px;">Discord Rich Presence</p>
-                <label style="display:flex; align-items:center; gap:8px; font-size:13px; cursor:pointer;">
-                    <input type="checkbox" id="discord-rpc-toggle" style="width:auto; margin:0; flex:0 0 auto;">
-                    <span data-i18n="discordSettingHint">Show your current farm on your Discord profile.</span>
-                </label>
-                <p data-i18n="splashSettingLabel" style="margin-bottom:4px;">Start-up animation</p>
-                <label style="display:flex; align-items:center; gap:8px; font-size:13px; cursor:pointer;">
-                    <input type="checkbox" id="splash-toggle" style="width:auto; margin:0; flex:0 0 auto;">
-                    <span data-i18n="splashSettingHint">Play the logo animation when the app starts.</span>
-                </label>
-                <p data-i18n="updateSettingLabel" style="margin-bottom:4px;">Updates</p>
-                <label style="display:flex; align-items:center; gap:8px; font-size:13px; cursor:pointer;">
-                    <input type="checkbox" id="update-check-toggle" style="width:auto; margin:0; flex:0 0 auto;">
-                    <span data-i18n="updateSettingHint">Check for a new version when the app starts.</span>
-                </label>
-                <label style="display:flex; align-items:center; gap:8px; font-size:13px; cursor:pointer;">
-                    <input type="checkbox" id="news-start-toggle" style="width:auto; margin:0; flex:0 0 auto;">
-                    <span data-i18n="newsAtStartHint">Show news from farmerplanner.pl when the app starts.</span>
-                </label>
-                <div style="display:flex; align-items:center; gap:10px; margin-top:6px;">
-                    <button type="button" id="check-updates-btn" class="replay-tutorial-btn" data-i18n="updateCheckNow">Check now</button>
-                    <button type="button" id="whats-new-btn" class="replay-tutorial-btn" data-i18n="whatsNewButton">What's new</button>
-                    <span id="app-version-label" class="animal-mods-note"></span>
-                </div>
-                <p data-i18n="tutorialSettingLabel" style="margin-bottom:4px;">Tutorial</p>
-                <button type="button" id="replay-tutorial-btn" class="replay-tutorial-btn" data-i18n="tutorialReplay">Show tutorial again</button>
-                <p data-i18n="helpSettingLabel" style="margin-bottom:4px;">Help</p>
-                <span class="animal-mods-note" data-i18n="helpSettingHint">Something's wrong? Report it with a diagnostic file, so it can be reproduced.</span>
-                <div class="help-settings-actions">
-                    <button type="button" id="diagnostics-btn" class="replay-tutorial-btn" data-i18n="diagSave">Save diagnostic file</button>
-                    <button type="button" id="report-github-btn" class="replay-tutorial-btn" data-i18n="helpReportGithub">Report on GitHub</button>
-                    <button type="button" id="report-contact-btn" class="replay-tutorial-btn" data-i18n="helpReportContact">Contact form</button>
-                </div>
-                <div id="dev-farm-setting" hidden>
-                    <p data-i18n="devFarmSettingLabel" style="margin-bottom:4px;">Developer</p>
-                    <label style="display:flex; align-items:center; gap:8px; font-size:13px; cursor:pointer;">
-                        <input type="checkbox" id="dev-farm-toggle" style="width:auto; margin:0; flex:0 0 auto;">
+                <section class="settings-group">
+                    <h4 data-i18n="languageLabel">Language</h4>
+                    <div class="language-options">
+                        <button type="button" id="lang-btn-pl" class="lang-btn" data-lang="pl">Polski</button>
+                        <button type="button" id="lang-btn-en" class="lang-btn" data-lang="en">English</button>
+                        <button type="button" id="lang-btn-de" class="lang-btn" data-lang="de">Deutsch</button>
+                    </div>
+                </section>
+                <section class="settings-group">
+                    <h4 data-i18n="appSettingsAppearance">Appearance</h4>
+                    <label class="settings-check">
+                        <input type="checkbox" id="splash-toggle" class="fp-check">
+                        <span><span class="settings-check-title" data-i18n="splashSettingLabel">Start-up animation</span><small data-i18n="splashSettingHint">Play the logo animation when the app starts.</small></span>
+                    </label>
+                    <label class="settings-check">
+                        <input type="checkbox" id="holiday-toggle" class="fp-check">
+                        <span><span class="settings-check-title" data-i18n="holidaySettingLabel">Holiday look</span><small data-i18n="holidaySettingHint">Festive colours, snow and decorations from 6 December to 15 January.</small></span>
+                    </label>
+                    <label class="settings-check settings-check--sub">
+                        <input type="checkbox" id="holiday-snow-toggle" class="fp-check">
+                        <span data-i18n="holidaySnowHint">Falling snow.</span>
+                    </label>
+                </section>
+                <section class="settings-group">
+                    <h4 data-i18n="discordSettingLabel">Discord Rich Presence</h4>
+                    <label class="settings-check">
+                        <input type="checkbox" id="discord-rpc-toggle" class="fp-check">
+                        <span data-i18n="discordSettingHint">Show your current farm on your Discord profile.</span>
+                    </label>
+                </section>
+                <section class="settings-group">
+                    <h4 data-i18n="updateSettingLabel">Updates</h4>
+                    <label class="settings-check">
+                        <input type="checkbox" id="update-check-toggle" class="fp-check">
+                        <span data-i18n="updateSettingHint">Check for a new version when the app starts.</span>
+                    </label>
+                    <label class="settings-check">
+                        <input type="checkbox" id="news-start-toggle" class="fp-check">
+                        <span data-i18n="newsAtStartHint">Show news from farmerplanner.pl when the app starts.</span>
+                    </label>
+                    <div class="help-settings-actions">
+                        <button type="button" id="check-updates-btn" class="replay-tutorial-btn" data-i18n="updateCheckNow">Check now</button>
+                        <button type="button" id="whats-new-btn" class="replay-tutorial-btn" data-i18n="whatsNewButton">What's new</button>
+                        <span id="app-version-label" class="settings-hint"></span>
+                    </div>
+                </section>
+                <section class="settings-group">
+                    <h4 data-i18n="helpSettingLabel">Help</h4>
+                    <p class="settings-hint" data-i18n="helpSettingHint">Something's wrong? Report it with a diagnostic file, so it can be reproduced.</p>
+                    <div class="help-settings-actions">
+                        <button type="button" id="diagnostics-btn" class="replay-tutorial-btn" data-i18n="diagSave">Save diagnostic file</button>
+                        <button type="button" id="report-github-btn" class="replay-tutorial-btn" data-i18n="helpReportGithub">Report on GitHub</button>
+                        <button type="button" id="report-contact-btn" class="replay-tutorial-btn" data-i18n="helpReportContact">Contact form</button>
+                        <button type="button" id="replay-tutorial-btn" class="replay-tutorial-btn" data-i18n="tutorialReplay">Show tutorial again</button>
+                    </div>
+                </section>
+                <section id="dev-farm-setting" class="settings-group settings-group--dev" hidden>
+                    <h4 data-i18n="devFarmSettingLabel">Developer</h4>
+                    <label class="settings-check">
+                        <input type="checkbox" id="dev-farm-toggle" class="fp-check">
                         <span data-i18n="devFarmSettingHint">Test farm built into the app. Turning it off deletes it.</span>
                     </label>
-                    <button type="button" id="dev-farm-rebuild-btn" class="replay-tutorial-btn" data-i18n="devFarmRebuild" style="margin-top:6px;">Rebuild test farm</button>
-                    <button type="button" id="news-dev-btn" class="replay-tutorial-btn" data-i18n="newsDevShow" style="margin-top:6px;">Show test news</button>
-                </div>
+                    <div class="help-settings-actions">
+                        <button type="button" id="dev-farm-rebuild-btn" class="replay-tutorial-btn" data-i18n="devFarmRebuild">Rebuild test farm</button>
+                        <button type="button" id="news-dev-btn" class="replay-tutorial-btn" data-i18n="newsDevShow">Show test news</button>
+                        <button type="button" id="afced-open-btn" class="replay-tutorial-btn" data-i18n="afcEdOpen" hidden>AFC editor</button>
+                    </div>
+                    <div class="holiday-dev-row">
+                        <button type="button" id="holiday-dev-btn" class="replay-tutorial-btn" data-i18n="holidayDevPreview">Preview the holiday look</button>
+                        <select id="holiday-dev-date" aria-label="Date" data-i18n-title="holidayDevDate">
+                            <option value="" data-i18n="holidayDevToday">Today</option>
+                            <option value="12-06">6 Dec</option>
+                            <option value="12-15">15 Dec</option>
+                            <option value="12-24">24 Dec</option>
+                            <option value="12-27">27 Dec</option>
+                            <option value="12-31T23:58">31 Dec 23:58</option>
+                            <option value="01-01T10:00">1 Jan</option>
+                            <option value="01-15">15 Jan</option>
+                        </select>
+                    </div>
+                </section>
                 <div class="modal-buttons">
                     <button id="close-app-settings-btn" data-i18n="close">Close</button>
+                </div>
+            </div>
+        </div>
+        </div>
+        <div id="advent-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="advent-title">
+            <div class="modal-content advent-content">
+                <h3 id="advent-title" data-i18n="adventTitle">Advent calendar</h3>
+                <p class="advent-lead" data-i18n="adventLead">A door a day until Christmas Eve, with a tip about the app or the game.</p>
+                <div id="advent-grid" class="advent-grid"></div>
+                <div id="advent-door" class="advent-door-view" hidden></div>
+                <div class="modal-buttons">
+                    <button type="button" id="advent-close" data-i18n="close">Close</button>
+                </div>
+            </div>
+        </div>
+        <div id="year-review-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="yr-title">
+            <div class="modal-content yr-content">
+                <div class="yr-head">
+                    <h3 id="yr-title">Your year</h3>
+                    <select id="yr-farm" data-i18n-title="yrFarm" title="Farm"></select>
+                </div>
+                <div id="yr-body" class="yr-body" aria-live="polite"></div>
+                <div id="yr-dots" class="yr-dots" aria-hidden="true"></div>
+                <div class="yr-actions">
+                    <button type="button" id="yr-prev" class="replay-tutorial-btn"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i> <span data-i18n="yrPrev">Back</span></button>
+                    <button type="button" id="yr-close" class="replay-tutorial-btn" data-i18n="close">Close</button>
+                    <button type="button" id="yr-save" class="replay-tutorial-btn advent-show-btn" hidden><i class="fa-solid fa-image" aria-hidden="true"></i> <span data-i18n="yrSave">Save as image</span></button>
+                    <button type="button" id="yr-next" class="replay-tutorial-btn advent-show-btn"><span data-i18n="yrNext">Next</span> <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></button>
                 </div>
             </div>
         </div>
@@ -509,8 +579,11 @@
             <div class="modal-content cuts-content" role="dialog" aria-labelledby="cuts-title">
                 <h3 id="cuts-title"></h3>
                 <p id="cuts-intro" class="cuts-intro"></p>
+                <p id="cuts-live" class="cuts-live" hidden></p>
                 <div id="cuts-body" class="cuts-timeline"></div>
+                <p id="cuts-summary" class="cuts-summary" hidden></p>
                 <div class="modal-buttons">
+                    <button type="button" id="cuts-replan" class="btn btn--secondary cuts-replan" data-i18n-title="cutsReplanHint" title="Plan the cuts again from when the crop is fully grown; cuts already made stay"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> <span data-i18n="cutsReplan">Plan again</span></button>
                     <button type="button" id="cuts-close" data-i18n="close">Close</button>
                 </div>
             </div>
@@ -684,6 +757,7 @@
     <script src="market.js"></script>
     <script src="storage.js"></script>
     <script src="breed-norms.js"></script>
+    <script src="breeding-planner.js"></script>
     <script src="renderer.js"></script>
     <script src="fields-table.js"></script>
     <script src="fields-timeline.js"></script>
@@ -695,7 +769,14 @@
     <script src="tramlines.js"></script>
     <script src="map-scale.js"></script>
     <script src="mod-manager.js"></script>
+    <script src="afc-editor.js"></script>
     <script src="news.js"></script>
+    <script src="holiday.js"></script>
+    <script src="holiday-scene.js"></script>
+    <script src="advent.js"></script>
+    <script src="year-review.js"></script>
+    <script src="fireworks.js"></script>
+    <script src="tooltip.js"></script>
     <script src="tutorial.js"></script>
 </body>
 

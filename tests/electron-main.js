@@ -16,7 +16,9 @@ fs.mkdirSync(dataDir, { recursive: true });
 fs.mkdirSync(path.join(tmp, 'appdata'));
 fs.writeFileSync(path.join(dataDir, 'settings.json'), JSON.stringify({
     farmer_planner_language: 'en', farmer_planner_discord_rpc: '0', farmer_planner_tutorial_done: '1',
-    farmer_planner_splash: '0', farmer_planner_update_check: '0', farmer_planner_last_version: '99.0.0'
+    farmer_planner_splash: '0', farmer_planner_update_check: '0', farmer_planner_last_version: '99.0.0',
+    // The holiday look depends on the date: off, unless a test turns it on.
+    holidayTheme: '0'
 }));
 app.setPath('documents', path.join(tmp, 'docs'));
 app.setPath('userData', path.join(tmp, 'userdata'));

@@ -95,6 +95,41 @@ function todayMownLive(field, byId) {
     return !!shares && shares.length === gameFieldIds(field).length && shares.every(x => x.share >= LIVE_HARVEST_DONE);
 }
 
+// A meadow as the game has it now, from the crop's growth states that Farmer
+// Planner Link reports (LIVE_CROP_STATES) and the fields byId (live or saved),
+// or null: { kind: 'mowing', pct } | { kind: 'mown' } | { kind: 'regrowing',
+// month (ready again, or null) } | { kind: 'ready' }. Shown only, never stored.
+function meadowLiveState(field, byId) {
+    const st = LIVE_CROP_STATES[cropOrderKey(field.crop || '')];
+    if (!st || !st.regrows || !byId) return null;
+    const games = gameFieldIds(field).map(id => byId[id])
+        .filter(g => g && cropOrderKey(g.fruitType || '') === cropOrderKey(field.crop));
+    if (!games.length) return null;
+    const ha = g => g.areaHa || 1;
+    const total = games.reduce((s, g) => s + ha(g), 0);
+    // Part of each field cut: the mod's share while it mows, else from the state.
+    const cutPart = g => (g.cutShare != null ? g.cutShare : g.growthState === st.cutState ? 1 : 0);
+    const cut = games.reduce((s, g) => s + cutPart(g) * ha(g), 0) / total;
+    if (cut >= LIVE_HARVEST_DONE) return { kind: 'mown' };
+    if (cut > 0) return { kind: 'mowing', pct: Math.round(cut * 100) };
+    const growing = games.some(g => st.firstRegrowthState != null && st.minHarvest != null
+        && g.growthState >= st.firstRegrowthState && g.growthState < st.minHarvest);
+    if (!growing) return st.minHarvest != null && games.every(g => g.growthState >= st.minHarvest) ? { kind: 'ready' } : null;
+    // Ready again: the crop file's regrowth from the last cut made (this month if none is ticked).
+    const a = cropFileRead(field.crop);
+    const lastCut = (field.cuts || []).filter(c => c.harvested && c.month).pop();
+    const from = String((lastCut && lastCut.month) || getFarmCurrentMonth(getCurrentFarm()) || '').toUpperCase();
+    return { kind: 'regrowing', month: a && a.regrowAfter && from ? a.regrowAfter[from] || null : null };
+}
+
+// The meadow's state as words (Today, the cuts window), '' when there is none to tell.
+function meadowLiveText(state) {
+    if (!state) return '';
+    if (state.kind === 'mowing') return t('meadowMowing').replace('{pct}', state.pct);
+    if (state.kind === 'regrowing') return state.month ? t('meadowRegrowingUntil').replace('{month}', translateMonth(state.month)) : t('meadowRegrowing');
+    return t(state.kind === 'mown' ? 'meadowMown' : 'meadowReady');
+}
+
 // A field ticked "sown" by hand (or carried on by its rotation) may still grow
 // something else in the game. With the save at hand, harvest only when the
 // game fields of the row grow the planned crop, until the last of them is
@@ -109,6 +144,25 @@ function todayGrowsPlannedCrop(field, byId) {
 }
 
 // { key, fields: [{ idx, field, extra }] } groups for the current season.
+// Grassland work between cuts, for the next cut not made yet (what the Cuts
+// window asks for it): fertilizer once a cut is made this month or the one
+// before, rolling before the first cut of the season, from its month back.
+function todayCutWork(farm, field, idx, month) {
+    const cuts = Array.isArray(field.cuts) ? field.cuts : [];
+    const nextIdx = cuts.findIndex(c => !c.harvested);
+    if (nextIdx < 0) return {};
+    const next = cuts[nextIdx];
+    const need = cutChecksNeeded(farm, field, idx, nextIdx);
+    const m = ALL_MONTHS.indexOf(month);
+    const out = {};
+    const lastDone = cuts.slice(0, nextIdx).reverse().find(c => c.harvested);
+    const ago = lastDone ? (m - ALL_MONTHS.indexOf(String(lastDone.month || '').toUpperCase()) + 12) % 12 : null;
+    if (need.fertilized && !next.fertilized && ago !== null && ago <= 1) out.work = t('cutFertilizeNow');
+    const before = (ALL_MONTHS.indexOf(String(next.month || '').toUpperCase()) - m + 12) % 12;
+    if (!lastDone && need.rolled && !next.rolled && before <= 1) out.roll = t('work_roll');
+    return out;
+}
+
 function todayFieldGroups(farm) {
     const month = getFarmCurrentMonth(farm);
     const fields = farm.fields || [];
@@ -126,7 +180,12 @@ function todayFieldGroups(farm) {
         if (!planted && sow === month) tasks.sow = t('work_sow');
         else if (isSowingOverdue(field, month)) tasks.late = t('work_sow');
         if (planted && !cut && sow && cal[sow] && fieldInHarvestWindow(field, month) && todayGrowsPlannedCrop(field, saveById)) tasks.harvest = todayHarvestText(field, saveById);
-        if (isCutCrop(field.crop) && fieldCutDue(field, month) && !todayMownLive(field, saveById)) tasks.mow = t('cutDueNow');
+        if (isCutCrop(field.crop) && fieldCutDue(field, month) && !todayMownLive(field, saveById)) {
+            // Nothing to mow while it grows back; under way, how far it got.
+            const meadow = meadowLiveState(field, saveById);
+            if (!meadow || meadow.kind !== 'regrowing') tasks.mow = meadow && meadow.kind === 'mowing' ? meadowLiveText(meadow) : t('cutDueNow');
+        }
+        if (isCutCrop(field.crop)) Object.assign(tasks, todayCutWork(farm, field, idx, month));
         if (planted && !cut && fieldHarvestState(field, ctx.month, ctx.saveById, ctx.yearPassed) === 'harvested' && !fieldCatchStillOn(field, ctx.month, ctx.saveById)) tasks.finish = t('today_finish');
         // Weeds on an unsown field belong to what grows there now, not the planned crop.
         if (planted && field.weeds === 'needed') tasks.weeds = t('work_weeds');
@@ -250,7 +309,7 @@ function todayLowFeedBarns(farm) {
         let daily = 0;
         b.clusters.forEach(c => {
             const type = animalTypeOf(c.subType);
-            if (type && ANIMAL_NEEDS_DATA[c.subType]) daily += clusterDailyFood(farm, type, c);
+            if (type && ANIMAL_NEEDS_DATA[c.subType]) daily += clusterDayNeed(farm, c, 'food');
         });
         if (!(daily > 0)) return;
         const level = (b.food || []).reduce((s, f) => s + (f.level || 0), 0);
@@ -262,7 +321,7 @@ function todayLowFeedBarns(farm) {
 
 // Barns short of straw or water, or with poor health or productivity.
 function todayBarnCare(farm) {
-    return (farm.animalBuildings || []).map(building => ({ building, issues: barnCareInfo(building).issues })).filter(x => x.issues.length);
+    return (farm.animalBuildings || []).map(building => ({ building, issues: barnCareInfo(building, modEnabled('manureForAll'), farm).issues })).filter(x => x.issues.length);
 }
 
 function todayBarnIssueText(issue) {
@@ -277,9 +336,11 @@ function todayBarnIssueText(issue) {
 const TODAY_WEATHER_HOURS = 24;
 const TODAY_WET_WEATHER = ['RAIN', 'SNOW', 'HAIL', 'THUNDER', 'STORM'];
 function todayWetWeather(farm) {
-    const list = farm && farm.forecast;
-    if (!Array.isArray(list) || !list.length || !farm.gameDay) return null;
-    const now = farm.gameDay * 1440 + (farm.dayMinutes || 0);
+    const src = typeof todayForecastSource === 'function' ? todayForecastSource(farm)
+        : (farm && farm.gameDay ? { list: farm.forecast, gameDay: farm.gameDay, dayMinutes: farm.dayMinutes || 0 } : null);
+    const list = src && src.list;
+    if (!Array.isArray(list) || !list.length) return null;
+    const now = src.gameDay * 1440 + (src.dayMinutes || 0);
     const spells = [];
     list.forEach(f => {
         if (!TODAY_WET_WEATHER.some(w => f.type.includes(w))) return;
@@ -291,6 +352,54 @@ function todayWetWeather(farm) {
     const spell = spells.find(sp => sp.end > now && sp.start < now + TODAY_WEATHER_HOURS * 60);
     if (!spell) return null;
     return { type: spell.type, inHours: Math.max(0, (spell.start - now) / 60), hours: (spell.end - Math.max(spell.start, now)) / 60 };
+}
+
+// The forecast day by day from today: [{ day (0 = today), type (the wettest of
+// the day, else the longest), wet }], as far as it reaches, and how many dry
+// days come before the first wet one (dry = the whole list when none is wet).
+function todayForecastDays(farm) {
+    const src = typeof todayForecastSource === 'function' ? todayForecastSource(farm) : null;
+    if (!src || !Array.isArray(src.list) || !src.list.length) return null;
+    const byDay = {};
+    src.list.forEach(f => {
+        // A spell over midnight counts on each day it touches.
+        for (let m = f.startMin, d = f.startDay, left = Math.max(1, f.minutes); left > 0; d++, m = 0) {
+            const span = Math.min(left, 1440 - m);
+            const rel = d - src.gameDay;
+            if (rel >= 0 && (rel > 0 || m + span > src.dayMinutes)) {
+                const e = byDay[rel] || (byDay[rel] = { day: rel, type: f.type, len: 0, wet: false });
+                const wet = TODAY_WET_WEATHER.some(w => f.type.includes(w));
+                if ((wet && !e.wet) || (wet === e.wet && span > e.len)) { e.type = f.type; e.len = span; }
+                e.wet = e.wet || wet;
+            }
+            left -= span;
+        }
+    });
+    const days = Object.values(byDay).sort((a, b) => a.day - b.day);
+    if (!days.length) return null;
+    const firstWet = days.findIndex(d => d.wet);
+    return { days, dry: firstWet < 0 ? days.length : firstWet, live: !!src.live };
+}
+
+function todayForecastIcon(type) {
+    if (TODAY_WET_WEATHER.some(w => type.includes(w))) return todayWeatherIcon(type);
+    if (type.includes('FOG')) return 'fa-smog';
+    if (type.includes('CLOUD')) return 'fa-cloud';
+    return 'fa-sun';
+}
+
+// The strip of days with the dry spell in words, for hay and mowing.
+function todayForecastHtml(fc) {
+    const dryText = fc.dry === 0 ? t('todayForecastWetToday')
+        : t(fc.dry >= fc.days.length ? 'todayForecastDryAll' : 'todayForecastDry').replace('{n}', fc.dry);
+    const dayName = d => (d === 0 ? t('todayForecastToday') : t('todayForecastInDays').replace('{n}', d));
+    return `<div class="today-group today-forecast">
+        <h3 class="today-group-title"><i class="fa-solid fa-cloud-sun" aria-hidden="true"></i> ${t('todayForecastTitle')}
+            ${fc.live ? '<span class="live-link-dot" aria-hidden="true"></span>' : ''}</h3>
+        <p class="today-forecast-dry">${escapeHtml(dryText)}</p>
+        <div class="today-forecast-days">${fc.days.map(d => `<span class="today-forecast-day${d.wet ? ' is-wet' : ''}" title="${escapeHtml(dayName(d.day))}">
+            <i class="fa-solid ${todayForecastIcon(d.type)}" aria-hidden="true"></i><small>${escapeHtml(dayName(d.day))}</small></span>`).join('')}</div>
+    </div>`;
 }
 
 function todayWeatherIcon(type) {
@@ -388,6 +497,9 @@ function renderTodayPanel() {
             </span></div>
         </div>`;
     }
+    // The days ahead when there is something to mow, make hay of or harvest.
+    const forecastDays = ['harvest', 'mow'].some(k => groups[k].length) ? todayForecastDays(farm) : null;
+    if (forecastDays) body += todayForecastHtml(forecastDays);
     TODAY_GROUPS.forEach(g => {
         const items = groups[g.key];
         if (!items.length) return;

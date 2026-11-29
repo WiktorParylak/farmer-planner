@@ -3,7 +3,8 @@
 // It is meant to show every state the planner has in one place:
 //   fields   — sow now / overdue / planted / empty row, a field shared by two
 //              crops with hectares left unassigned, a catch crop, grassland
-//              with cuts, two leases (return / buy), a field with an empty work
+//              with cuts (and a map's own meadow, planned by the app),
+//              two leases (return / buy), a field with an empty work
 //              list, every lime state (limed this season with an undo history,
 //              limed earlier, low pH, never limed, a crop that takes no lime),
 //              a no-till field the game wants ploughed (ploughing required);
@@ -72,14 +73,17 @@ function devFields() {
             limeAppliedSeason: 2, limePh: 0.9, catchCrop: "Oilseedradish", catchSowingMonth: "SEPTEMBER"
         }),
         devField("5", 2.5, "Maize", "APRIL", "To Plant", "plowed", { limeAppliedSeason: 2, limePh: 0.9, manure: true }),
-        // Grassland: two cuts taken, the third still to do.
+        // Grassland: two cuts taken (one ticked by the save), the third planned
+        // by the app, a fourth added by hand too soon after it.
         devField("6", 4.0, "Grass", "MARCH", "Planted", null, {
             limeAppliedSeason: DEV_SEASON, limePh: 1, fertilizer: true,
             rotation: { id: "rot_dev_dairy", step: 1, stepSeason: 3 },
+            cutsCrop: "Grass", cutsTouched: true,
             cuts: [
-                { month: "MAY", use: "silage", harvested: true, fertilized: true, limed: false, rolled: true },
+                { month: "MAY", use: "silage", harvested: true, fertilized: true, limed: false, rolled: true, game: { harvested: true, fertilized: true } },
                 { month: "JULY", use: "hay", harvested: true, fertilized: false, limed: false, rolled: false },
-                { month: "SEPTEMBER", use: "hay", harvested: false, fertilized: false, limed: false, rolled: false }
+                { month: "OCTOBER", use: "hay", auto: true, harvested: false, fertilized: false, limed: false, rolled: false },
+                { month: "NOVEMBER", use: "grass", harvested: false, fertilized: false, limed: false, rolled: false }
             ]
         }),
         // Leases: one ends and goes back, one is bought at the end.
@@ -102,9 +106,20 @@ function devFields() {
         // A field bought but not planned yet; its rotation fills in wheat when the planner opens (October).
         devField("15", 1.75, "", "", "To Plant", null, { rotation: { id: "rot_dev_norfolk", step: 0, stepSeason: 1 } }),
         // Nothing planned and no cycle: giving it one fills in the step's crop.
-        devField("16", 0.9, "", "", "To Plant", null, {})
+        devField("16", 0.9, "", "", "To Plant", null, {}),
+        // The map's own grassland under its own name: no cuts yet, the app plans them.
+        devField("17", 2.2, "Lucernemeadow", "APRIL", "Planted", null, {})
     ];
 }
+
+// The base game barns the test farm's barns are (data/default-barns.json).
+const DEV_BARN_FILES = [
+    '$data/placeables/rudolfHormann/cowBarnBig/cowBarnBig.xml',
+    '$data/placeables/rudolfHormann/pigBarnBig/pigBarnBig.xml',
+    '$data/placeables/rudolfHormann/chickenBarnBig/chickenBarnBig.xml',
+    '$data/placeables/rudolfHormann/sheepBarnBig/sheepBarnBig.xml',
+    '$data/placeables/rudolfHormann/horseBarnBig/horseBarnBig.xml'
+];
 
 function devAnimalBuildings() {
     return [
@@ -245,7 +260,8 @@ function devStorage() {
         totals: {
             WHEAT: { silo: 42000 }, BARLEY: { silo: 18000 }, CANOLA: { silo: 9000 }, SILAGE: { bunker: 240000, bale: 28000 },
             STRAW: { bale: 60000 }, MINERAL_FEED: { pallet: 1500 }, SEEDS: { pallet: 2000 }
-        }
+        },
+        looseBales: { SILAGE: 28000 }
     };
 }
 
@@ -367,7 +383,10 @@ function devSaveFields() {
 // demands — one running, one for a crop of the farm, one for something else.
 function devMarket() {
     const base = { WHEAT: 330, BARLEY: 300, CANOLA: 640, MAIZE: 290, SOYBEAN: 720, POTATO: 260, SUGARBEET: 180,
-        SUNFLOWER: 600, OAT: 380, GRASS: 45, RICE: 1100, OILSEEDRADISH: 250, SEEDS: 900, FERTILIZER: 1600, LIME: 230 };
+        SUNFLOWER: 600, OAT: 380, GRASS: 45, RICE: 1100, OILSEEDRADISH: 250, SEEDS: 900, FERTILIZER: 1600, LIME: 230,
+        // Animal products and feed, for the AFC editor's herd profit.
+        MILK: 700, GOATMILK: 2800, WOOL: 940, EGG: 1100, STRAW: 40, SILAGE: 120, GRASS_WINDROW: 45,
+        DRYGRASS_WINDROW: 56, MINERAL_FEED: 1200, MANURE: 33, LIQUIDMANURE: 33 };
     // Harvest month of each curve (period index from March): the price is lowest there.
     const low = { WHEAT: 4, BARLEY: 3, CANOLA: 4, MAIZE: 7, SOYBEAN: 6, POTATO: 6, SUGARBEET: 7, SUNFLOWER: 6, OAT: 4, RICE: 6 };
     const prices = {};
@@ -415,6 +434,8 @@ function buildDevFarm({ pl }) {
     buildings.forEach((b, i) => {
         b.productivity = i === 0 ? 0.62 : 1;
         b.production.push({ fillType: 'STRAW', level: i === 0 ? 400 : 90000 });
+        // Price, upkeep and places, as the sync reads them from the barn's file.
+        b.placeable = typeof barnPlaceableInfo === 'function' ? barnPlaceableInfo(DEV_BARN_FILES[i], null) : null;
     });
     const totals = devTotals(buildings);
     const farm = {
@@ -434,12 +455,15 @@ function buildDevFarm({ pl }) {
         daysPerPeriod: 3,
         gameDay: 23,
         dayMinutes: 600,
-        // Rain from 16:00 for 3 hours (two entries in a row), then sun.
+        // Rain from 16:00 for 3 hours (two entries in a row), then two dry days and rain again.
         forecast: [
             { type: "SUN", startDay: 23, startMin: 360, minutes: 600 },
             { type: "RAIN", startDay: 23, startMin: 960, minutes: 120 },
             { type: "RAIN", startDay: 23, startMin: 1080, minutes: 60 },
-            { type: "CLOUDY", startDay: 23, startMin: 1140, minutes: 300 }
+            { type: "CLOUDY", startDay: 23, startMin: 1140, minutes: 300 },
+            { type: "SUN", startDay: 24, startMin: 0, minutes: 1440 },
+            { type: "CLOUDY", startDay: 25, startMin: 0, minutes: 1440 },
+            { type: "RAIN", startDay: 26, startMin: 300, minutes: 600 }
         ],
         devMarket: devMarket(),
         // What the link mod would report: the game's yield multiplier per fruit
@@ -480,6 +504,12 @@ function buildDevFarm({ pl }) {
         animalProduction: totals.production,
         animalBuildings: buildings,
         animalBuildingNames: { "dev-cowbarn": pl ? "Obora" : "Cow barn" },
+        // Breeding plans: the cows in the barn (the oldest due soon), and
+        // pigs for a barn not built yet (they add to the feed demand).
+        breedingPlans: [
+            { id: 'dev-plan-cows', subType: 'COW_HOLSTEIN', purpose: 'product', goal: 'profit', buyAge: 18, sellAge: 42, heads: 40, barnId: 'dev-cowbarn', barnFile: null },
+            { id: 'dev-plan-pigs', subType: 'PIG_LANDRACE', purpose: 'fattening', goal: 'profit', buyAge: 0, sellAge: 6, heads: 50, barnId: null, barnFile: 'data/placeables/brandless/animalhusbandries/pigbarn/pigbarn.xml' }
+        ],
         animalBuildingCapacities: {
             "dev-cowbarn": { __ALL_FEED__: 120000 },
             "dev-sheeppasture": { __ALL_FEED__: 20000 }
@@ -541,4 +571,18 @@ function buildDevFarm({ pl }) {
     };
 }
 
-module.exports = { DEV_FARM_ID, buildDevFarm };
+// The test farm has no save, so no map mod: this crop stands in for a map's
+// own, read from its crop file (grassland by its regrowth and windrow, cut
+// twice a year).
+const DEV_MAP_CROPS = [{
+    name: "Lucernemeadow",
+    titles: { en: "Lucerne meadow", pl: "Łąka z lucerną", de: "Luzernewiese" },
+    calendar: { MARCH: "JUNE", APRIL: "JULY", MAY: "AUGUST", AUGUST: "MAY", SEPTEMBER: "MAY" },
+    agronomy: {
+        seed: 120, yield: 52000, cutStates: [5], readyStates: [4], regrowState: 1,
+        cutCrop: true, windrow: "ALFALFA_WINDROW", cutMonths: ["MAY", "AUGUST"],
+        regrowAfter: { MAY: "AUGUST", JUNE: "SEPTEMBER", JULY: "MAY", AUGUST: "MAY", SEPTEMBER: "MAY", OCTOBER: "MAY" }
+    }
+}];
+
+module.exports = { DEV_FARM_ID, DEV_MAP_CROPS, buildDevFarm };

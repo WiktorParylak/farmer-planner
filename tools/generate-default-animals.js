@@ -113,6 +113,25 @@ function parseAnimalNeedsXml(xmlText) {
             };
         }
 
+        // Money per animal by age (the AFC editor compares its prices with these).
+        const prices = {};
+        ['buyPrice', 'sellPrice', 'transportPrice'].forEach(tag => {
+            const curve = readCurveOf(subTypeBody, tag);
+            if (curve.length) prices[tag] = curve;
+        });
+        if (Object.keys(prices).length > 0) entry.prices = prices;
+
+        // Ages the dealer sells: <visuals><visual minAge canBeBought> (no attribute = can be bought).
+        const visuals = readChildBlock(subTypeBody, 'visuals');
+        if (visuals) {
+            const ages = new Set();
+            for (const v of visuals.body.matchAll(/<visual\b([^>]*?)\/?>/gi)) {
+                const age = parseFloat(getAttr(v[1], 'minAge'));
+                if (!isNaN(age) && getAttr(v[1], 'canBeBought') !== 'false') ages.add(age);
+            }
+            if (ages.size) entry.buyAges = [...ages].sort((a, b) => a - b);
+        }
+
         needs[subType] = entry;
     }
 

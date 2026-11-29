@@ -213,7 +213,8 @@ function suppliesFertTabHtml(farm, fert, fmtL, fmtKg, num) {
                 </td></tr>`;
             return;
         }
-        html += `<tr><td>${escapeHtml(r.number)}</td><td class="is-text">${translateCropName(r.crop)}<span class="supply-sub supply-soil-sub">${soilMixLabel(r.soilMix)}</span></td>
+        const timesSub = r.times > 1 || isCutCrop(r.crop) ? `<span class="supply-sub">${escapeHtml(t('suppliesPerCuts').replace('{n}', r.times))}</span>` : '';
+        html += `<tr><td>${escapeHtml(r.number)}</td><td class="is-text">${translateCropName(r.crop)}<span class="supply-sub supply-soil-sub">${soilMixLabel(r.soilMix)}</span>${timesSub}</td>
             <td>${r.area.toFixed(2)} ha</td>
             <td>${num(r.targetRate)} ${t('suppliesNRateUnit')}<span class="supply-sub">${fmtKg(r.targetAbs)}</span></td>
             <td>${r.existingRate > 0 ? `${num(r.existingRate)} ${t('suppliesNRateUnit')}<span class="supply-sub">${fmtKg(r.existingAbs)}</span>` : '–'}</td>
@@ -361,6 +362,19 @@ function setFertPlanValue(planKey, key, raw) {
     saveSupplyRates(r);
 }
 
+// How much manure, slurry or digestate brings the organic nitrogen, per ha and
+// for the field ('' without organic nitrogen). Fertilization plan and field window.
+function fertOrgVolHtml(d, num) {
+    if (!(d.orgRate > 0)) return '';
+    const row = (label, perHa) => `<span><span class="fertplan-org-vol-label">${t(label)}</span> ${num(perHa)} l/ha <span class="supply-sub">${num(perHa * d.area)} l</span></span>`;
+    return `<div class="fertplan-org-vol">
+        <span class="fertplan-org-vol-hint">${t('fertPlanOrgVolHint')}</span>
+        ${row('suppliesOrgManure', d.orgVol.manure)}
+        ${row('suppliesOrgSlurry', d.orgVol.slurry)}
+        ${row('suppliesOrgDigestate', d.orgVol.digestate)}
+    </div>`;
+}
+
 function renderFieldFertPlan(titleEl, bodyEl, planKey, soilKey, displayNumber, cropKey, area) {
     const rates = getSupplyRates();
     const d = computeFieldFertPlan(planKey, soilKey, cropKey, area, rates);
@@ -392,12 +406,7 @@ function renderFieldFertPlan(titleEl, bodyEl, planKey, soilKey, displayNumber, c
             <span>${t('fertPlanColOrg')}</span>
             <span class="fertplan-input-wrap"><input type="number" min="0" step="5" class="fertplan-org-input" value="${orgVal}" placeholder="0"><span class="supply-unit">${kgN}</span></span>
         </label>
-        ${d.orgRate > 0 ? `<div class="fertplan-org-vol">
-            <span class="fertplan-org-vol-hint">${t('fertPlanOrgVolHint')}</span>
-            <span><span class="fertplan-org-vol-label">${t('suppliesOrgManure')}</span> ${num(d.orgVol.manure)} l/ha <span class="supply-sub">${num(d.orgVol.manure * d.area)} l</span></span>
-            <span><span class="fertplan-org-vol-label">${t('suppliesOrgSlurry')}</span> ${num(d.orgVol.slurry)} l/ha <span class="supply-sub">${num(d.orgVol.slurry * d.area)} l</span></span>
-            <span><span class="fertplan-org-vol-label">${t('suppliesOrgDigestate')}</span> ${num(d.orgVol.digestate)} l/ha <span class="supply-sub">${num(d.orgVol.digestate * d.area)} l</span></span>
-        </div>` : ''}
+        ${fertOrgVolHtml(d, num)}
         <p class="details-category"><span>${t('fertPlanColMineralN')}</span><span class="details-category-value">${num(d.mineralRate)} ${kgN} · ${num(d.mineralRate * d.area)} kg</span></p>
         <p class="details-category"><span>${t('fertPlanColMineralL')}</span><span class="details-category-value">${num(d.mineralLitres)} ${t('suppliesSeedRateUnit')} · ${num(d.mineralLitres * d.area * d.buffer)} l</span></p>
         <p class="details-category"><span>${t('fertPlanColStatus')}</span><span class="details-category-value">${status}</span></p>
@@ -980,6 +989,14 @@ function suppliesSeedInput(crop) {
 // its full Target/Existing/Natural/Mineral breakdown from
 // computeFieldFertPlan; a field without one gets hasPlan:false so the panel
 // can show a "fill in the plan" call-to-action instead of guessed numbers.
+// Grassland: the planned cuts still to fertilize (each cut takes the
+// fertilizer); without a plan, the crop's cuts a year.
+function cutsToFertilize(field) {
+    const cuts = Array.isArray(field.cuts) ? field.cuts : [];
+    if (!cuts.length) return cutsPerYear(field.crop, null);
+    return cuts.filter(c => !c.harvested && !c.fertilized).length;
+}
+
 function buildSuppliesFertRows(farm, rates) {
     const buffer = 1 + (parseFloat(rates.bufferPct) || 0) / 100;
     const fields = (farm && farm.fields) || [];
@@ -998,27 +1015,31 @@ function buildSuppliesFertRows(farm, rates) {
         // f.fertilizer = synthetic fertilizer already applied this season, so
         // there's nothing left to buy for it. Otherwise every crop field counts,
         // or — with "assume every crop" off — only fields with a plan filled in.
-        const eligible = hasCrop && !f.fertilizer && (rates.assumeAllFertilized || hasPlan);
+        // Grassland: a cut takes the fertilizer, so each planned cut not yet
+        // fertilized counts once (times).
+        const times = isCutCrop(crop) ? cutsToFertilize(f) : (f.fertilizer ? 0 : 1);
+        const eligible = hasCrop && times > 0 && (rates.assumeAllFertilized || hasPlan);
         if (!eligible) return;
 
         if (!hasPlan) {
-            rows.push({ number: displayNumber, crop, area, hasPlan: false, planKey, soilKey, displayNumber });
+            rows.push({ number: displayNumber, crop, area, hasPlan: false, planKey, soilKey, displayNumber, times });
             return;
         }
 
         const d = computeFieldFertPlan(planKey, soilKey, crop, area, rates);
+        const ha = area * times;
         rows.push({
-            number: displayNumber, crop, area, soilMix: d.soilMix, hasPlan: true, planKey, soilKey, displayNumber,
-            targetRate: d.targetRate, targetAbs: d.targetRate * area,
-            existingRate: d.existingRate, existingAbs: d.existingRate * area,
-            orgRate: d.orgRate, orgAbs: d.orgRate * area * buffer,
+            number: displayNumber, crop, area, soilMix: d.soilMix, hasPlan: true, planKey, soilKey, displayNumber, times,
+            targetRate: d.targetRate, targetAbs: d.targetRate * ha,
+            existingRate: d.existingRate, existingAbs: d.existingRate * ha,
+            orgRate: d.orgRate, orgAbs: d.orgRate * ha * buffer,
             orgVol: d.orgVol, orgVolAbs: {
-                manure: d.orgVol.manure * area * buffer,
-                slurry: d.orgVol.slurry * area * buffer,
-                digestate: d.orgVol.digestate * area * buffer
+                manure: d.orgVol.manure * ha * buffer,
+                slurry: d.orgVol.slurry * ha * buffer,
+                digestate: d.orgVol.digestate * ha * buffer
             },
-            mineralRate: d.mineralRate, mineralAbs: d.mineralRate * area * buffer,
-            mineralLitres: d.mineralLitres, mineralLAbs: d.mineralLitres * area * buffer,
+            mineralRate: d.mineralRate, mineralAbs: d.mineralRate * ha * buffer,
+            mineralLitres: d.mineralLitres, mineralLAbs: d.mineralLitres * ha * buffer,
             covered: d.covered
         });
     });

@@ -397,7 +397,13 @@ function tutInput(id, target, check, autoValue, extra) {
 }
 
 const tutViewActive = (view) => currentPlannerView === view;
-const hubOpen = (id, type) => tutClick(id, `#planner-sidebar .sidebar-item[data-view="${type}"]`, () => tutViewActive(type));
+// A Livestock tab: the sidebar's Livestock item while another view is open, then the tab itself.
+const LIVESTOCK_TUT_TABS = { animals: 'overview', feedplan: 'feed', breednorms: 'breeds' };
+const hubOpen = (id, type) => LIVESTOCK_TUT_TABS[type]
+    ? tutClick(id, () => LIVESTOCK_VIEWS.includes(currentPlannerView)
+        ? tq(`#livestock-tabs .livestock-tab[data-tab="${LIVESTOCK_TUT_TABS[type]}"]`)
+        : tq('#planner-sidebar .sidebar-item[data-view="livestock"]'), () => tutViewActive(type))
+    : tutClick(id, `#planner-sidebar .sidebar-item[data-view="${type}"]`, () => tutViewActive(type));
 
 const TUTORIAL_CHAPTERS = [
     {
@@ -465,8 +471,8 @@ const TUTORIAL_CHAPTERS = [
             tutInfo('c4', () => { const b = tq('#fields-body .badge--rotation-warn'); return b ? b.closest('tr') : null; }),
             tutInfo('c5', () => tqa('#fields-body tr.field-split-row')),
             tutInfo('c6', () => { const s = tq('#fields-body .field-number-sep'); return s ? s.closest('tr') : null; }),
-            tutInfo('c12', () => tq('#fields-body .work-open')),
-            tutInfo('c7', () => [tq('#fields-body .tillage-chip'), tq('#fields-body .rolling-toggle')]),
+            tutInfo('c12', () => { const c = tq('#fields-body .plan-next-cell .state-pills'); return c && c.children.length ? c.closest('td') : tq('#fields-body .work-open'); }),
+            tutInfo('c7', () => tq('#fields-body .rolling-toggle')),
             tutInfo('c8', () => tqa('#fields-body .treatment-chip--lime')),
             tutInfo('c16', () => tqa('#fields-body .treatment-chip--fert')),
             tutInfo('c13', () => tqa('#fields-body .weeds-toggle')),
@@ -594,12 +600,10 @@ const TUTORIAL_CHAPTERS = [
             }, '1000'),
             tutInfo('k11', () => tutPenPart(1, '.feed-gauge')),
             tutInfo('k12', () => [tutPenPart(2, '.herd-card'), tutPenPart(2, '.feed-gauge'), tutPenPart(2, '.feed-days')].filter(Boolean)),
-            tutInfo('k13', () => tutPenPart(0, '.barn-panel--need')),
-            tutInfo('k21', () => tutPenPart(0, '.barn-panel--repro')),
-            tutInfo('k14', () => tutPenPart(0, '.barn-panel--stored')),
-            tutInfo('k15', () => tutPenPart(0, '.barn-panel--output')),
+            tutInfo('k21', () => tutPenPart(0, '.barn-repro')),
+            tutInfo('k13', () => tutPenPart(0, '.barn-balance-section')),
             tutInfo('k16', () => { tutAnimalsOverview(); const charts = tqa('#hub-panel-body .trend-card, #hub-panel-body .fin-chart'); return charts.length ? charts.slice(0, 3) : null; }),
-            // Its own view in the sidebar, after the Feed planner.
+            // The Livestock panel's Breed norms tab.
             hubOpen('k22', 'breednorms'),
             tutInfo('k17', null),
             hubOpen('k18', 'plan')

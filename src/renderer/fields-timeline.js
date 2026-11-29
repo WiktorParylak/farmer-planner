@@ -233,9 +233,12 @@ function timelineCutsHtml(field, months) {
     return (field.cuts || []).map((cut, i) => {
         const pos = timelineMonthPos(cut.month);
         if (pos < 0) return '';
-        const title = t('timelineCut').replace('{n}', i + 1).replace('{month}', timelineMonthName(cut.month))
-            + ' · ' + t('cutUse_' + cut.use) + (cut.harvested ? ' · ' + t('timelineCutDone') : '');
-        return `<span class="timeline-cut${cut.harvested ? ' is-done' : ''}" style="left:${(pos + 0.5) / months * 100}%" title="${escapeHtml(title)}"></span>`;
+        const early = cutTooEarly(field, i);
+        const title = [t('timelineCut').replace('{n}', i + 1).replace('{month}', timelineMonthName(cut.month)), t('cutUse_' + cut.use),
+            cut.harvested ? t('timelineCutDone') : '', cut.game && cut.game.harvested ? t('cutsFromGame') : '', cut.auto ? t('cutsAuto') : '',
+            early ? t('cutsTooEarly').replace('{month}', timelineMonthName(early)) : ''].filter(Boolean).join(' · ');
+        const cls = (cut.harvested ? ' is-done' : '') + (cut.auto ? ' is-auto' : '') + (early ? ' is-early' : '');
+        return `<span class="timeline-cut${cls}" style="left:${(pos + 0.5) / months * 100}%" title="${escapeHtml(title)}"></span>`;
     }).join('');
 }
 
@@ -300,10 +303,12 @@ function renderFieldsTimeline(fields) {
 
     const firstStart = timelineSeasonStartYear(farm, viewedSeason);
     let yearHead = '', head = '';
+    // Holiday look (holiday.js): a little tree over December.
+    const xmas = typeof holidayIsOn === 'function' && holidayIsOn();
     for (let y = 0; y < years; y++) {
         const label = timelineSeasonHeadHtml(viewedSeason + y, firstStart > 0 ? firstStart + y : null);
         yearHead += `<th scope="colgroup" colspan="12" class="timeline-year">${label}</th>`;
-        head += SEASON_MONTHS.map((m, i) => `<th scope="col" class="timeline-month${i === 0 && y ? ' is-year-start' : ''}${y === 0 && i === nowPos ? ' is-now' : ''}" title="${escapeHtml(timelineMonthName(m))}">${escapeHtml(translateMonth(m).slice(0, 3))}</th>`).join('');
+        head += SEASON_MONTHS.map((m, i) => `<th scope="col" class="timeline-month${i === 0 && y ? ' is-year-start' : ''}${y === 0 && i === nowPos ? ' is-now' : ''}" title="${escapeHtml(timelineMonthName(m))}">${escapeHtml(translateMonth(m).slice(0, 3))}${m === 'DECEMBER' && xmas ? '<i class="fa-solid fa-tree timeline-xmas" aria-hidden="true"></i>' : ''}</th>`).join('');
     }
 
     const rows = sortFieldsForDisplay(list, currentMonth)

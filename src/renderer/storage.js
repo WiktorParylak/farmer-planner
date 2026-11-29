@@ -1,7 +1,10 @@
 // Storage and productions: everything the farm holds and makes, not only what
 // animals eat. Read from the save at each sync (read-only) into farm.storage:
 //   { places: [{ id, name, kind, fills: { FILLTYPE: litres }, state }],
-//     totals: { FILLTYPE: { silo, bunker, heap, bale, pallet } } }
+//     totals: { FILLTYPE: { silo, bunker, heap, bale, pallet } },
+//     looseBales: { FILLTYPE: litres } (the bales of totals not in a shed) }
+// While Farmer Planner Link runs, the panel shows its loose bales and bunker
+// silos instead (liveStorageView), with how far they have fermented.
 // Barns keep their own storage in the Animals view and productions below.
 // A manure heap's level isn't in the save (no node in any local save, only
 // manureToDrop / manureToPick), so a heap without nodes reads as unknown, not empty.
@@ -14,6 +17,7 @@ const STORAGE_SOURCES = ['silo', 'bunker', 'heap', 'bale', 'pallet'];
 function readFarmStorageFromSave(saveFolder, modsDirs) {
     const places = [];
     const totals = {};
+    const looseBales = {};
     const add = (fillType, source, litres) => {
         if (!fillType || !(litres > 0)) return;
         const key = String(fillType).toUpperCase();
@@ -78,8 +82,11 @@ function readFarmStorageFromSave(saveFolder, modsDirs) {
     }
     const items = parse('items.xml');
     if (items) {
-        items.querySelectorAll(`item[className="Bale"][farmId="${SAVE_FARM_ID}"]`).forEach(b =>
-            add(b.getAttribute('fillType'), 'bale', parseFloat(b.getAttribute('fillLevel'))));
+        items.querySelectorAll(`item[className="Bale"][farmId="${SAVE_FARM_ID}"]`).forEach(b => {
+            const ft = String(b.getAttribute('fillType') || '').toUpperCase(), litres = parseFloat(b.getAttribute('fillLevel'));
+            add(ft, 'bale', litres);
+            if (ft && litres > 0) looseBales[ft] = (looseBales[ft] || 0) + litres;
+        });
     }
     const vehicles = parse('vehicles.xml');
     if (vehicles) {
@@ -89,7 +96,51 @@ function readFarmStorageFromSave(saveFolder, modsDirs) {
                 add(u.getAttribute('fillType'), 'pallet', parseFloat(u.getAttribute('fillLevel'))));
         });
     }
-    return { places, totals };
+    return { places, totals, looseBales };
+}
+
+// The save's storage with the Link's loose bales and bunker silos in place of
+// the saved ones (storage untouched). An older farm.storage without
+// looseBales keeps its bales; the bunkers still come live.
+function liveStorageView(storage, live) {
+    const totals = {};
+    Object.keys(storage.totals || {}).forEach(ft => { totals[ft] = { ...storage.totals[ft] }; });
+    const slot = ft => totals[ft] || (totals[ft] = {});
+    if (storage.looseBales) {
+        Object.keys(storage.looseBales).forEach(ft => { slot(ft).bale = Math.max(0, (slot(ft).bale || 0) - storage.looseBales[ft]); });
+        live.bales.forEach(b => { slot(b.fillType).bale = (slot(b.fillType).bale || 0) + b.litres; });
+    }
+    const byId = {};
+    live.bunkers.forEach(b => { byId[b.id] = b; });
+    const places = (storage.places || []).map(p => {
+        const b = p.kind === 'bunker' && byId[p.id];
+        if (!b) return p;
+        Object.keys(p.fills).forEach(ft => { slot(ft).bunker = Math.max(0, (slot(ft).bunker || 0) - p.fills[ft]); });
+        if (b.fillType && b.litres > 0) slot(b.fillType).bunker = (slot(b.fillType).bunker || 0) + b.litres;
+        return { ...p, fills: b.fillType && b.litres > 0 ? { [b.fillType]: b.litres } : {}, state: b.state, fermentingPct: b.fermentingPct };
+    });
+    return { totals, places, bales: live.bales, daysPerPeriod: live.daysPerPeriod };
+}
+
+// A covered silo's fermenting: "62% · ready in about 2 days" (the game takes
+// one month, its days per month).
+function storageFermentText(pct, daysPerPeriod) {
+    if (pct == null) return '';
+    const days = Math.ceil((100 - pct) / 100 * (daysPerPeriod || 1));
+    return t('storageFermenting').replace('{pct}', pct) + (pct < 100 ? ' · ' + t('storageReadyInDays').replace('{n}', Math.max(1, days)) : '');
+}
+
+// The loose bales as the game has them now: kind, wrapped, how far they fermented.
+function storageLiveBalesHtml(bales) {
+    if (!bales.length) return `<p class="hub-panel-note">${t('storageNoBales')}</p>`;
+    const rows = bales.slice().sort((a, b) => b.litres - a.litres).map(b => `<tr>
+        <td>${escapeHtml(storageFillName(b.fillType))}${b.wrapped ? ` <span class="storage-state">${escapeHtml(t('storageBaleWrapped'))}</span>` : ''}</td>
+        <td>${b.count.toLocaleString(FIN_LOCALE())}</td><td>${storageLitres(b.litres)}</td>
+        <td>${b.fermenting ? escapeHtml(t('storageBalesFermenting').replace('{n}', b.fermenting).replace('{pct}', b.fermentingPct ?? 0)) : '–'}</td>
+    </tr>`).join('');
+    return `<table class="data-table supply-table storage-table"><thead><tr>
+        <th>${t('storageColFill')}</th><th>${t('storageColCount')}</th><th>${t('suppliesTotal')}</th><th>${t('storageColFermenting')}</th>
+    </tr></thead><tbody>${rows}</tbody></table>`;
 }
 
 // feedFillTypeName alone would keep "Seeds" as a crop name before trying the product names.
@@ -117,12 +168,13 @@ function storageTotalsHtml(totals) {
         </tr>`).join('')}</tbody></table>`;
 }
 
-function storagePlacesHtml(places) {
+function storagePlacesHtml(places, daysPerPeriod) {
     if (!places.length) return `<p class="hub-panel-note">${t('storageNoPlaces')}</p>`;
     const order = { silo: 0, bunker: 1, heap: 2, shed: 3 };
     const rows = places.slice().sort((a, b) => order[a.kind] - order[b.kind] || a.name.localeCompare(b.name)).map(p => {
         const fills = Object.keys(p.fills).sort((a, b) => p.fills[b] - p.fills[a]).map(ft => `${escapeHtml(storageFillName(ft))} ${storageLitres(p.fills[ft])}`);
-        const state = p.kind === 'bunker' && p.state && fills.length ? ` <span class="storage-state">${escapeHtml(t('storageBunker_' + p.state))}</span>` : '';
+        const ferment = p.state === 'closed' && p.fermentingPct != null ? ' · ' + storageFermentText(p.fermentingPct, daysPerPeriod) : '';
+        const state = p.kind === 'bunker' && p.state && fills.length ? ` <span class="storage-state">${escapeHtml(t('storageBunker_' + p.state) + ferment)}</span>` : '';
         return `<tr><td>${escapeHtml(p.name)}${state}</td><td>${escapeHtml(t('storageKind_' + p.kind))}</td>
             <td class="storage-fills">${fills.length ? fills.join('<br>') : `<span class="storage-empty">${t(p.kind === 'heap' ? 'storageHeapNotSaved' : 'storageEmpty')}</span>`}</td></tr>`;
     }).join('');
@@ -173,7 +225,9 @@ function storageProductionHtml(p, closed) {
 function renderStoragePanel(titleEl, bodyEl) {
     titleEl.textContent = t('hubStorage');
     const farm = getCurrentFarm();
-    const storage = farm && farm.storage;
+    const saved = farm && farm.storage;
+    const live = saved && typeof liveStorage === 'function' ? liveStorage(farm) : null;
+    const storage = live ? liveStorageView(saved, live) : saved;
     const productions = (farm && farm.productions) || [];
     if (!storage && !productions.length) {
         bodyEl.innerHTML = `<p class="hub-panel-note">${t(farm && farm.saveGamePath ? 'storageNothing' : 'storageNoSave')}</p>`;
@@ -181,9 +235,11 @@ function renderStoragePanel(titleEl, bodyEl) {
     }
     const closed = storageClosedProductions();
     let html = `<p class="supply-intro">${t('storageIntro')}</p>`;
+    if (live) html += `<p class="storage-live"><span class="live-link-dot" aria-hidden="true"></span> ${escapeHtml(t('storageLive'))}</p>`;
     if (storage) {
         html += `<h3 class="hub-panel-subtitle">${t('storageTotalsTitle')}</h3>${storageTotalsHtml(storage.totals || {})}`;
-        html += `<h3 class="hub-panel-subtitle">${t('storagePlacesTitle')}</h3>${storagePlacesHtml(storage.places || [])}`;
+        html += `<h3 class="hub-panel-subtitle">${t('storagePlacesTitle')}</h3>${storagePlacesHtml(storage.places || [], storage.daysPerPeriod)}`;
+        if (live) html += `<h3 class="hub-panel-subtitle">${t('storageLooseBalesTitle')}</h3>${storageLiveBalesHtml(storage.bales)}`;
     }
     html += `<h3 class="hub-panel-subtitle">${t('storageProductionsTitle')}</h3>`;
     html += productions.length ? productions.map(x => storageProductionHtml(x, closed)).join('') : `<p class="hub-panel-note">${t('storageNoProductions')}</p>`;

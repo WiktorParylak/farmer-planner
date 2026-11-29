@@ -4,13 +4,14 @@
 const fs = require('fs');
 const path = require('path');
 const { webUtils, ipcRenderer } = require('electron');
-const { readFieldSoilFromSave, readFarmlandAreas } = require('./savegame-soil');
+const { readFieldSoilFromSave, readFarmlandAreas, LIME_L_PER_STATE } = require('./savegame-soil');
 const animalImages = require('./animal-images');
 const modFiles = require('./mod-files');
 const { readMapCrops, readModL10n, readPfSeedRates, readMapAnimalFood } = require('./map-crops');
-const { readAnimalMods, easFoodFactor, easMilkFactor } = require('./animal-mods');
+const { readAnimalMods, easFoodFactor, easMilkFactor, afcShearMonths, AFC_FIRST_SHEAR_AGE, parseEasSubTypeBody } = require('./animal-mods');
 const { readMoistureSystem, moistureYieldFactor } = require('./moisture-mod');
-const { DEV_FARM_ID, buildDevFarm } = require('./dev-farm');
+const grassCore = require('./grassland-core');
+const { DEV_FARM_ID, DEV_MAP_CROPS, buildDevFarm } = require('./dev-farm');
 const { TRANSLATIONS, MONTH_TRANSLATIONS, CROP_NAME_TRANSLATIONS, ANIMAL_SPECIES_TRANSLATIONS, PRODUCTION_FILLTYPE_TRANSLATIONS } = require('./translations');
 const diagnostics = require('./diagnostics');
 
@@ -96,7 +97,7 @@ function translateCropNameRaw(name) {
     if (mapTitles && mapTitles[currentLang]) return mapTitles[currentLang];
     // No title in this language: use the map's English one through our dictionary.
     const base = (mapTitles && mapTitles.en) || name;
-    if (currentLang === 'en') return base;
+    if (currentLang === 'en' && mapTitles && mapTitles.en) return base;
     const dict = CROP_NAME_TRANSLATIONS_NORMALIZED[currentLang];
     const translated = dict && (dict[normalizeCropNameKey(base)] || dict[normalizeCropNameKey(name)]);
     return translated || base;
@@ -254,12 +255,20 @@ function updateDiscordPresence() {
         });
     }
 
+    // Holiday look (holiday.js): a festive line on the start screen, and under the logo.
+    let largeImageText = 'Farmer Planner';
+    if (typeof holidayIsOn === 'function' && holidayIsOn()) {
+        const festive = t(holidayCurrentPeriod() === 'newyear' ? 'holidayDiscordNewYear' : 'holidayDiscordChristmas');
+        if (inPlanner) largeImageText = festive;
+        else details = festive;
+    }
+
     const payload = {
         details,
         state,
         startTimestamp: DISCORD_SESSION_START,
         largeImageKey: 'logo',
-        largeImageText: 'Farmer Planner',
+        largeImageText,
     };
 
     const sig = JSON.stringify(payload);
@@ -411,10 +420,72 @@ const hubPanelModal = document.getElementById('hub-panel-modal');
 const closeHubPanelBtn = document.getElementById('close-hub-panel-btn');
 let currentPlannerView = 'plan';
 
+// Livestock: one sidebar item, one panel with tabs. Each tab is still its own
+// hub panel type (currentPlannerView is the tab's), the barn picked is shared
+// between them (animalSelectedBuilding <-> feedSelectedBuilding).
+const LIVESTOCK_VIEWS = ['animals', 'feedplan', 'breednorms'];
+const LIVESTOCK_TABS = [
+    { id: 'overview', view: 'animals', icon: 'fa-table-cells-large', label: 'livestockTabOverview' },
+    { id: 'barn', view: 'animals', icon: 'fa-warehouse', label: 'livestockTabBarn' },
+    { id: 'feed', view: 'feedplan', icon: 'fa-wheat-awn', label: 'livestockTabFeed' },
+    { id: 'breeds', view: 'breednorms', icon: 'fa-chart-line', label: 'livestockTabBreeds' }
+];
+let livestockLastView = 'animals';
+let livestockLastBarn = null;
+
+function livestockActiveTab() {
+    if (currentPlannerView === 'animals') return animalSelectedBuilding ? 'barn' : 'overview';
+    const tab = LIVESTOCK_TABS.find(x => x.view === currentPlannerView);
+    return tab ? tab.id : null;
+}
+
+function renderLivestockTabs() {
+    const box = document.getElementById('livestock-tabs');
+    if (!box) return;
+    const on = LIVESTOCK_VIEWS.includes(currentPlannerView);
+    box.hidden = !on;
+    if (!on) return;
+    const active = livestockActiveTab();
+    const farm = getCurrentFarm();
+    const hasBarns = !!(farm && (farm.animalBuildings || []).length);
+    box.innerHTML = LIVESTOCK_TABS.map(tab => {
+        const disabled = tab.id === 'barn' && !hasBarns;
+        return `<button type="button" role="tab" class="livestock-tab" data-tab="${tab.id}" aria-selected="${tab.id === active}"${disabled ? ' disabled' : ''}>
+            <i class="fa-solid ${tab.icon}" aria-hidden="true"></i><span>${t(tab.label)}</span></button>`;
+    }).join('');
+}
+
+function openLivestockTab(id) {
+    const farm = getCurrentFarm();
+    const barns = (farm && farm.animalBuildings) || [];
+    const barnExists = bid => bid != null && barns.some(b => b.id === bid);
+    // The barn picked in one tab stays picked in the others.
+    if (animalSelectedBuilding) livestockLastBarn = animalSelectedBuilding;
+    if (typeof feedSelectedBuilding !== 'undefined' && currentPlannerView === 'feedplan' && barnExists(feedSelectedBuilding)) livestockLastBarn = feedSelectedBuilding;
+    const tab = LIVESTOCK_TABS.find(x => x.id === id) || LIVESTOCK_TABS[0];
+    const changed = tab.view !== currentPlannerView || livestockActiveTab() !== tab.id;
+    if (tab.id === 'overview') animalSelectedBuilding = null;
+    if (tab.id === 'barn') animalSelectedBuilding = barnExists(livestockLastBarn) ? livestockLastBarn : (barns[0] && barns[0].id) || null;
+    if (tab.view === 'feedplan' && currentPlannerView !== 'feedplan') {
+        showPlannerView('feedplan');   // a fresh open of the feed planner resets its state
+        if (tab.id === 'feed' && barnExists(livestockLastBarn)) { feedSelectedBuilding = livestockLastBarn; rerenderFeedPlan(); }
+    } else {
+        openHubPanel(tab.view);
+        if (hubView) hubView.scrollTop = 0;
+    }
+    if (changed && hubView) playViewEnter(document.getElementById('hub-panel-body'));
+}
+
+document.getElementById('livestock-tabs')?.addEventListener('click', e => {
+    const btn = e.target.closest('.livestock-tab');
+    if (btn && !btn.disabled) openLivestockTab(btn.dataset.tab);
+});
+
 function setActiveSidebarItem(view) {
     currentPlannerView = view;
+    if (LIVESTOCK_VIEWS.includes(view)) livestockLastView = view;
     document.querySelectorAll('#planner-sidebar .sidebar-item[data-view]').forEach(el => {
-        el.classList.toggle('is-active', el.dataset.view === view);
+        el.classList.toggle('is-active', el.dataset.view === view || (el.dataset.view === 'livestock' && LIVESTOCK_VIEWS.includes(view)));
     });
 }
 
@@ -475,8 +546,10 @@ window.showPlannerView = function (view) {
         if (currentFarmId != null && !isEditMode) renderSeasonView();
         return;
     }
-    if (view === 'animals') animalSelectedBuilding = null;   // sidebar always opens the barn overview
-    const changed = view !== currentPlannerView;
+    // The sidebar's Livestock item opens the tab used last (a barn as its overview).
+    if (view === 'livestock') view = livestockLastView;
+    if (view === 'animals') animalSelectedBuilding = null;   // the sidebar always opens the barn overview
+    const changed = view !== currentPlannerView && !(LIVESTOCK_VIEWS.includes(view) && LIVESTOCK_VIEWS.includes(currentPlannerView));
     openHubPanel(view);
     if (hubView) hubView.scrollTop = 0;
     if (changed) playViewEnter(hubView);
@@ -714,6 +787,11 @@ function mergeFinanceDays(rows, farm, gameData) {
         const row = rows.find(r => r.period === period);
         if (!row) return;
         const fd = row.financeDays || (row.financeDays = {});
+        // The save's own day wins over the one Farmer Planner Link filled in.
+        if (row.linkDays && row.linkDays.includes(day)) {
+            row.linkDays = row.linkDays.filter(x => x !== day);
+            changed = true;
+        }
         if (JSON.stringify(fd[day] || null) === JSON.stringify(days[d])) return;
         fd[day] = days[d];
         changed = true;
@@ -789,6 +867,7 @@ function recordMonthlySnapshot(farm, gameData) {
         }
     }
     if (mergeFinanceDays(rows, farm, gameData)) dirty = true;
+    if (typeof mergeLinkHistory === 'function' && mergeLinkHistory(rows, farm, gameData)) dirty = true;
     if (dirty) saveMonthlyHistory(farm, rows);
 }
 
@@ -1144,6 +1223,28 @@ function startBarnRename(btn) {
     input.addEventListener('blur', () => finish(true));
 }
 
+// The barn balance per day or per year (one choice for every barn).
+function barnBalancePeriod() {
+    return getSetting('barnBalancePeriod') === 'year' ? 'year' : 'day';
+}
+// What a daily figure is multiplied by: a year = the save's days per month × 12 months,
+// the same year as the feed planner's.
+function barnBalanceFactor(farm, period) {
+    return period === 'year' ? feedDaysPerPeriod(farm) * FEED_PERIODS_PER_YEAR : 1;
+}
+
+// The barn's straw switch, with a note when it differs from what was found.
+function barnStrawToggleHtml(farm, building) {
+    const on = barnGetsStraw(farm, building);
+    const own = !!(farm.barnStraw && typeof farm.barnStraw[building.id] === 'boolean');
+    const note = own ? (barnStrawDefault(building) ? t('barnStrawOffNote') : t('barnStrawOnNote')) : (on ? '' : t('barnStrawNoneFound'));
+    return `<label class="barn-straw-toggle">
+            <input type="checkbox" class="barn-straw-check" data-building="${escapeHtml(String(building.id))}" ${on ? 'checked' : ''}>
+            <span>${t('barnStrawToggle')}</span>
+        </label>
+        ${note ? `<p class="barn-straw-note">${note}${own ? ` <button type="button" class="barn-straw-reset" data-building="${escapeHtml(String(building.id))}">${t('barnStrawReset')}</button>` : ''}</p>` : ''}`;
+}
+
 function wireBarnPanel(bodyEl) {
     bodyEl.querySelectorAll('.barn-rename-btn').forEach(btn => btn.addEventListener('click', e => {
         e.stopPropagation();
@@ -1160,12 +1261,59 @@ function wireBarnPanel(bodyEl) {
             openAnimalBuilding(building.id);
         });
     });
-    const back = bodyEl.querySelector('.barn-back-btn');
-    if (back) back.addEventListener('click', () => {
-        animalSelectedBuilding = null;
-        openHubPanel('animals');
-        if (hubView) hubView.scrollTop = 0;
-    });
+    // Into the other Livestock tabs, keeping this barn and herd.
+    bodyEl.querySelectorAll('.herd-norms-btn:not(.herd-plan-btn)').forEach(btn => btn.addEventListener('click', () => {
+        livestockLastBarn = animalSelectedBuilding;
+        openBreedNorms(btn.dataset.subtype, parseInt(btn.dataset.age, 10) || 0);
+    }));
+    bodyEl.querySelectorAll('.herd-plan-btn, .herd-plan-badge').forEach(btn => btn.addEventListener('click', () => {
+        livestockLastBarn = animalSelectedBuilding;
+        openBreedPlan(btn.dataset.subtype, btn.dataset.barn);
+    }));
+    bodyEl.querySelectorAll('.barn-feed-link').forEach(btn => btn.addEventListener('click', () => {
+        const barn = ((getCurrentFarm() || {}).animalBuildings || []).find(b => String(b.id) === btn.dataset.building);
+        if (barn) livestockLastBarn = barn.id;
+        openLivestockTab('feed');
+    }));
+    const strawBarn = el => {
+        const farm = getAllFarms().find(f => f.id === currentFarmId);
+        const barn = farm && (farm.animalBuildings || []).find(b => String(b.id) === el.dataset.building);
+        return barn ? { farm, barn } : null;
+    };
+    // The trough capacity is set once: a pencil opens the field.
+    bodyEl.querySelectorAll('.feed-capacity-edit').forEach(btn => btn.addEventListener('click', () => {
+        const field = btn.parentElement.querySelector('.feed-capacity-field');
+        if (!field) return;
+        btn.hidden = true;
+        field.hidden = false;
+        const input = field.querySelector('input');
+        if (input) { input.focus(); input.select(); }
+    }));
+    bodyEl.querySelectorAll('.barn-straw-check').forEach(el => el.addEventListener('change', () => {
+        const x = strawBarn(el);
+        if (!x) return;
+        setBarnStraw(x.farm, x.barn, el.checked);
+        saveFarmData(x.farm);
+        rerenderAnimalsKeepScroll();
+    }));
+    bodyEl.querySelectorAll('.barn-balance-period').forEach(el => el.addEventListener('click', () => {
+        if (el.getAttribute('aria-pressed') === 'true') return;
+        setSetting('barnBalancePeriod', el.dataset.period);
+        rerenderAnimalsKeepScroll();
+    }));
+    bodyEl.querySelectorAll('.barn-straw-reset').forEach(el => el.addEventListener('click', () => {
+        const x = strawBarn(el);
+        if (!x || !x.farm.barnStraw) return;
+        delete x.farm.barnStraw[x.barn.id];
+        saveFarmData(x.farm);
+        rerenderAnimalsKeepScroll();
+    }));
+    bodyEl.querySelectorAll('.barn-switch').forEach(btn => btn.addEventListener('click', () => {
+        const barn = ((getCurrentFarm() || {}).animalBuildings || []).find(b => String(b.id) === btn.dataset.building);
+        if (!barn || barn.id === animalSelectedBuilding) return;
+        livestockLastBarn = barn.id;
+        openAnimalBuilding(barn.id);
+    }));
 }
 
 // =============================================================
@@ -1871,8 +2019,8 @@ window.openHubPanel = function (type) {
                 const type = animalTypeOf(c.subType);
                 if (!type || !ANIMAL_NEEDS_DATA[c.subType]) return;
                 const ration = resolveRation(type, feedPlan, b.id);
-                if (ration) splitByRecipe(clusterDailyFood(farm, type, c), ration, farmDailyByCat);
-                farmDailyByCat.STRAW = (farmDailyByCat.STRAW || 0) + clusterDailyNeed(c, 'straw');
+                if (ration) splitByRecipe(clusterDayNeed(farm, c, 'food'), ration, farmDailyByCat);
+                if (barnGetsStraw(farm, b)) farmDailyByCat.STRAW = (farmDailyByCat.STRAW || 0) + clusterDayNeed(farm, c, 'straw');
             }));
             let anyProductionFound = false;
 
@@ -1890,6 +2038,7 @@ window.openHubPanel = function (type) {
                 // right point on its breed's curve (from an imported
                 // animals.xml — see Settings).
                 const dailyNeed = { food: 0, water: 0, straw: 0 };
+                const getsStraw = barnGetsStraw(farm, building);
                 let needsKnownForAll = hasAnyNeedsData;
                 // Estimated daily output (milk/eggs/wool/...), summed the
                 // same way — only populated for breeds whose imported
@@ -1900,15 +2049,16 @@ window.openHubPanel = function (type) {
                 building.clusters.forEach(c => {
                     if (!ANIMAL_NEEDS_DATA[c.subType]) { needsKnownForAll = false; return; }
                     const animalType = animalTypeOf(c.subType);
-                    // EAS lactation: same food factor as the feed planner.
-                    const clusterFood = clusterDailyFood(farm, animalType, c);
+                    const clusterFood = clusterDayNeed(farm, c, 'food');
                     if (animalType) foodByType[animalType] = (foodByType[animalType] || 0) + clusterFood;
                     dailyNeed.food += clusterFood;
-                    dailyNeed.water += clusterDailyNeed(c, 'water');
-                    dailyNeed.straw += clusterDailyNeed(c, 'straw');
+                    dailyNeed.water += clusterDayNeed(farm, c, 'water');
+                    if (getsStraw) dailyNeed.straw += clusterDayNeed(farm, c, 'straw');
 
                     addClusterOutput(farm, building, c, feedPlan, dailyOutput);
                 });
+                // addClusterOutput gives a month.
+                Object.keys(dailyOutput).forEach(ft => { dailyOutput[ft] /= feedDaysPerPeriod(farm); });
                 if (Object.keys(dailyOutput).length > 0) anyProductionFound = true;
 
                 const combinedFoodLevel = building.food.reduce((s, f) => s + f.level, 0);
@@ -1921,16 +2071,11 @@ window.openHubPanel = function (type) {
                 const heads = building.clusters.reduce((s, c) => s + c.numAnimals, 0);
                 const avgHealth = avgHealthFromBuildings([building]) ?? 0;
                 const num = n => Math.round(n).toLocaleString(FIN_LOCALE());
-                const statRow = (fillType, label, value) => `
-                    <div class="barn-stat">
-                        <span class="barn-stat-icon barn-stat-icon--${fillIconTone(fillType)}" aria-hidden="true"><i class="fa-solid ${fillIcon(fillType)}" aria-hidden="true"></i></span>
-                        <span class="barn-stat-label">${label}</span>
-                        <span class="barn-stat-value">${value}</span>
-                    </div>`;
 
                 card += `<div class="pen-card barn-detail ${warn ? 'barn-detail--warning' : ''}">`;
+                const care = barnCareInfo(building, modEnabled('manureForAll'), farm);
 
-                // --- Hero: picture of the main breed, name, head count, health ---
+                // --- Hero: picture of the main breed, name, head count, health, productivity ---
                 const mainCluster = building.clusters.slice().sort((a, b) => b.numAnimals - a.numAnimals)[0];
                 card += `<header class="barn-hero">
                     ${animalPictureHtml(mainCluster, 'barn-hero-pic')}
@@ -1939,14 +2084,78 @@ window.openHubPanel = function (type) {
                         <div class="barn-hero-meta">
                             <span><strong>${num(heads)}</strong> ${t('barnHeads')}</span>
                             <span>${t('hubHealth')}: <strong>${Math.round(avgHealth)}%</strong></span>
+                            ${care.productivity !== null ? `<span>${t('barnProductivity')}: <strong>${Math.round(care.productivity * 100)}%</strong></span>` : ''}
                         </div>
                     </div>
                     ${warn ? `<span class="pen-warning-badge barn-hero-badge"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> ${t('hubFeedLow')}</span>` : ''}
                 </header>`;
 
-                // --- Herd: one card per group (breed + age), with its picture ---
-                card += `<section class="barn-section">
-                    <h4 class="barn-section-title">${t('barnHerd')}</h4>
+                // --- Supplies: how many days the feed, straw and water last ---
+                const daysTone = d => (d === null ? '' : (d < 3 ? 'feed-days--critical' : (d < 7 ? 'feed-days--warning' : 'feed-days--ok')));
+                const supplyTile = (kind, fillType, days, body) => `
+                    <div class="barn-supply barn-supply--${kind} ${daysTone(days)}">
+                        <div class="barn-supply-head">
+                            <span class="barn-stat-icon barn-stat-icon--${fillIconTone(fillType)}" aria-hidden="true"><i class="fa-solid ${fillIcon(fillType)}" aria-hidden="true"></i></span>
+                            <span class="barn-supply-name">${kind === 'feed' ? t('hubFeedLevel') : formatFillType(fillType)}</span>
+                        </div>
+                        ${days !== null ? `<div class="barn-supply-days feed-days"><span class="feed-days-value">${Math.max(0, Math.floor(days))}</span><span class="feed-days-label">${t('barnSupplyDays')}</span></div>` : ''}
+                        ${body}
+                    </div>`;
+                card += `<section class="barn-section barn-supplies-section">
+                    <h4 class="barn-section-title">${t('barnSupplies')}</h4>
+                    <div class="barn-supplies">`;
+                // Feed: the trough (several ingredients share it, so one gauge).
+                if (building.food.length > 0) {
+                    if (!(combinedCap > 0)) anyMissingCapacity = true;
+                    const { pct, cls: barClass, title: barTitle } = gauge;
+                    const feedTypesLabel = building.food.map(f => feedFillTypeName(f.fillType)).join(' + ');
+                    const capInput = `<input type="text" class="feed-capacity-input" value="${combinedCap || ''}" placeholder="?"
+                                data-building="${building.id}" data-filltype="${ANIMAL_FEED_CAPACITY_KEY}" aria-label="${escapeHtml(t('barnTroughCapacity'))}"
+                                onchange="updateBuildingCapacity(this)">`;
+                    card += supplyTile('feed', 'FOOD', gauge.days, `
+                        <div class="barn-supply-level"><strong>${num(combinedFoodLevel)} l</strong>${combinedCap ? ` / ${num(combinedCap)} l` : ''}</div>
+                        <div class="feed-gauge"${barTitle ? ` title="${escapeHtml(barTitle)}"` : ''}>
+                            <div class="pen-bar-track"><div class="pen-bar-fill ${barClass}" style="width:${pct}%"></div></div>
+                            ${combinedCap ? `<span class="feed-gauge-pct">${Math.round((combinedFoodLevel / combinedCap) * 100)}%</span>` : ''}
+                        </div>
+                        <div class="barn-supply-sub">${escapeHtml(feedTypesLabel)}</div>
+                        <div class="feed-capacity ${combinedCap ? '' : 'feed-capacity--open'}">
+                            <span>${t('barnTroughCapacity')}</span>
+                            ${combinedCap
+                                ? `<button type="button" class="feed-capacity-edit" aria-label="${escapeHtml(t('barnEditCapacity'))}" title="${escapeHtml(t('barnEditCapacity'))}"><i class="fa-solid fa-pen" aria-hidden="true"></i></button><span class="feed-capacity-field" hidden>${capInput} l</span>`
+                                : `<span class="feed-capacity-field">${capInput} l</span>`}
+                        </div>`);
+                } else {
+                    card += supplyTile('feed', 'FOOD', null, `<p class="barn-empty">${t('hubNoFeedTracked')}</p>`);
+                }
+                // Straw: only for a barn that gets it, with the switch either way.
+                const strawOn = barnGetsStraw(farm, building);
+                card += supplyTile('straw', 'STRAW', strawOn ? care.straw.days : null, `
+                    ${strawOn
+                        ? `<div class="barn-supply-level"><strong>${num(care.straw.level || 0)} l</strong></div>${care.straw.daily > 0 ? `<div class="barn-supply-sub">${num(care.straw.daily)} l${t('perDayShort')}</div>` : ''}`
+                        : `<p class="barn-empty">${t('barnNoStraw')}</p>`}
+                    ${barnStrawToggleHtml(farm, building)}`);
+                // Water: the save keeps no level for some barns, then only the need.
+                if (care.water.level !== null || care.water.daily > 0) {
+                    card += supplyTile('water', 'WATER', care.water.days, care.water.level !== null
+                        ? `<div class="barn-supply-level"><strong>${num(care.water.level)} l</strong></div>${care.water.daily > 0 ? `<div class="barn-supply-sub">${num(care.water.daily)} l${t('perDayShort')}</div>` : ''}`
+                        : `<div class="barn-supply-level"><strong>${num(care.water.daily)} l</strong>${t('perDayShort')}</div><div class="barn-supply-sub">${t('barnWaterNotSaved')}</div>`);
+                }
+                card += `</div></section>`;
+
+                // --- Herd: one card per group (breed + age), reproduction in the heading ---
+                const repro = barnReproSummary(building);
+                const reproChips = repro ? [
+                    `<span class="barn-chip barn-chip--repro"><i class="fa-solid fa-baby-carriage" aria-hidden="true"></i> ${t('reproPregnant')}: ${num(repro.pregnant)}${repro.pregnant && repro.nextBirth !== null ? ' · ' + reproDueText(repro.nextBirth) : ''}</span>`,
+                    repro.ready ? `<span class="barn-chip"><i class="fa-solid fa-circle-check" aria-hidden="true"></i> ${t('repro_ready')}: ${num(repro.ready)}</span>` : '',
+                    repro.waiting ? `<span class="barn-chip barn-chip--warn" title="${escapeHtml(t('reproWaitingHint'))}"><i class="fa-solid fa-circle-pause" aria-hidden="true"></i> ${t('repro_waiting')}: ${num(repro.waiting)}</span>` : '',
+                    repro.young ? `<span class="barn-chip"><i class="fa-solid fa-hourglass-half" aria-hidden="true"></i> ${t('reproTooYoung')}: ${num(repro.young)}</span>` : ''
+                ].join('') : '';
+                card += `<section class="barn-section barn-herd-section">
+                    <div class="barn-section-head">
+                        <h4 class="barn-section-title">${t('barnHerd')}</h4>
+                        ${reproChips ? `<div class="barn-repro">${reproChips}</div>` : ''}
+                    </div>
                     <div class="herd-grid">`;
                 building.clusters.slice().sort((a, b) => b.age - a.age).forEach(c => {
                     const h = Math.round(c.health || 0);
@@ -1962,57 +2171,28 @@ window.openHubPanel = function (type) {
                                 <span>${h}%</span>
                             </div>
                             ${reproStatusHtml(c, reproductionStatus(c), clusterLactationMilk(farm, animalTypeOf(c.subType), c))}
+                            ${ANIMAL_NEEDS_DATA[c.subType] ? `<div class="herd-links">${breedPlanClusterHtml(farm, building.id, c) || (breedPlanPurposes(c.subType).length ? `<button type="button" class="herd-norms-btn herd-plan-btn" data-subtype="${escapeHtml(c.subType)}" data-barn="${escapeHtml(String(building.id))}"><i class="fa-solid fa-calendar-check" aria-hidden="true"></i> ${t('livestockPlanLink')}</button>` : '')}<button type="button" class="herd-norms-btn" data-subtype="${escapeHtml(c.subType)}" data-age="${c.age}"><i class="fa-solid fa-scale-balanced" aria-hidden="true"></i> ${t('livestockBreedLink')}</button></div>` : ''}
                         </div>
                     </div>`;
                 });
                 card += `</div></section>`;
 
-                card += `<div class="barn-columns">`;
-
-                // --- Feed trough: level, capacity, days left, ration ---
-                card += `<section class="barn-panel barn-panel--feed">
-                    <h4 class="barn-section-title">${t('hubFeedLevel')}</h4>`;
-                if (building.food.length > 0) {
-                    // Multiple feed ingredients (e.g. grass windrow + forage)
-                    // share one trough, so they're combined into one gauge.
-                    const feedTypesLabel = building.food.map(f => formatFillType(f.fillType)).join(' + ');
-                    if (!(combinedCap > 0)) anyMissingCapacity = true;
-                    const { pct, cls: barClass, title: barTitle } = gauge;
-                    const daysLeft = gauge.days;
-                    const daysClass = daysLeft === null ? '' : (daysLeft < 3 ? 'feed-days--critical' : (daysLeft < 7 ? 'feed-days--warning' : 'feed-days--ok'));
-
-                    card += `<div class="feed-headline">
-                            <div class="feed-amount">
-                                <span class="feed-amount-value">${num(combinedFoodLevel)} l</span>
-                                <span class="feed-amount-types">${escapeHtml(feedTypesLabel)}</span>
-                            </div>
-                            ${daysLeft !== null ? `<div class="feed-days ${daysClass}"><span class="feed-days-value">${Math.max(0, Math.floor(daysLeft))}</span><span class="feed-days-label">${t('barnDaysLeft')}</span></div>` : ''}
-                        </div>
-                        <div class="feed-gauge"${barTitle ? ` title="${escapeHtml(barTitle)}"` : ''}>
-                            <div class="pen-bar-track"><div class="pen-bar-fill ${barClass}" style="width:${pct}%"></div></div>
-                            ${combinedCap ? `<span class="feed-gauge-pct">${Math.round((combinedFoodLevel / combinedCap) * 100)}%</span>` : ''}
-                        </div>
-                        <label class="feed-capacity">
-                            <span>${t('barnTroughCapacity')}</span>
-                            <input type="text" class="feed-capacity-input" value="${combinedCap || ''}" placeholder="?"
-                                data-building="${building.id}" data-filltype="${ANIMAL_FEED_CAPACITY_KEY}"
-                                onchange="updateBuildingCapacity(this)">
-                            <span>l</span>
-                        </label>`;
-                } else {
-                    card += `<p class="barn-empty">${t('hubNoFeedTracked')}</p>`;
-                }
-
-                // Chosen ration per species in this building: picker + the
-                // daily need split into its ingredients, with how long the
-                // farm's stock of each ingredient lasts.
-                Object.keys(foodByType).forEach(animalType => {
+                // --- Ration: picker per species + the daily need split into its
+                // ingredients, with how long the farm's stock of each lasts. ---
+                const rationTypes = Object.keys(foodByType).filter(type => resolveRation(type, feedPlan, building.id));
+                card += `<section class="barn-section barn-ration-section">
+                    <div class="barn-section-head">
+                        <h4 class="barn-section-title">${t('hubRation')}</h4>
+                        <button type="button" class="barn-feed-link" data-building="${escapeHtml(String(building.id))}"><i class="fa-solid fa-wheat-awn" aria-hidden="true"></i> ${t('livestockFeedLink')}</button>
+                    </div>`;
+                if (!rationTypes.length) card += `<p class="barn-empty">${t('barnNeedsUnknown')}</p>`;
+                rationTypes.forEach(animalType => {
                     const ration = resolveRation(animalType, feedPlan, building.id);
-                    if (!ration) return;
                     const parts = {};
                     splitByRecipe(foodByType[animalType], ration, parts);
-                    card += `<div class="barn-subtitle">${t('hubRation')}${Object.keys(foodByType).length > 1 ? ' · ' + t('feedAnimal_' + animalType) : ''}</div>
-                        <select class="pen-ration-select barn-ration-select" data-type="${animalType}" data-barn="${escapeHtml(String(building.id))}">${feedRationOptionsHtml(animalType, feedPlan, ration.id)}</select>
+                    card += `<div class="barn-ration">
+                        ${rationTypes.length > 1 ? `<div class="barn-ration-species">${t('feedAnimal_' + animalType)}</div>` : ''}
+                        <select class="pen-ration-select barn-ration-select" data-type="${animalType}" data-barn="${escapeHtml(String(building.id))}" aria-label="${escapeHtml(t('hubRation'))}">${feedRationOptionsHtml(animalType, feedPlan, ration.id)}</select>
                         <div class="ration-list">`;
                     Object.keys(parts).filter(cat => parts[cat] > 0).forEach(cat => {
                         const stockL = feedStockCat[cat] || 0;
@@ -2027,98 +2207,47 @@ window.openHubPanel = function (type) {
                             ${stockNote}
                         </div>`;
                     });
-                    card += `</div>`;
+                    card += `</div></div>`;
                 });
                 card += `</section>`;
 
-                // --- How the barn is doing: productivity, straw, water ---
-                const care = barnCareInfo(building);
-                const careClass = v => (v < 3 ? 'feed-days--critical' : (v < 7 ? 'feed-days--warning' : 'feed-days--ok'));
-                const careDays = v => (v === null ? '' : `<span class="barn-stat-days ${careClass(v)}">${t('todayFeedDays').replace('{n}', Math.max(0, Math.floor(v)))}</span>`);
-                card += `<section class="barn-panel barn-panel--care">
-                    <h4 class="barn-section-title">${t('barnCareTitle')}</h4>
-                    <div class="barn-stat-list">`;
-                if (care.productivity !== null) {
-                    card += `<div class="barn-stat">
-                        <span class="barn-stat-icon barn-stat-icon--product" aria-hidden="true"><i class="fa-solid fa-gauge-high" aria-hidden="true"></i></span>
-                        <span class="barn-stat-label">${t('barnProductivity')}</span>
-                        <span class="barn-stat-value">${Math.round(care.productivity * 100)}%</span>
-                    </div>`;
+                // --- Daily balance: what goes in and out each day, what's in the barn now ---
+                const storedHere = {};
+                building.production.filter(p => p.fillType !== 'STRAW' && p.fillType !== 'WATER').forEach(p => { storedHere[p.fillType] = (storedHere[p.fillType] || 0) + p.level; });
+                const balanceRows = [];
+                if (needsKnownForAll) {
+                    if (dailyNeed.food > 0) balanceRows.push({ ft: 'FOOD', use: dailyNeed.food });
+                    if (dailyNeed.water > 0) balanceRows.push({ ft: 'WATER', use: dailyNeed.water });
+                    if (dailyNeed.straw > 0) balanceRows.push({ ft: 'STRAW', use: dailyNeed.straw });
                 }
-                if (care.straw.daily > 0) card += statRow('STRAW', formatFillType('STRAW'), `${num(care.straw.level)} l${careDays(care.straw.days)}`);
-                if (care.water.level !== null) card += statRow('WATER', formatFillType('WATER'), `${num(care.water.level)} l${careDays(care.water.days)}`);
-                card += `</div>`;
-                if (care.water.level === null && care.water.daily > 0) card += `<p class="barn-empty">${t('barnWaterNotSaved')}</p>`;
-                card += `</section>`;
-
-                // --- Daily need ---
-                card += `<section class="barn-panel barn-panel--need">
-                    <h4 class="barn-section-title">${t('hubDailyNeed')}</h4>`;
-                if (needsKnownForAll && (dailyNeed.food > 0 || dailyNeed.water > 0 || dailyNeed.straw > 0)) {
-                    card += `<div class="barn-stat-list">`;
-                    if (dailyNeed.food > 0) card += statRow('FOOD', formatFillType('FOOD'), `${num(dailyNeed.food)} l${t('perDayShort')}`);
-                    if (dailyNeed.water > 0) card += statRow('WATER', formatFillType('WATER'), `${num(dailyNeed.water)} l${t('perDayShort')}`);
-                    if (dailyNeed.straw > 0) card += statRow('STRAW', formatFillType('STRAW'), `${num(dailyNeed.straw)} l${t('perDayShort')}`);
-                    card += `</div>`;
+                const outFts = [...Object.keys(dailyOutput), ...Object.keys(storedHere).filter(ft => !(ft in dailyOutput))];
+                outFts.forEach(ft => balanceRows.push({ ft, give: dailyOutput[ft], stored: storedHere[ft] }));
+                const yearly = barnBalancePeriod() === 'year';
+                const balanceTimes = barnBalanceFactor(farm, yearly ? 'year' : 'day');
+                const periodBtn = (p, key) => `<button type="button" class="barn-balance-period" data-period="${p}" aria-pressed="${(p === 'year') === yearly}">${t(key)}</button>`;
+                card += `<section class="barn-section barn-balance-section">
+                    <div class="barn-section-head">
+                        <h4 class="barn-section-title">${t(yearly ? 'barnBalanceYear' : 'barnBalance')}</h4>
+                        ${balanceRows.length ? `<div class="fields-view-switch" role="group" aria-label="${escapeHtml(t('barnBalancePeriod'))}">${periodBtn('day', 'barnBalanceDayBtn')}${periodBtn('year', 'barnBalanceYearBtn')}</div>` : ''}
+                    </div>`;
+                if (balanceRows.length) {
+                    const unit = t(yearly ? 'feedPerYearShort' : 'perDayShort');
+                    const cell = (v, suffix) => (v > 0 ? `${num(v)} l${suffix}` : '<span class="barn-balance-none">–</span>');
+                    card += `<table class="barn-balance">
+                        <thead><tr><td></td><th scope="col">${t(yearly ? 'barnBalanceUsesYear' : 'barnBalanceUses')}</th><th scope="col">${t(yearly ? 'barnBalanceGivesYear' : 'barnBalanceGives')}</th><th scope="col">${t('barnBalanceStored')}</th></tr></thead>
+                        <tbody>${balanceRows.map(r => `<tr>
+                            <th scope="row"><span class="barn-balance-name"><span class="barn-stat-icon barn-stat-icon--${fillIconTone(r.ft)}" aria-hidden="true"><i class="fa-solid ${fillIcon(r.ft)}" aria-hidden="true"></i></span> ${formatFillType(r.ft)}</span></th>
+                            <td>${cell(r.use * balanceTimes, unit)}</td>
+                            <td>${cell(r.give * balanceTimes, unit)}</td>
+                            <td>${cell(r.stored, '')}</td>
+                        </tr>`).join('')}</tbody>
+                    </table>`;
+                    if (yearly) card += `<p class="barn-balance-note">${t('barnBalanceYearNote').replace('{days}', feedDaysPerPeriod(farm))}</p>`;
                 } else {
                     card += `<p class="barn-empty">${t('barnNeedsUnknown')}</p>`;
                 }
                 card += `</section>`;
 
-                // --- Reproduction: pregnant / ready / too young, next birth ---
-                const repro = barnReproSummary(building);
-                if (repro) {
-                    const reproRow = (icon, tone, label, value) => `
-                        <div class="barn-stat">
-                            <span class="barn-stat-icon barn-stat-icon--${tone}" aria-hidden="true"><i class="fa-solid ${icon}" aria-hidden="true"></i></span>
-                            <span class="barn-stat-label">${label}</span>
-                            <span class="barn-stat-value">${value}</span>
-                        </div>`;
-                    card += `<section class="barn-panel barn-panel--repro">
-                        <h4 class="barn-section-title">${t('barnReproduction')}</h4>`;
-                    if (repro.pregnant > 0) {
-                        card += `<div class="repro-headline">
-                            <div class="feed-amount">
-                                <span class="feed-amount-value">${num(repro.pregnant)} / ${num(repro.females)}</span>
-                                <span class="feed-amount-types">${t('reproPregnantOf')}</span>
-                            </div>
-                            ${repro.nextBirth !== null ? `<div class="feed-days repro-due"><span class="feed-days-value">${repro.nextBirth <= 0 ? '0' : '~' + repro.nextBirth}</span><span class="feed-days-label">${t('reproMonthsToBirth')}</span></div>` : ''}
-                        </div>`;
-                    }
-                    card += `<div class="barn-stat-list">`;
-                    card += reproRow('fa-baby-carriage', 'repro', t('reproPregnant'), num(repro.pregnant));
-                    if (repro.ready) card += reproRow('fa-circle-check', 'product', t('repro_ready'), num(repro.ready));
-                    if (repro.waiting) card += reproRow('fa-circle-pause', 'feed', t('repro_waiting'), num(repro.waiting));
-                    if (repro.young) card += reproRow('fa-hourglass-half', 'water', t('reproTooYoung'), num(repro.young));
-                    card += `</div>`;
-                    if (repro.waiting) card += `<p class="barn-empty">${t('reproWaitingHint')}</p>`;
-                    card += `</section>`;
-                }
-
-                // --- Estimated daily output ---
-                if (Object.keys(dailyOutput).length > 0) {
-                    card += `<section class="barn-panel barn-panel--output">
-                        <h4 class="barn-section-title">${t('hubEstDailyOutput')}</h4>
-                        <div class="barn-stat-list">`;
-                    Object.keys(dailyOutput).forEach(fillType => {
-                        card += statRow(fillType, formatFillType(fillType), `${num(dailyOutput[fillType])} l${t('perDayShort')}`);
-                    });
-                    card += `</div></section>`;
-                }
-
-                // --- Stored in the building right now ---
-                const storedHere = building.production.filter(p => p.fillType !== 'STRAW' && p.fillType !== 'WATER');
-                if (storedHere.length > 0) {
-                    card += `<section class="barn-panel barn-panel--stored">
-                        <h4 class="barn-section-title">${t('hubStoredProduction')}</h4>
-                        <div class="barn-stat-list">`;
-                    storedHere.forEach(p => {
-                        card += statRow(p.fillType, formatFillType(p.fillType), `${num(p.level)} l`);
-                    });
-                    card += `</div></section>`;
-                }
-
-                card += `</div>`; // .barn-columns
                 card += `</div>`; // .pen-card
                 cards[building.id] = card;
                 summaries[building.id] = { lowFeed, noFeedAtAll, combinedFoodLevel, combinedCap,
@@ -2131,9 +2260,22 @@ window.openHubPanel = function (type) {
 
             if (selected) {
                 // --- One barn, full detail ---
-                html += `<div class="barn-detail-bar">
-                    <button type="button" class="barn-back-btn"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i> ${t('barnAllBuildings')}</button>
-                </div>`;
+                // Every barn as a button: switch barns here, no trip back to the overview.
+                html += `<nav class="barn-switcher" aria-label="${escapeHtml(t('animBuildings'))}">${buildings.map(b => {
+                    const sum = summaries[b.id];
+                    const days = sum.dailyFood > 0 ? sum.combinedFoodLevel / sum.dailyFood : null;
+                    const tone = sum.noFeedAtAll || (days !== null && days < 3) ? 'critical' : ((sum.lowFeed || (days !== null && days < 7)) ? 'warning' : 'ok');
+                    const toneLabel = sum.noFeedAtAll ? t('hubNoFeedTracked') : (days !== null ? `${Math.max(0, Math.floor(days))} ${t('hubDaysRemaining')}` : '');
+                    const main = b.clusters.slice().sort((x, y) => y.numAnimals - x.numAnimals)[0];
+                    const heads = b.clusters.reduce((s, c) => s + c.numAnimals, 0);
+                    const current = b.id === selected.id;
+                    return `<button type="button" class="barn-switch ${current ? 'barn-switch--active' : ''}" data-building="${escapeHtml(String(b.id))}"${current ? ' aria-current="true"' : ''}${toneLabel ? ` title="${escapeHtml(t('hubFeedLevel') + ': ' + toneLabel)}"` : ''}>
+                        ${animalPictureHtml(main, 'barn-switch-pic')}
+                        <span class="barn-switch-name">${escapeHtml(buildingDisplayName(farm, b))}</span>
+                        <span class="barn-switch-heads">× ${heads.toLocaleString(FIN_LOCALE())}</span>
+                        <span class="barn-switch-dot barn-switch-dot--${tone}" aria-hidden="true"></span>
+                    </button>`;
+                }).join('')}</nav>`;
                 html += cards[selected.id];
 
                 // How the numbers are worked out — folded away so the card stays readable.
@@ -2192,6 +2334,10 @@ window.openHubPanel = function (type) {
                                 if (!r || !r.pregnant) return '';
                                 return `<span class="barn-tile-repro"><i class="fa-solid fa-baby-carriage" aria-hidden="true"></i> ${t('reproPregnant')}: ${r.pregnant.toLocaleString(FIN_LOCALE())}${r.nextBirth !== null ? ' · ' + reproDueText(r.nextBirth) : ''}</span>`;
                             })()}
+                            ${(() => {
+                                const due = (building.clusters || []).filter(c => { const p = breedPlanForCluster(farm, building.id, c); return p && p.months <= 2; }).length;
+                                return due ? `<span class="barn-tile-plan"><i class="fa-solid fa-calendar-check" aria-hidden="true"></i> ${t('breedPlanDueTile').replace('{n}', due)}</span>` : '';
+                            })()}
                         </div>
                         <div class="barn-tile-section-label">${t('hubFeedLevel')}${warn ? `<span class="pen-warning-badge">${t('hubFeedLow')}</span>` : ''}</div>
                         ${feedHtml}
@@ -2240,6 +2386,8 @@ window.openHubPanel = function (type) {
     }
 
     setActiveSidebarItem(type);
+    if (LIVESTOCK_VIEWS.includes(type)) titleEl.textContent = t('livestockTitle');
+    renderLivestockTabs();
     if (plannerContentEl) plannerContentEl.style.display = 'none';
     if (hubView) hubView.hidden = false;
 };
@@ -2323,7 +2471,18 @@ let fieldSoilImportMsg = '';
 // the pixel-weighted mix of its parts. Returns the status line (HTML-safe text).
 // onlyKey: just that field (the field view's button).
 function importFieldSoilFromGame(farm, onlyKey) {
-    const res = readFieldSoilFromSave(farm && farm.saveGamePath);
+    let res = readFieldSoilFromSave(farm && farm.saveGamePath);
+    // Map files the app can't read (DLC maps): the running game's soil map
+    // through Farmer Planner Link, the same values.
+    const live = !res.ok && typeof liveLinkPfSoil === 'function' ? liveLinkPfSoil(farm) : null;
+    if (live) {
+        const fields = {};
+        Object.keys(live).forEach(id => {
+            const p = live[id];
+            fields[id] = { ha: p.ha, counts: p.counts.map(c => c * (p.ha || 1)) };
+        });
+        res = { ok: true, fields, mapTitle: typeof liveLinkSaveMapTitle === 'function' ? liveLinkSaveMapTitle(farm) : '' };
+    }
     if (!res.ok) {
         const reasons = t('fieldSoilImportReasons') || {};
         const why = (reasons[res.reason] || res.reason).replace('{mod}', res.modName || '');
@@ -3143,6 +3302,11 @@ let AVAILABLE_CROPS = [];
 let CROP_ORDER = [];
 // Last readMapCrops() result for the open farm (shown in Settings).
 let mapCropsInfo = null;
+// Farmer Planner Link: the running game's crop list in use (liveCropsKey), ''
+// without one, and each crop's growth states (cropOrderKey -> { cutState,
+// regrows, firstRegrowthState, minHarvest, maxHarvest, numGrowthStates, windrow }).
+let LIVE_CROPS_KEY = '';
+let LIVE_CROP_STATES = {};
 // Animal mods active in the open farm's savegame (readAnimalMods), or null.
 let ANIMAL_MODS = null;
 // Land plot areas for the open farm (Settings toggle) — see readFarmlandAreas.
@@ -3178,8 +3342,9 @@ function compareCropsGameOrder(a, b) {
 // on top of this in loadFarmConfigs(), overriding per-crop where present.
 // Seed rate, harvest yield and straw per crop in l/ha (litersPerSqm × 10000)
 // from a fruitType XML: <seeding>, <harvest> and a straw <windrow>. Same
-// attributes as tools/generate-default-agronomy.js.
-function cropAgronomyFromDoc(doc) {
+// attributes as tools/generate-default-agronomy.js. periods: the <seasonal>
+// table as 12 slots of { from, to } (for grassland's cut months).
+function cropAgronomyFromDoc(doc, periods, initialState) {
     const perHa = el => {
         const v = el ? parseFloat(el.getAttribute('litersPerSqm')) : NaN;
         return v > 0 ? Math.round(v * 10000) : null;
@@ -3211,6 +3376,20 @@ function cropAgronomyFromDoc(doc) {
     if (withered.length) out.witheredStates = withered;
     if (rolledCut.length) out.rolledCutStates = rolledCut;
     if (regrow.length) out.regrowState = regrow[0];
+    // Grassland: grows back after a cut and leaves a windrow that isn't straw (grassland-core.js).
+    const windrowType = windrow ? windrow.getAttribute('fillType') : null;
+    if (grassCore.isGrasslandFruit(regrow.length > 0, windrowType)) {
+        out.cutCrop = true;
+        out.windrow = windrowType.toUpperCase();
+        const list = states.map(el => ({
+            name: el.getAttribute('name'),
+            ready: el.getAttribute('isHarvestReady') === 'true' || el.getAttribute('name') === 'harvestReady',
+            yieldScale: parseFloat(el.getAttribute('yieldScale')),
+            cut: el.getAttribute('isCut') === 'true'
+        }));
+        const plan = periods ? grassCore.grassCutSchedule(list, periods, initialState) : null;
+        if (plan) Object.assign(out, plan);
+    }
     return Object.keys(out).length ? out : null;
 }
 
@@ -3858,7 +4037,7 @@ function loadFarmConfigs(farm) {
 
     // The map mod's own crop list (if the savegame points at a mod map):
     // decides which crops exist on this farm and their menu order.
-    let mapCropNames = null;
+    let mapCropNames = null, exactList = false;
     if (farm.saveGamePath) {
         const res = readMapCrops(farm.saveGamePath, parseCropGrowthXml, formatCropName);
         mapCropsInfo = res;
@@ -3876,7 +4055,44 @@ function loadFarmConfigs(farm) {
                 if (c.calendar) CROP_CALENDAR[c.name] = { ...(CROP_CALENDAR[c.name] || {}), ...c.calendar };
                 if (c.titles) MAP_CROP_TITLES[cropOrderKey(c.name)] = c.titles;
             });
+        } else if (res.reason === 'basemap' && (!res.modName || res.baseList)) {
+            // A base game map (or a mod map on the game's shared list) grows the
+            // shared list (data/maps/maps_fruitTypes.xml); each base map adds its
+            // meadow. Bananas, coffee and onions there belong to no map.
+            mapCropNames = res.modName ? [...BASE_CROP_ORDER] : [...BASE_CROP_ORDER, 'Meadow'];
+            exactList = true;
         }
+    }
+
+    // Farmer Planner Link: the running game's own list (DLC maps too) wins over
+    // the files, in the game's order, with its titles where the files have none.
+    LIVE_CROPS_KEY = '';
+    LIVE_CROP_STATES = {};
+    const liveCrops = liveLinkMapCrops(farm);
+    if (liveCrops) {
+        const calendarKey = new Map(Object.keys(CROP_CALENDAR).map(k => [cropOrderKey(k), k]));
+        mapCropNames = liveCrops.list.map(c => calendarKey.get(cropOrderKey(c.name)) || formatCropName(c.name));
+        CROP_ORDER = [...mapCropNames];
+        exactList = true;
+        liveCrops.list.forEach((c, i) => {
+            const key = cropOrderKey(mapCropNames[i]);
+            LIVE_CROP_STATES[key] = { cutState: c.cutState, regrows: c.regrows, firstRegrowthState: c.firstRegrowthState, minHarvest: c.minHarvest, maxHarvest: c.maxHarvest, numGrowthStates: c.numGrowthStates, windrow: c.windrow };
+            if (c.title && liveCrops.lang && !(MAP_CROP_TITLES[key] && MAP_CROP_TITLES[key][liveCrops.lang])) {
+                MAP_CROP_TITLES[key] = { ...(MAP_CROP_TITLES[key] || {}), [liveCrops.lang]: c.title };
+            }
+        });
+        LIVE_CROPS_KEY = liveCropsKey(liveCrops);
+    }
+
+    // The test farm has no save: its stand-in map crop, as if read from a map mod.
+    if (farm.id === DEV_FARM_ID && !farm.saveGamePath) {
+        mapCropNames = [...BASE_CROP_ORDER, ...DEV_MAP_CROPS.map(c => c.name)];
+        CROP_ORDER = [...mapCropNames];
+        CROP_AGRONOMY = buildCropAgronomy(DEV_MAP_CROPS);
+        DEV_MAP_CROPS.forEach(c => {
+            CROP_CALENDAR[c.name] = { ...c.calendar };
+            MAP_CROP_TITLES[cropOrderKey(c.name)] = c.titles;
+        });
     }
 
     const dir = farmDir(farm);
@@ -3902,7 +4118,9 @@ function loadFarmConfigs(farm) {
                 CROP_CALENDAR[cropName] = { ...(CROP_CALENDAR[cropName] || {}), ...imported[cropName] };
                 // A manually imported crop is on the map even if the mod's
                 // list couldn't be read or doesn't name it.
-                if (mapCropNames && !mapCropNames.some(n => cropOrderKey(n) === cropOrderKey(cropName))) mapCropNames.push(cropName);
+                // With the map's exact list, base game crops it doesn't grow stay off.
+                if (mapCropNames && !mapCropNames.some(n => cropOrderKey(n) === cropOrderKey(cropName))
+                    && !(exactList && Object.keys(DEFAULT_CROPS).some(n => cropOrderKey(n) === cropOrderKey(cropName)))) mapCropNames.push(cropName);
             });
         }
     } catch (e) { console.error('Bad crops_config.json for farm', farm.id, e); }
@@ -3931,24 +4149,37 @@ function loadFarmConfigs(farm) {
             if (parsed) Object.keys(parsed).forEach(st => { ANIMAL_NEEDS_DATA[st] = { ...(ANIMAL_NEEDS_DATA[st] || {}), ...parsed[st] }; });
         });
     }
-    if (afcActive(farm)) {
-        const INPUTS = ['food', 'water', 'straw'];
-        const applyInputs = (subType, src) => {
-            if (!ANIMAL_NEEDS_DATA[subType] && !src) return;
-            const next = { ...(ANIMAL_NEEDS_DATA[subType] || {}) };
-            INPUTS.forEach(k => { if (src && src[k] && src[k].length) next[k] = src[k]; });
-            ANIMAL_NEEDS_DATA[subType] = next;
-        };
-        const afc = ANIMAL_MODS.afc;
-        if (afc.referenceSource === 'basegame') {
-            Object.keys(DEFAULT_ANIMALS).forEach(st => applyInputs(st, DEFAULT_ANIMALS[st]));
-        }
-        afc.referenceXml.forEach(xml => {
-            const parsed = parseAnimalNeedsXml(xml);
-            if (parsed) Object.keys(parsed).forEach(st => applyInputs(st, parsed[st]));
-        });
-    }
+    if (afcActive(farm)) applyAfcReferenceCurves(ANIMAL_MODS.afc);
     if (modEnabled('manureForAll')) applyManureForAll(ANIMAL_NEEDS_DATA);
+}
+
+// AnimalFoodCalculator's reference source: the barns eat and give by its
+// curves (AFC scales inputs by the reference curve and outputs by the
+// reference / game ratio, which comes to the same). Only breeds the game has
+// loaded — AFC's own animals.xml also lists breeds of other maps and DLCs.
+function applyAfcReferenceCurves(afc) {
+    const INPUTS = ['food', 'water', 'straw'];
+    const apply = (subType, src) => {
+        const cur = ANIMAL_NEEDS_DATA[subType];
+        if (!cur || !src) return;
+        const next = { ...cur };
+        INPUTS.forEach(k => { if (src[k] && src[k].length) next[k] = src[k]; });
+        if (cur.production && src.production) {
+            const production = { ...cur.production };
+            Object.keys(production).forEach(ft => {
+                if (src.production[ft] && src.production[ft].length) production[ft] = src.production[ft];
+            });
+            next.production = production;
+        }
+        ANIMAL_NEEDS_DATA[subType] = next;
+    };
+    if (afc.referenceSource === 'basegame') {
+        Object.keys(DEFAULT_ANIMALS).forEach(st => apply(st, DEFAULT_ANIMALS[st]));
+    }
+    afc.referenceXml.forEach(xml => {
+        const parsed = parseAnimalNeedsXml(xml);
+        if (parsed) Object.keys(parsed).forEach(st => apply(st, parsed[st]));
+    });
 }
 
 // Crop keys the planner offers: the map's list when known (only those with a
@@ -3971,6 +4202,8 @@ function clearFarmConfigs() {
     CROP_ORDER = [];
     mapCropsInfo = null;
     MAP_CROP_TITLES = {};
+    LIVE_CROPS_KEY = '';
+    LIVE_CROP_STATES = {};
     ANIMAL_MODS = null;
     ANIMAL_NEEDS_DATA = {};
     ROLLING_OVERRIDES = {};
@@ -4174,7 +4407,7 @@ function parseCropGrowthXml(xmlText) {
     }
 
     if (Object.keys(calendar).length === 0) return null;
-    return { name: formatCropName(rawName), calendar, agronomy: { ...cropAgronomyFromDoc(doc), harvestUntil } };
+    return { name: formatCropName(rawName), calendar, agronomy: { ...cropAgronomyFromDoc(doc, periodData.map(p => p.updates), seasonalEl.getAttribute('initialState')), harvestUntil } };
 }
 
 // Takes a FileList (from a <input webkitdirectory> folder picker, which the
@@ -4273,6 +4506,23 @@ function parseAnimalNeedsXml(xmlText) {
         if (Object.keys(production).length > 0) entry.production = production;
         const reproEl = subTypeEl.querySelector(':scope > reproduction');
         if (reproEl) entry.reproduction = animalImages.parseReproduction(reproEl.outerHTML);
+        // Money per animal by age, and the ages the dealer sells
+        // (<visuals><visual minAge canBeBought>; no attribute = can be bought).
+        const prices = {};
+        ['buyPrice', 'sellPrice', 'transportPrice'].forEach(tag => {
+            const curve = readCurve(subTypeEl, tag);
+            if (curve.length) prices[tag] = curve;
+        });
+        if (Object.keys(prices).length > 0) entry.prices = prices;
+        const buyAges = [...new Set(Array.from(subTypeEl.querySelectorAll(':scope > visuals > visual'))
+            .filter(v => v.getAttribute('canBeBought') !== 'false')
+            .map(v => parseFloat(v.getAttribute('minAge')))
+            .filter(a => !isNaN(a)))].sort((a, b) => a - b);
+        if (buyAges.length) entry.buyAges = buyAges;
+        // EnhancedAnimalSystem reads a breed's own offspring table and male breed
+        // from here before its defaults (originalSubTypeValues).
+        const eas = parseEasSubTypeBody(subTypeEl.innerHTML, subTypeEl.getAttribute('malePart'));
+        if (Object.keys(eas).length) entry.eas = eas;
         needs[subType] = entry;
     });
 
@@ -4307,20 +4557,20 @@ function getDailyAnimalNeed(subType, ageMonth, needType) {
 }
 
 // Adds one cluster's output (milk/eggs/wool/manure..., litres per in-game
-// month from the breed's curves) into `into` (fillType -> litres).
+// month from the breed's curves, times AFC's scale) into `into` (fillType ->
+// litres). Wool under AFC's seasonal wool stays the monthly average: it
+// comes out only in the shearing months, the year's total is the same.
 function addClusterOutput(farm, building, c, feedPlan, into) {
     const def = ANIMAL_NEEDS_DATA[c.subType];
     if (!def || !def.production) return;
     const animalType = animalTypeOf(c.subType);
     const ration = animalType ? resolveRation(animalType, feedPlan, building.id) : null;
-    // The ration's productionWeight scales milk/eggs/wool the way
-    // the game does; manure/slurry don't depend on the feed.
-    const outputFactor = ration ? ration.efficiency / 100 : 1;
+    // Manure comes from the straw bedding: a barn without straw gives none.
+    const straw = barnGetsStraw(farm, building);
     Object.keys(def.production).forEach(fillType => {
-        const rate = getDailyAnimalProduction(c.subType, c.age, fillType);
-        const factor = (FEED_UNSCALED_OUTPUT.includes(fillType) ? 1 : outputFactor)
-            * clusterMilkFactor(farm, animalType, c, fillType);
-        if (rate > 0) into[fillType] = (into[fillType] || 0) + rate * c.numAnimals * factor;
+        if (fillType === 'MANURE' && !straw) return;
+        const perHead = animalMonthOutput(farm, c, fillType, ration);
+        if (perHead > 0) into[fillType] = (into[fillType] || 0) + perHead * c.numAnimals;
     });
 }
 
@@ -4740,6 +4990,11 @@ function readGameSave(pathToFile) {
                     clusters: [], food: [], production: []
                 };
                 if (barnUsesNoStraw(building.name, pathToFile)) building.noStraw = true;
+                // Price, daily upkeep and capacity from the building's own XML.
+                const placeableInfo = barnPlaceableInfo(building.name, pathToFile);
+                if (placeableInfo) building.placeable = placeableInfo;
+                // EnhancedAnimalSystem: the barn inseminates by itself (paid per head).
+                if (clustersEl.getAttribute('automaticInsemination') === 'true') building.autoInsemination = true;
                 const husbandryEl = placeable.querySelector('husbandry');
                 const productivity = husbandryEl ? parseFloat(husbandryEl.getAttribute('globalProductionFactor')) : NaN;
                 if (isFinite(productivity)) building.productivity = productivity;
@@ -5321,6 +5576,8 @@ window.renderSeasonView = function () {
 
     const currentActiveSeason = farm.currentSeason || 1;
     const isPastSeason = viewedSeason < currentActiveSeason;
+    // Grassland without a cut plan gets one (fields-table.js).
+    if (!isPastSeason && !isEditMode && typeof fillAutoCutPlans === 'function' && fillAutoCutPlans(farm)) saveFarmData(farm);
     const fieldsToDisplay = loadSeasonFields(farm, viewedSeason);
 
     renderFieldsTable(fieldsToDisplay);
@@ -5545,8 +5802,12 @@ function showNotice(title, body, isError = false) {
 
 // Crops that keep growing for years once sown — "New Season" carries them
 // over (still planted) instead of clearing the field.
+// Grassland whose file has no withered state (it doesn't die off); the old
+// names for crops whose file wasn't read.
 const PERENNIAL_CROPS = FEED_GRASSLAND_CROPS;
 function isPerennialCrop(crop) {
+    const a = cropFileRead(crop);
+    if (a) return !!a.cutCrop && !(a.witheredStates && a.witheredStates.length);
     return PERENNIAL_CROPS.some(c => cropOrderKey(c) === cropOrderKey(crop || ''));
 }
 // Crops whose fruit XML has <soil consumesLime="false">: harvesting them
@@ -5577,7 +5838,10 @@ function clearFieldForNewSeason(field, i, seasonNum, supplyRatesForLime) {
     field.catchSowingMonth = "";
     field.rolling = false;
     field.rollingDone = false;
-    field.cuts = [];
+    // Grassland that stays: a fresh cut plan with the same uses (fields-table.js).
+    field.cuts = field.crop && isCutCrop(field.crop) && typeof nextSeasonCuts === 'function' ? nextSeasonCuts(getCurrentFarm(), field) : [];
+    if (field.cuts.length) field.cutsCrop = field.crop;
+    delete field.cutsTouched;
     // limeAppliedSeason is intentionally left untouched — it's
     // display-only metadata now (see limePh below for the actual
     // decaying value).
@@ -5901,6 +6165,7 @@ function renderAnimalModsInfo(farm) {
             const scale = afc.enabled ? (afc.autoScaleByDays ? feedDaysPerPeriod(farm) : 1) * afc.customMultiplier : 1;
             const src = t('afcSource_' + afc.referenceSource) || afc.referenceSource;
             detail += ' · ' + t('afcModeLine').replace('{mode}', t('afcMode_' + afc.mode) || afc.mode).replace('{x}', scale.toLocaleString(undefined, { maximumFractionDigits: 2 })).replace('{src}', src);
+            if (afc.seasonalWool) detail += ' · ' + t('afcSeasonalWool');
         }
         if (def.id === 'eas' && mods.eas) {
             const species = Object.keys(mods.eas.lactation).map(tp => formatAnimalName(tp)).join(', ') || '–';
@@ -6000,11 +6265,22 @@ function refreshPfFieldData(farm) {
 }
 
 // A planner field number ("12" or joined "12-13") -> its PF data, area-weighted
-// across the game fields: { ph: { avg, optimal, limeL } | null, nitrogen: { avg } | null }.
+// across the game fields: { ph: { avg, optimal, limeL } | null, nitrogen: { avg } | null,
+// live }. While the game runs with Farmer Planner Link, a game field's live
+// soil (sampled part only) stands in for the save's; live = some of it is live.
 function pfFieldData(key) {
-    if (!PF_FIELD_DATA || PF_FIELD_DATA.farmId !== currentFarmId || !key) return null;
+    if (!key) return null;
+    const saved = PF_FIELD_DATA && PF_FIELD_DATA.farmId === currentFarmId ? PF_FIELD_DATA.fields : null;
+    const farm = typeof liveLinkPfSoil === 'function' ? getCurrentFarm() : null;
+    const live = farm && modEnabled('precisionFarming') ? liveLinkPfSoil(farm) : null;
+    if (!saved && !live) return null;
+    let anyLive = false;
     const parts = String(key).split(/[^0-9]+/).filter(Boolean).map(s => String(parseInt(s, 10)))
-        .map(id => PF_FIELD_DATA.fields[id]).filter(Boolean);
+        .map(id => {
+            const l = live && live[id];
+            if (l && (l.ph || l.nitrogen)) { anyLive = true; return l; }
+            return saved ? saved[id] : null;
+        }).filter(Boolean);
     if (!parts.length) return null;
     const weigh = (pick, val) => {
         const list = parts.filter(p => pick(p));
@@ -6019,7 +6295,8 @@ function pfFieldData(key) {
             optimal: weigh(p => p.ph, p => p.ph.optimal),
             limeL: parts.reduce((s, p) => s + (p.ph ? p.ph.limeL : 0), 0)
         },
-        nitrogen: nAvg == null ? null : { avg: nAvg }
+        nitrogen: nAvg == null ? null : { avg: nAvg },
+        live: anyLive
     };
 }
 
@@ -6079,7 +6356,11 @@ if (settingsBtn) {
             let info = AVAILABLE_CROPS.length > 0
                 ? `${t('currentlyLoaded')}: ${AVAILABLE_CROPS.length} ${t('cropsLoaded')}`
                 : t('noCropsLoadedYet');
-            if (mapCropsInfo && mapCropsInfo.ok) info += ' ' + t('cropsFromMapMod').replace('{mod}', mapCropsInfo.modName);
+            if (LIVE_CROPS_KEY) info += ' ' + t('cropsFromLink');
+            else if (mapCropsInfo && mapCropsInfo.ok) info += ' ' + t('cropsFromMapMod').replace('{mod}', mapCropsInfo.modName);
+            // Which crops the crop files make grassland (cut several times, carried over).
+            const grassland = AVAILABLE_CROPS.filter(isCutCrop);
+            if (grassland.length) info += ' ' + t('grasslandOnMap').replace('{list}', grassland.map(translateCropName).join(', '));
             cropsLoadedInfo.innerText = info;
         }
         if (animalDefsLoadedInfo) {

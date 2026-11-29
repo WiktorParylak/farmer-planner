@@ -186,9 +186,14 @@ test('editing: a change right after opening a farm can still be undone', async (
 
 test('editing: opening panels is not a change', async () => {
     await freshFarm();
-    for (const view of ['finance', 'animals', 'breednorms', 'supplies', 'rotation', 'storage', 'yieldforecast', 'feedplan', 'notes', 'seasonsummary', 'plan']) {
+    for (const view of ['finance', 'livestock', 'supplies', 'rotation', 'storage', 'yieldforecast', 'notes', 'seasonsummary', 'plan']) {
         document.querySelector(`.sidebar-item[data-view="${view}"]`).click();
         await wait(60);
+        if (view !== 'livestock') continue;
+        for (const tab of ['barn', 'feed', 'breeds', 'overview']) {
+            document.querySelector(`#livestock-tabs .livestock-tab[data-tab="${tab}"]`).click();
+            await wait(60);
+        }
     }
     assert.strictEqual(farmUndoStack.length, 0);
 });
@@ -261,4 +266,22 @@ test('editing: the bulk bar sets sown and tillage on the selected cards only', a
     });
     [a, b].forEach(x => assert.deepStrictEqual([byId(x.id).state, byId(x.id).tillage], ['Planted', 'noTill'], 'field ' + x.id));
     assert.deepStrictEqual([byId(c.id).state, byId(c.id).tillage], [c.state, c.tillage], 'an unselected field keeps its own');
+});
+
+test('editing: the sowing month can come first, its crops show as chips and keep it', async () => {
+    await freshFarm();
+    const idx = getCurrentFarm().fields.findIndex(f => !f.crop);
+    openFieldModal(idx, 'crop');
+    const sow = () => document.querySelector('.field-view-sow');
+    assert.strictEqual([...sow().options].filter(o => o.value).length, 12, 'no crop yet: every month');
+    await setInput('.field-view-sow', 'OCTOBER');
+    const chips = [...document.querySelectorAll('.sow-pick-chip')].map(b => b.dataset.crop);
+    assert.ok(chips.includes('Wheat') && chips.every(c => cropSownIn(c, 'OCTOBER')), chips.join());
+    document.querySelector('.sow-pick-chip[data-crop="Wheat"]').click();
+    await wait(60);
+    assert.deepStrictEqual([getCurrentFarm().fields[idx].crop, getCurrentFarm().fields[idx].sowingMonth], ['Wheat', 'OCTOBER']);
+    assert.ok(!document.querySelector('.sow-pick-chip'), 'a crop picked: no chips');
+    // A crop not sown in that month drops it.
+    await setInput('.field-view-crop', 'Maize');
+    assert.strictEqual(getCurrentFarm().fields[idx].sowingMonth, '');
 });

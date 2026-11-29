@@ -6,7 +6,9 @@ module.exports = async function ({ win, js, consoleErrors }) {
     win.webContents.setBackgroundThrottling(false);
     win.hide();
     const dir = path.join(__dirname, 'logic');
-    for (const file of fs.readdirSync(dir).filter(f => f.endsWith('.test.js')).sort()) {
+    // FP_TEST_ONLY=tutorial: just the files whose name has that in it.
+    const only = process.env.FP_TEST_ONLY;
+    for (const file of fs.readdirSync(dir).filter(f => f.endsWith('.test.js') && (!only || f.includes(only))).sort()) {
         const source = fs.readFileSync(path.join(dir, file), 'utf-8');
         await js(`(() => {
             const assert = require('assert');

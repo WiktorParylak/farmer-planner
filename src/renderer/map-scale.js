@@ -8,6 +8,7 @@
 // <script> after tramlines.js; the heavy work runs in map-scale-worker.js (own process).
 
 const { overrideDir: msOverrideDir, modAssistantFolders: msModAssistantFolders } = require('./mod-locator');
+const { findGameInstall: msFindGameInstall } = require('./game-install');
 
 const MS_GROUPS = ['dem', 'gdm', 'grle', 'pf', 'png'];
 const MS_BIG = 16384;     // past this a layer is unusually large for the game
@@ -110,7 +111,9 @@ async function msOpen() {
     if (!msCurrentSave()) ms.saveDir = ms.saves.length ? ms.saves[0].dir : '';
     if (!ms.maps.length) {
         msRender(t('msSearching'));
-        try { ms.maps = await msCall('listMaps', { dirs: msModsDirs() }); }
+        // The base game's maps lie unpacked in the install folder.
+        const install = msFindGameInstall(tlGameDir());
+        try { ms.maps = await msCall('listMaps', { dirs: msModsDirs(), baseDir: install ? path.join(install, 'data', 'maps') : null }); }
         catch (e) { console.error(e); ms.error = msErrorText(e); }
     }
     if (!msCurrentMap() && ms.maps.length) ms.key = ms.maps[0].dir + '|' + ms.maps[0].name;
@@ -192,7 +195,7 @@ function msSideHtml(busy) {
             return html;
         }
         html += `<label class="ms-field"><span>${escapeHtml(t('msMap'))}</span>
-            <select id="ms-map"${ms.running ? ' disabled' : ''}>${ms.maps.map(m => `<option value="${escapeHtml(m.dir + '|' + m.name)}"${m.dir + '|' + m.name === ms.key ? ' selected' : ''}>${escapeHtml(m.title)} (${escapeHtml(m.name)}${m.zip ? '.zip' : ''})</option>`).join('')}</select></label>`;
+            <select id="ms-map"${ms.running ? ' disabled' : ''}>${ms.maps.map(m => `<option value="${escapeHtml(m.dir + '|' + m.name)}"${m.dir + '|' + m.name === ms.key ? ' selected' : ''}>${escapeHtml(m.title)} (${escapeHtml(m.base ? t('msBaseMap') : m.name + (m.zip ? '.zip' : ''))})</option>`).join('')}</select></label>`;
     }
     if (info && info.sizeM) {
         html += `<p class="ms-mapinfo">${escapeHtml(t('msMapInfo').replace(/\{size\}/g, info.sizeM).replace('{dem}', info.demW).replace('{upp}', info.upp))}</p>`;
@@ -223,7 +226,7 @@ function msResultHtml() {
         <h3 class="ms-group-title"><span><i class="fa-solid fa-circle-check" aria-hidden="true"></i> ${escapeHtml(t('msDone').replace('{n}', r.files.length))}</span></h3>
         <p class="settings-hint">${escapeHtml(r.save
             ? t('msDoneSave').replace('{name}', r.save).replace('{dir}', save ? save.dir : r.save)
-            : t(map && map.zip ? 'msDoneZip' : 'msDoneHint').replace('{mod}', modPath))}</p>
+            : t(map && map.base ? 'msDoneBase' : (map && map.zip ? 'msDoneZip' : 'msDoneHint')).replace('{mod}', modPath))}</p>
         ${r.i3d ? `<p class="settings-hint ms-warn">${escapeHtml(t('msDoneI3d').replace('{i3d}', r.i3d.rel).replace('{from}', r.i3d.from).replace('{to}', r.i3d.to))}</p>` : ''}
         ${r.save ? '' : `<p class="settings-hint ms-warn">${escapeHtml(t('msNewSave'))}</p>`}
         <div class="tl-row">

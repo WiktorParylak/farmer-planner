@@ -8,10 +8,15 @@
 // FS25_AnimalFoodCalculator (AFC), settings in <savegame>/afcConsumptionScaling.xml:
 //   scale = enabled ? (autoScaleByDays ? daysPerPeriod : 1) * customMultiplier : 1
 //   (AFCConsumptionScaling:getScaleFactor; modes vanilla/auto/manual/hybrid),
-//   applied to food, water and straw. Its referenceSource picks whose
-//   animals.xml curves the barns follow: custom = AFC's own xmls/animals.xml,
-//   animalpackage = FS25_AnimalPackage_vanillaEdition's, basegame = the
-//   game's, map / effective = whatever the game loaded.
+//   applied to food, water and straw, and to what the animals give (milk,
+//   manure, slurry, pallets — getOutputProductionScaleFactor). Its
+//   referenceSource picks whose animals.xml curves the barns follow, inputs
+//   and outputs alike: custom = AFC's own xmls/animals.xml, animalpackage =
+//   FS25_AnimalPackage_vanillaEdition's, basegame = the game's, map /
+//   effective = whatever the game loaded.
+//   1.2: seasonalWoolEnabled — the wool of the sheep breeds in
+//   AFC_SHEAR_MONTHS piles up and comes out only in their shearing months
+//   (AFCSeasonalWool), the year's total unchanged.
 //
 // FS25_EnhancedAnimalSystem (EAS): a cluster that has given birth eats
 //   food x <lactation><key month=monthsSinceLastBirth+1 food=…> from the mod's
@@ -28,6 +33,23 @@ const { locateMod } = require('./mod-locator');
 const AFC_MOD = 'FS25_AnimalFoodCalculator';
 const EAS_MOD = 'FS25_EnhancedAnimalSystem';
 const ANIMAL_PACKAGE_MOD = 'FS25_AnimalPackage_vanillaEdition';
+
+// AFCSeasonalWool.profileBySubType: calendar months (1 = January) the wool is
+// sheared in. Exact subTypes only, as in the mod. Animals younger than
+// AFC_FIRST_SHEAR_AGE months aren't sheared yet.
+const AFC_SHEAR_MONTHS = {
+    SHEEP_LANDRACE: [6], SHEEP_BLACK_WELSH: [6],
+    SHEEP_STEINSCHAF: [5, 10], SHEEP_SWISS_MOUNTAIN: [5, 10],
+    EWE_MERINO: [6], RAM_MERINO: [6], EWE_SUFFOLK: [6], RAM_SUFFOLK: [6],
+    EWE_MOUNTAINSHEEP: [5, 10], RAM_MOUNTAINSHEEP: [5, 10]
+};
+const AFC_FIRST_SHEAR_AGE = 8;
+
+// Shearing months of a breed under AFC's seasonal wool, or null.
+function afcShearMonths(afc, subType) {
+    if (!afc || !afc.seasonalWool) return null;
+    return AFC_SHEAR_MONTHS[String(subType || '').toUpperCase()] || null;
+}
 
 // Animal Package has no single animals.xml: every species (and some breeds)
 // has its own definition file in its own folder. Any XML in the mod with an
@@ -76,6 +98,65 @@ function readEasLactation(mod) {
     return byType;
 }
 
+// EAS breeding rules from the same xmls/*.xml (EAS_AnimalSystem.loadSubTypeValues):
+// per animal type -> { inseminationCost, maxAge, maxAgeDiePercentage,
+// healthEmptyDiePercentage, subTypes: { default | SUBTYPE: { offspring: [{ n, p }],
+// insemination: { byMonth: { monthsSinceLastBirth: % }, tooOldAge, steps }, malePart } } }.
+function readEasBreeding(mod) {
+    const byType = {};
+    const num = (s, name) => { const v = parseFloat(attr(s, name)); return isNaN(v) ? null : v; };
+    mod.list('xmls/').filter(n => n.endsWith('.xml')).forEach(rel => {
+        const xml = readText(mod, rel);
+        if (!xml) return;
+        for (const am of xml.matchAll(/<animal\b([^>]*)>([\s\S]*?)<\/animal>/g)) {
+            const type = (attr(am[1], 'type') || '').toUpperCase();
+            if (!type) continue;
+            const entry = {
+                inseminationCost: num(am[1], 'inseminationCost'),
+                maxAge: num(am[1], 'maxAge'),
+                maxAgeDiePercentage: num(am[1], 'maxAgeDiePercentage'),
+                healthEmptyDiePercentage: num(am[1], 'healthEmptyDiePercentage'),
+                subTypes: {}
+            };
+            for (const st of am[2].matchAll(/<subType\b([^>]*?)(?:\/>|>([\s\S]*?)<\/subType>)/g)) {
+                const name = attr(st[1], 'subType');
+                if (!name) continue;
+                entry.subTypes[name] = parseEasSubTypeBody(st[2] || '', attr(st[1], 'malePart'));
+            }
+            byType[type] = entry;
+        }
+    });
+    return byType;
+}
+
+// <reproduction><key numOfAnimals probability> and <inseminationProbabilities>
+// of one subType (EAS's own files and a breed's animals.xml use the same tags).
+function parseEasSubTypeBody(body, malePart) {
+    const out = {};
+    if (malePart) out.malePart = malePart;
+    // Not the game's self-closing <reproduction minAgeMonth … />.
+    const repro = (body.match(/<reproduction\b(?:[^>]*[^/>])?>([\s\S]*?)<\/reproduction>/) || [])[1];
+    if (repro) {
+        const offspring = [...repro.matchAll(/<key\b[^>]*>/g)]
+            .map(k => ({ n: parseInt(attr(k[0], 'numOfAnimals'), 10), p: parseFloat(attr(k[0], 'probability')) }))
+            .filter(k => !isNaN(k.n) && k.p > 0);
+        if (offspring.length) out.offspring = offspring;
+    }
+    const ins = body.match(/<inseminationProbabilities\b([^>]*)>([\s\S]*?)<\/inseminationProbabilities>/);
+    if (ins) {
+        const byMonth = {};
+        for (const k of ins[2].matchAll(/<key\b[^>]*>/g)) {
+            const m = parseInt(attr(k[0], 'monthSinceLastBirth'), 10);
+            const p = parseFloat(attr(k[0], 'probability'));
+            if (!isNaN(m) && !isNaN(p)) byMonth[m] = p;
+        }
+        const tooOld = parseFloat(attr(ins[1], 'tooOldAge'));
+        const steps = parseFloat(attr(ins[1], 'steps'));
+        out.insemination = { byMonth, tooOldAge: isNaN(tooOld) ? null : tooOld, steps: isNaN(steps) ? null : steps };
+    }
+    return out;
+}
+
 // -> { daysPerPeriod, afc: null | {...}, eas: null | {...}, animalPackageXml: [] }
 // skip: Set of app mod ids switched off for the farm ('afc', 'eas', 'animalPackage').
 function readAnimalMods(careerSavegamePath, skip = new Set()) {
@@ -101,7 +182,7 @@ function readAnimalMods(careerSavegamePath, skip = new Set()) {
     }
 
     if (active.has(AFC_MOD) && !skip.has('afc')) {
-        const afc = { enabled: false, autoScaleByDays: false, customMultiplier: 1, mode: 'vanilla', referenceSource: 'effective', referenceXml: [] };
+        const afc = { enabled: false, autoScaleByDays: false, customMultiplier: 1, mode: 'vanilla', referenceSource: 'effective', seasonalWool: false, referenceXml: [] };
         try {
             const s = fs.readFileSync(path.join(saveDir, 'afcConsumptionScaling.xml'), 'utf-8');
             const tag = (s.match(/<settings\b[^>]*>/) || [''])[0];
@@ -111,6 +192,7 @@ function readAnimalMods(careerSavegamePath, skip = new Set()) {
             afc.customMultiplier = isNaN(mult) ? 1 : Math.min(100, Math.max(0, mult));
             afc.mode = (attr(tag, 'mode') || 'vanilla').toLowerCase();
             afc.referenceSource = (attr(tag, 'referenceSource') || 'effective').toLowerCase();
+            afc.seasonalWool = attr(tag, 'seasonalWoolEnabled') === 'true';
         } catch { /* no settings file yet — AFC defaults (off) */ }
         afc.scale = afc.enabled ? (afc.autoScaleByDays ? out.daysPerPeriod : 1) * afc.customMultiplier : 1;
 
@@ -138,7 +220,7 @@ function readAnimalMods(careerSavegamePath, skip = new Set()) {
         let mod = null;
         try {
             mod = openSaveMod(EAS_MOD);
-            if (mod) out.eas = { lactation: readEasLactation(mod) };
+            if (mod) out.eas = { lactation: readEasLactation(mod), breeding: readEasBreeding(mod) };
         } catch (e) { console.warn('EAS lactation data unreadable', e); }
         finally { if (mod) mod.close(); }
     }
@@ -165,4 +247,4 @@ function easMilkFactor(eas, animalType, cluster) {
     return key && typeof key.milk === 'number' ? key.milk : 0;
 }
 
-module.exports = { readAnimalMods, easFoodFactor, easMilkFactor };
+module.exports = { readAnimalMods, easFoodFactor, easMilkFactor, afcShearMonths, AFC_FIRST_SHEAR_AGE, parseEasSubTypeBody };

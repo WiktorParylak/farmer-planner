@@ -19,9 +19,30 @@
 //   <foliageState isWithered>           -> witheredStates
 //   <foliageState isRolledCut>          -> rolledCutStates
 //   <foliageState regrowthStart>        -> regrowState (first one)
+//   <windrow fillType> (not straw) + regrowthStart -> cutCrop, windrow, and from
+//                                          <growth><seasonal> cutMonths / regrowAfter
+//                                          (src/renderer/grassland-core.js, shared with the app)
 
 const fs = require('fs');
 const path = require('path');
+const grass = require('../src/renderer/grassland-core');
+const FS_PERIODS = ["EARLY_SPRING", "MID_SPRING", "LATE_SPRING", "EARLY_SUMMER", "MID_SUMMER", "LATE_SUMMER", "EARLY_AUTUMN", "MID_AUTUMN", "LATE_AUTUMN", "EARLY_WINTER", "MID_WINTER", "LATE_WINTER"];
+
+// The <seasonal> table as 12 slots of { from, to } (EARLY_SPRING first).
+function growthPeriods(xml) {
+    const seasonal = xml.match(/<seasonal\b([^>]*)>([\s\S]*?)<\/seasonal>/);
+    if (!seasonal) return null;
+    const periods = FS_PERIODS.map(() => []);
+    [...seasonal[2].matchAll(/<period\b([^>]*?)(?:\/>|>([\s\S]*?)<\/period>)/g)].forEach(m => {
+        const idx = FS_PERIODS.indexOf(attr(m[1], 'name'));
+        if (idx < 0) return;
+        [...(m[2] || '').matchAll(/<update\b[^>]*>/g)].forEach(u => {
+            const from = attr(u[0], 'startState'), to = attr(u[0], 'endState');
+            if (from && to) periods[idx].push({ from, to });
+        });
+    });
+    return { periods, initialState: attr(seasonal[1], 'initialState') };
+}
 
 function formatCropName(rawName) {
     return String(rawName || '')
@@ -68,6 +89,20 @@ function agronomy(xml) {
     if (withered.length) out.witheredStates = withered;
     if (rolledCut.length) out.rolledCutStates = rolledCut;
     if (regrow.length) out.regrowState = regrow[0];
+    const windrowType = attr(windrow, 'fillType');
+    if (grass.isGrasslandFruit(regrow.length > 0, windrowType)) {
+        out.cutCrop = true;
+        out.windrow = windrowType.toUpperCase();
+        const growth = growthPeriods(xml);
+        const list = states.map(tag => ({
+            name: attr(tag, 'name'),
+            ready: attr(tag, 'isHarvestReady') === 'true' || attr(tag, 'name') === 'harvestReady',
+            yieldScale: parseFloat(attr(tag, 'yieldScale')),
+            cut: attr(tag, 'isCut') === 'true'
+        }));
+        const plan = growth ? grass.grassCutSchedule(list, growth.periods, growth.initialState) : null;
+        if (plan) Object.assign(out, plan);
+    }
     return Object.keys(out).length ? { name: formatCropName(name).replace(/\s+/g, ''), data: out } : null;
 }
 

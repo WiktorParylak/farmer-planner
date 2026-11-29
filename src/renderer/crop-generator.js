@@ -84,7 +84,7 @@ function genCropPool(settings) {
 
 // Which feed-planner use of a crop gives feed category `cat` (null = none).
 function genUseFor(crop, cat) {
-    const uses = FEED_CROP_USES[crop];
+    const uses = feedCropUses(crop);
     if (isFeedPickKey(cat)) {
         if (!feedKeyFillTypes(cat).includes(genCropFillType(null, crop))) return null;
         return uses ? Object.keys(uses).find(u => u !== 'silage' && uses[u] !== 'ROUGHAGE') || null : 'feed';
@@ -101,7 +101,7 @@ function genRateFor(crop, res, plan) {
     const use = genUseFor(crop, id);
     if (!use) return null;
     const rate = getCropYieldRate(crop) || 0;
-    if ((FEED_CROP_USES[crop] || {})[use] === 'ROUGHAGE') return rate * plan.grassCuts;
+    if ((feedCropUses(crop) || {})[use] === 'ROUGHAGE') return rate * cutsPerYear(crop, plan);
     if (use === 'silage') return FEED_SILAGE_OWN_YIELD.includes(crop) ? rate : plan.chaffYield;
     return rate;
 }
@@ -243,7 +243,7 @@ function buildCropGeneratorPlan(farm, ahead) {
                 if (r) r.fixed += l;
             } else if (needByRes['feed:' + c]) needByRes['feed:' + c].fixed += l;
         });
-        const sale = supply.rows.find(r => !r.isCatch && r.use === 'sale') || (!FEED_CROP_USES[crop] ? {} : null);
+        const sale = supply.rows.find(r => !r.isCatch && r.use === 'sale') || (!feedCropUses(crop) ? {} : null);
         const ft = genCropFillType(market, crop);
         if (sale && ft && needByRes['ft:' + ft]) needByRes['ft:' + ft].fixed += fieldExpectedYield(clone, x.idx, crop, rates, farm).litres;
     };

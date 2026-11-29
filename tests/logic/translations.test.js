@@ -34,3 +34,22 @@ test('translations: placeholders match across languages', () => {
     }));
     assert.deepStrictEqual(wrong, []);
 });
+
+test('translations: every base game crop has a Polish and German name, run-together ones read in English', () => {
+    const was = currentLang;
+    try {
+        const crops = Object.keys(JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'data', 'default-crops.json'), 'utf-8')));
+        for (const lang of ['pl', 'de']) {
+            currentLang = lang;
+            const missing = crops.filter(c => translateCropName(c) === c);
+            assert.deepStrictEqual(missing, [], lang);
+        }
+        currentLang = 'pl';
+        assert.strictEqual(translateCropName('Sugarbeet'), 'Burak cukrowy');
+        currentLang = 'en';
+        assert.strictEqual(translateCropName('Coffeecherries'), 'Coffee cherries');
+        assert.strictEqual(translateCropName('Wheat'), 'Wheat');
+    } finally {
+        currentLang = was;
+    }
+});

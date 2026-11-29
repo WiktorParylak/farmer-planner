@@ -149,13 +149,38 @@ function applyMapAnimalFood(mapFood) {
 
 // Which feed category a crop can go to, per "use" option in the field table.
 // 'sale' is always offered on top of these. Grassland crops are cut several
-// times a year, so their yield is multiplied by plan.grassCuts.
+// times a year: by their cut plan (Pokosy), else by cutsPerYear().
+// Grassland as the crop files say (CROP_AGRONOMY cutCrop: grows back after a
+// cut, leaves a windrow — grassland-core.js), so a map's own meadows count;
+// these names only for a crop whose file wasn't read.
 const FEED_GRASSLAND_CROPS = ['Grass', 'Meadow', 'Alfalfa', 'Clover'];
-// Crops cut several times a season — the fields table shows "Cuts" (Pokosy)
-// for them instead of the sown badge. Teff / field grass come from mod maps.
 const CUT_CROPS = [...FEED_GRASSLAND_CROPS, 'Teffgrass', 'Fieldgrass'];
+function cropFileRead(crop) {
+    const a = typeof CROP_AGRONOMY !== 'undefined' ? CROP_AGRONOMY[cropOrderKey(crop || '')] : null;
+    return a && (a.readyStates || a.cutStates) ? a : null;
+}
+// Crops cut several times a season — the fields table shows "Cuts" (Pokosy)
+// for them instead of the sown badge.
 function isCutCrop(crop) {
+    const a = cropFileRead(crop);
+    if (a) return !!a.cutCrop;
+    // No crop file (a DLC map's): the running game's rule, as Farmer Planner Link reports it.
+    const live = LIVE_CROP_STATES[cropOrderKey(crop || '')];
+    if (live) return !!(live.regrows && live.windrow && live.windrow !== 'STRAW');
     return CUT_CROPS.some(c => cropOrderKey(c) === cropOrderKey(crop || ''));
+}
+// The months a crop is fully grown in an established field ([] = unknown).
+function cropCutMonths(crop) {
+    const a = cropFileRead(crop);
+    return a && Array.isArray(a.cutMonths) ? a.cutMonths : [];
+}
+// Cuts a year: from the crop file, else the feed planner's fallback.
+function cutsPerYear(crop, plan) {
+    return cropCutMonths(crop).length || (plan && plan.grassCuts) || 3;
+}
+// Feed uses of a crop: the table below, grassland as roughage.
+function feedCropUses(crop) {
+    return FEED_CROP_USES[crop] || (isCutCrop(crop) ? { feed: 'ROUGHAGE' } : null);
 }
 // What a cut is for -> feed category (sale = none).
 const CUT_USES = ['grass', 'hay', 'silage', 'sale'];
@@ -201,6 +226,14 @@ function feedConsumptionScale(farm) {
     const afc = ANIMAL_MODS.afc;
     if (!afc.enabled) return 1;
     return (afc.autoScaleByDays ? feedDaysPerPeriod(farm) : 1) * afc.customMultiplier;
+}
+// AFC scales what the animals give by the same factor (getOutputProductionScaleFactor).
+function feedOutputScale(farm) {
+    return feedConsumptionScale(farm);
+}
+// Shearing months of a breed when AFC's seasonal wool is on, else null.
+function farmShearMonths(farm, subType) {
+    return afcActive(farm) ? afcShearMonths(ANIMAL_MODS.afc, subType) : null;
 }
 function clusterFoodFactor(farm, type, cluster) {
     return easActive(farm) ? easFoodFactor(ANIMAL_MODS.eas, type, cluster) : 1;
@@ -265,7 +298,7 @@ function feedKeyFillTypes(key) {
 
 // A crop's harvest that can feed animals directly: not grassland, not only chopped.
 function feedCropHasGrain(crop) {
-    const uses = FEED_CROP_USES[crop];
+    const uses = feedCropUses(crop);
     return uses ? Object.keys(uses).some(u => u !== 'silage' && uses[u] !== 'ROUGHAGE') : getCropYieldRate(crop) !== null;
 }
 
@@ -287,7 +320,7 @@ function feedPickFillTypes() {
 // ingredients that picked it and its usual category, so nothing counts twice.
 const feedRoutesByPlan = new WeakMap();
 function feedPickRoutes(farm, plan) {
-    if (!plan || !plan.customFeeds.some(f => (f.ingredients || []).some(i => isFeedPickKey(feedIngredientKey(i))))) return null;
+    if (!plan || !(plan.customFeeds.some(f => (f.ingredients || []).some(i => isFeedPickKey(feedIngredientKey(i)))) || feedPlanHasBasePicks(plan))) return null;
     if (feedRoutesByPlan.has(plan)) return feedRoutesByPlan.get(plan);
     const need = buildFeedDemand(farm, plan).byCategory;
     const weights = {};
@@ -305,6 +338,30 @@ function feedPickRoutes(farm, plan) {
     return routes;
 }
 
+// Crops picked for a built-in ration's ingredient (chickens' grain: wheat
+// only), per species: plan.basePicks = { [type]: { [category]: [fillTypes] } }.
+function feedPlanHasBasePicks(plan) {
+    return Object.values(plan.basePicks || {}).some(cats => Object.values(cats || {}).some(l => l && l.length));
+}
+function feedBasePicks(plan, type, category) {
+    const l = plan.basePicks && plan.basePicks[type] && plan.basePicks[type][category];
+    return Array.isArray(l) ? l.filter(ft => FEED_FILLTYPE_NAME.test(ft)) : [];
+}
+function setFeedBasePicks(plan, type, category, fillTypes) {
+    const list = [...new Set(fillTypes)].filter(ft => FEED_FILLTYPE_NAME.test(ft)).sort();
+    plan.basePicks = plan.basePicks || {};
+    const cats = { ...(plan.basePicks[type] || {}) };
+    if (list.length) cats[category] = list; else delete cats[category];
+    if (Object.keys(cats).length) plan.basePicks[type] = cats; else delete plan.basePicks[type];
+}
+// What a built-in ration's ingredient can be picked from: the farm's crops
+// of its category (grain: wheat, barley, rye…), else everything pickable.
+function feedBasePickOptions(category) {
+    const all = feedPickFillTypes();
+    const own = all.filter(ft => FEED_FILLTYPE_CATEGORY[ft] === category);
+    return own.length ? own : all;
+}
+
 function defaultRationFor(type) {
     return Object.keys(ANIMAL_FOOD_GROUPS[type] || {})[0] || '';
 }
@@ -317,6 +374,7 @@ function getFeedPlan(farm) {
         // A barn without its own choice uses the species' ration above.
         barnRations: JSON.parse(JSON.stringify(saved.barnRations || {})),
         customFeeds: Array.isArray(saved.customFeeds) ? saved.customFeeds : [],
+        basePicks: JSON.parse(JSON.stringify(saved.basePicks && typeof saved.basePicks === 'object' ? saved.basePicks : {})),
         // The farm's TMR shares (tmrShares — the old fixed `tmr` key is
         // ignored), kept only while they fit the map's recipe.
         tmr: validTmrShares(saved.tmrShares) || defaultTmrShares(),
@@ -450,7 +508,10 @@ function resolveRation(type, plan, barnId) {
     if (!g) return null;
     const ingredients = g.tmr
         ? Object.keys(plan.tmr).map(category => ({ category, pct: parseFloat(plan.tmr[category]) || 0 }))
-        : g.ingredients;
+        : g.ingredients.map(i => {
+            const picks = FEED_PICK_CATEGORIES.includes(i.category) ? feedBasePicks(plan, type, i.category) : [];
+            return picks.length ? { ...i, fillTypes: picks } : i;
+        });
     return { id, name: t('feedRation_' + id), efficiency: g.efficiency, ingredients, tmr: !!g.tmr };
 }
 
@@ -585,15 +646,33 @@ function forgetRation(plan, rationId, type) {
     }));
 }
 
-// A cluster's daily food in litres — the one formula behind the Animals view
-// and the feed planner (EAS lactation factor included).
-function clusterDailyFood(farm, type, c) {
-    return clusterDailyNeed(c, 'food') * clusterFoodFactor(farm, type, c);
+// The one formula for what animals eat and give, behind every view (Livestock
+// panel, Today, breed norms, the breeding planner). A breed's curves are
+// litres per head and in-game month; AnimalFoodCalculator's scale and EAS
+// lactation are applied here and nowhere else. A day is a month / the save's
+// days per month. s: a cluster, or one projected month of it
+// ({ subType, age, hadABirth, monthsSinceLastBirth, reproduction }).
+function animalMonthNeed(farm, s, needType) {
+    const perHead = getDailyAnimalNeed(s.subType, s.age, needType);
+    const lactation = needType === 'food' ? clusterFoodFactor(farm, animalTypeOf(s.subType), s) : 1;
+    return perHead * lactation * feedConsumptionScale(farm);
 }
 
-// A cluster's daily water / straw (or base food) in litres: per head × heads.
-function clusterDailyNeed(c, needType) {
-    return getDailyAnimalNeed(c.subType, c.age, needType) * c.numAnimals;
+// One head's output of a fill type in a month: the ration's productionWeight
+// for milk, eggs and wool (not manure), EAS lactation for milk, AFC's scale.
+function animalMonthOutput(farm, s, fillType, ration) {
+    const rate = getDailyAnimalProduction(s.subType, s.age, fillType);
+    if (!(rate > 0)) return 0;
+    const fed = FEED_UNSCALED_OUTPUT.includes(fillType) || !ration ? 1 : ration.efficiency / 100;
+    return rate * fed * clusterMilkFactor(farm, animalTypeOf(s.subType), s, fillType) * feedOutputScale(farm);
+}
+
+function clusterMonthNeed(farm, c, needType) {
+    return animalMonthNeed(farm, c, needType) * c.numAnimals;
+}
+
+function clusterDayNeed(farm, c, needType) {
+    return clusterMonthNeed(farm, c, needType) / feedDaysPerPeriod(farm);
 }
 
 // How a barn is doing, from what the save keeps about it: straw in its storage
@@ -656,13 +735,83 @@ function barnUsesNoStraw(filename, saveGamePath) {
     return barnNoStrawCache.get(file);
 }
 
-function barnCareInfo(building, manureForAll = modEnabled('manureForAll')) {
+// What a barn costs and holds, from its placeable XML: <price>, <dailyUpkeep>,
+// husbandry > animals @type @maxNumAnimals. Same regex as
+// tools/generate-default-barns.js, which bundles the base game's in
+// data/default-barns.json (the app can't count on the game's install folder).
+function readBarnPlaceableXml(xml) {
+    const text = String(xml || '');
+    const animals = text.match(/<husbandry\b[\s\S]*?<animals\b([^>]*)>/);
+    if (!animals) return null;
+    const attrOf = name => { const m = animals[1].match(new RegExp('\\b' + name + '\\s*=\\s*"([^"]*)"')); return m ? m[1] : null; };
+    const type = attrOf('type');
+    if (!type) return null;
+    const num = tag => { const m = text.match(new RegExp('<' + tag + '>\\s*([^<]*?)\\s*</' + tag + '>')); const v = m ? parseFloat(m[1]) : NaN; return isNaN(v) ? null : v; };
+    const max = parseInt(attrOf('maxNumAnimals'), 10);
+    return { price: num('price'), dailyUpkeep: num('dailyUpkeep'), animalType: type.toUpperCase(), maxNumAnimals: isNaN(max) ? null : max };
+}
+
+let DEFAULT_BARNS = null;
+function defaultBarns() {
+    if (!DEFAULT_BARNS) {
+        try { DEFAULT_BARNS = JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'default-barns.json'), 'utf-8')) || {}; }
+        catch (e) { console.warn('default-barns.json unreadable', e); DEFAULT_BARNS = {}; }
+    }
+    return DEFAULT_BARNS;
+}
+
+// A barn by the filename the save gives it ($data/... or $moddir$Mod/...), or null.
+const barnPlaceableCache = new Map();
+function barnPlaceableInfo(filename, saveGamePath) {
+    const file = String(filename || '').replace(/\\/g, '/');
+    const base = file.replace(/^\$data\//i, 'data/').toLowerCase();
+    if (defaultBarns()[base]) return { ...defaultBarns()[base], source: 'base' };
+    if (!/^\$moddir\$/i.test(file)) return null;
+    if (!barnPlaceableCache.has(file)) {
+        let info = null;
+        try {
+            const bytes = modFiles.readModFile(modFiles.findModsDirs(saveGamePath), file);
+            info = bytes ? readBarnPlaceableXml(bytes.toString('utf-8')) : null;
+        } catch (e) { console.warn(e); }
+        barnPlaceableCache.set(file, info ? { ...info, source: 'mod' } : null);
+    }
+    return barnPlaceableCache.get(file);
+}
+
+// The base game's barns for one species, cheapest first: what a new barn could be.
+function baseBarnsFor(animalType) {
+    const all = defaultBarns();
+    return Object.keys(all).filter(k => all[k].animalType === animalType && all[k].maxNumAnimals > 0)
+        .map(k => ({ filename: k, ...all[k], source: 'base' }))
+        .sort((a, b) => (a.price || 0) - (b.price || 0));
+}
+
+// Whether a barn gets straw. The player can set it per barn (farm.barnStraw,
+// only where it differs from the default); otherwise a barn found to have no
+// straw storage gets none, unless Manure For All gives every barn one.
+function barnStrawDefault(building, manureForAll = modEnabled('manureForAll')) {
+    return !(building && building.noStraw) || !!manureForAll;
+}
+
+function barnGetsStraw(farm, building, manureForAll = modEnabled('manureForAll')) {
+    const own = farm && farm.barnStraw && building ? farm.barnStraw[building.id] : undefined;
+    return typeof own === 'boolean' ? own : barnStrawDefault(building, manureForAll);
+}
+
+function setBarnStraw(farm, building, on) {
+    if (!farm || !building) return;
+    if (!farm.barnStraw) farm.barnStraw = {};
+    if (on === barnStrawDefault(building)) delete farm.barnStraw[building.id];
+    else farm.barnStraw[building.id] = !!on;
+}
+
+function barnCareInfo(building, manureForAll = modEnabled('manureForAll'), farm = getCurrentFarm()) {
     const clusters = building.clusters || [];
     const known = clusters.length > 0 && clusters.every(c => ANIMAL_NEEDS_DATA[c.subType]);
     const stored = fillType => (building.production || []).find(p => p.fillType === fillType);
     const supply = fillType => {
         const needKey = fillType === 'STRAW' ? 'straw' : 'water';
-        const daily = known ? clusters.reduce((s, c) => s + clusterDailyNeed(c, needKey), 0) : 0;
+        const daily = known ? clusters.reduce((s, c) => s + clusterDayNeed(farm, c, needKey), 0) : 0;
         const node = stored(fillType);
         // An empty storage isn't saved: a barn that needs straw and shows none has none.
         const level = node ? node.level : (fillType === 'STRAW' ? 0 : null);
@@ -671,8 +820,7 @@ function barnCareInfo(building, manureForAll = modEnabled('manureForAll')) {
     const heads = clusters.reduce((s, c) => s + c.numAnimals, 0);
     const health = heads ? clusters.reduce((s, c) => s + (c.health || 0) * c.numAnimals, 0) / heads : null;
     const productivity = typeof building.productivity === 'number' ? building.productivity : null;
-    // Manure For All gives every barn a straw storage.
-    const straw = building.noStraw && !manureForAll ? { daily: 0, level: null, days: null } : supply('STRAW');
+    const straw = barnGetsStraw(farm, building, manureForAll) ? supply('STRAW') : { daily: 0, level: null, days: null };
     const water = supply('WATER');
     const issues = [];
     if (straw.days !== null && straw.days < BARN_LOW_DAYS) issues.push({ key: 'straw', days: straw.days });
@@ -723,15 +871,103 @@ function projectedClusterMonths(c) {
     return months;
 }
 
-// A cluster's litres over the coming in-game year (before AFC's scale),
-// summed over its projected months — so calves growing up and cows calving
-// count, as in AnimalFoodCalculator's yearly figure. Food includes the EAS
-// lactation factor of each month.
-function clusterYearNeed(farm, type, c, needType) {
-    return projectedClusterMonths(c).reduce((sum, s) => {
-        const perHead = getDailyAnimalNeed(c.subType, s.age, needType);
-        return sum + perHead * (needType === 'food' ? clusterFoodFactor(farm, type, s) : 1);
-    }, 0) * c.numAnimals;
+// How a breed has young, by the mods in play. Base game (also with AFC or
+// Animal Package): one young per mother, only into free places, health at
+// least minHealthFactor. EnhancedAnimalSystem: a drawn number per mother from
+// its table (the breed's own animals.xml first, then the mod's per breed, then
+// its default), only after insemination (a male of malePart in the barn, or
+// automatic insemination at inseminationCost a head), half of them males when
+// the breed has a malePart, no cap on places, no health threshold.
+// -> { source, perMother, maleShare, capByPlaces, minHealth, needsInsemination,
+//      insemination, inseminationCost, maxAge, maxAgeDiePercentage, malePart }
+function breedingRules(farm, subType) {
+    const def = ANIMAL_NEEDS_DATA[subType] || {};
+    const repro = getReproductionDef(subType) || def.reproduction || null;
+    const minHealthFactor = repro && parseFloat(repro.minHealthFactor) >= 0 ? parseFloat(repro.minHealthFactor) : 0.75;
+    const base = {
+        source: 'base', perMother: 1, maleShare: 0, capByPlaces: true, minHealth: minHealthFactor * 100,
+        needsInsemination: false, insemination: null, inseminationCost: 0, maxAge: null, maxAgeDiePercentage: 0, malePart: null
+    };
+    let rules = base;
+    const type = animalTypeOf(subType);
+    const eas = easActive(farm) && ANIMAL_MODS.eas.breeding ? ANIMAL_MODS.eas.breeding[type] : null;
+    if (eas) {
+        const pick = key => [def.eas, eas.subTypes[subType], eas.subTypes.default].map(x => x && x[key]).find(v => v !== undefined && v !== null);
+        const dist = pick('offspring');
+        const total = dist ? dist.reduce((s, k) => s + k.p, 0) : 0;
+        const malePart = pick('malePart') || null;
+        rules = {
+            source: 'eas',
+            perMother: total > 0 ? dist.reduce((s, k) => s + k.n * k.p, 0) / total : 1,
+            maleShare: malePart ? 0.5 : 0,
+            capByPlaces: false,
+            minHealth: 0,
+            needsInsemination: true,
+            insemination: pick('insemination') || null,
+            inseminationCost: eas.inseminationCost || 0,
+            maxAge: eas.maxAge || null,
+            maxAgeDiePercentage: eas.maxAgeDiePercentage || 0,
+            malePart
+        };
+    }
+    const measured = measuredOffspring(farm, subType);
+    if (measured) rules = { ...rules, perMother: measured.perMother, measured };
+    return rules;
+}
+
+// EAS: the chance (%) that one animal is in calf after insemination, by the
+// months since it last gave birth (100 before the first), minus 1 per `steps`
+// months past tooOldAge (EAS_AnimalCluster.getInseminationProbability).
+function inseminationChance(rules, s) {
+    if (!rules.insemination) return 100;
+    let p = 100;
+    const byMonth = rules.insemination.byMonth || {};
+    if (s.hadABirth && byMonth[s.monthsSinceLastBirth] !== undefined) p = byMonth[s.monthsSinceLastBirth];
+    else if (s.hadABirth) {
+        const months = Object.keys(byMonth).map(Number).filter(m => m <= s.monthsSinceLastBirth);
+        if (months.length) p = byMonth[Math.max(...months)];
+    }
+    const { tooOldAge, steps } = rules.insemination;
+    if (tooOldAge !== null && steps > 0 && s.age > tooOldAge) p -= Math.ceil((s.age - tooOldAge) / steps);
+    return Math.max(0, Math.min(100, p));
+}
+
+// Young per mother measured on this farm by Farmer Planner Link's birth log,
+// once there's enough of it and only for the animal mods it was measured with.
+const OFFSPRING_MIN_BIRTHS = 3, OFFSPRING_MIN_MOTHERS = 10;
+function animalModsKey(farm) {
+    return ['eas', 'animalPackage'].filter(id => id === 'eas' ? easActive(farm) : !!(ANIMAL_MODS && ANIMAL_MODS.animalPackageXml && ANIMAL_MODS.animalPackageXml.length)).join('+') || 'base';
+}
+function measuredOffspring(farm, subType) {
+    const all = farm && farm.offspringCalibration;
+    const m = all && all[subType];
+    if (!m || m.mods !== animalModsKey(farm)) return null;
+    if (!(m.births >= OFFSPRING_MIN_BIRTHS && m.mothers >= OFFSPRING_MIN_MOTHERS)) return null;
+    return { ...m, perMother: m.young / m.mothers };
+}
+
+// A cluster's litres over the coming in-game year, summed over its projected
+// months — so calves growing up and cows calving count, as in
+// AnimalFoodCalculator's yearly figure (AFC's scale and the EAS lactation
+// factor of each month included, see animalMonthNeed).
+function clusterYearNeed(farm, c, needType) {
+    return projectedClusterMonths(c).reduce((sum, s) => sum + animalMonthNeed(farm, { ...s, subType: c.subType }, needType), 0) * c.numAnimals;
+}
+
+// Saved breeding plans (farm.breedingPlans) that add animals: a known breed,
+// and no herd of it yet in the plan's barn (a new barn always adds).
+function breedingPlansToAdd(farm) {
+    return ((farm && farm.breedingPlans) || []).filter(p => {
+        if (!p || !ANIMAL_NEEDS_DATA[p.subType] || !animalTypeOf(p.subType) || !(p.heads > 0) || !(p.sellAge > p.buyAge)) return false;
+        const barn = p.barnId != null ? (farm.animalBuildings || []).find(b => String(b.id) === String(p.barnId)) : null;
+        return !barn || !(barn.clusters || []).some(c => c.subType === p.subType);
+    });
+}
+// A year of a plan's herd: its heads spread evenly over the ages it's kept.
+function breedingPlanYearNeed(farm, p, needType) {
+    let sum = 0;
+    for (let age = p.buyAge; age < p.sellAge; age++) sum += animalMonthNeed(farm, { subType: p.subType, age }, needType);
+    return sum / (p.sellAge - p.buyAge) * FEED_PERIODS_PER_YEAR * p.heads;
 }
 
 // Output fillTypes that don't depend on how well the animals are fed.
@@ -750,19 +986,33 @@ function buildFeedDemand(farm, plan) {
     const byCategory = {};
     const bySpecies = {};
     let unknownSubTypes = 0;
-    const scale = feedConsumptionScale(farm);
     ((farm && farm.animalBuildings) || []).forEach(b => (b.clusters || []).forEach(c => {
         const type = animalTypeOf(c.subType);
         if (!type || !ANIMAL_NEEDS_DATA[c.subType]) { unknownSubTypes++; return; }
         const s = bySpecies[type] || (bySpecies[type] = { head: 0, food: 0, straw: 0 });
-        const food = clusterYearNeed(farm, type, c, 'food') * scale;
+        const food = clusterYearNeed(farm, c, 'food');
         s.head += c.numAnimals;
         s.food += food;
-        s.straw += clusterYearNeed(farm, type, c, 'straw') * scale;
+        if (barnGetsStraw(farm, b)) s.straw += clusterYearNeed(farm, c, 'straw');
         // Each barn's own ration splits its food into ingredients.
         const ration = resolveRation(type, plan, b.id);
         if (ration) splitByRecipe(food, ration, byCategory);
     }));
+    // Saved breeding plans for animals the barn doesn't have yet: a herd
+    // bought at buyAge and sold at sellAge, bought again, all year round.
+    // A plan on a herd the barn has is already counted above.
+    breedingPlansToAdd(farm).forEach(p => {
+        const type = animalTypeOf(p.subType);
+        const s = bySpecies[type] || (bySpecies[type] = { head: 0, food: 0, straw: 0 });
+        const food = breedingPlanYearNeed(farm, p, 'food');
+        s.head += p.heads;
+        s.planned = (s.planned || 0) + p.heads;
+        s.food += food;
+        const planBarn = p.barnId != null ? (farm.animalBuildings || []).find(b => String(b.id) === String(p.barnId)) : null;
+        if (!planBarn || barnGetsStraw(farm, planBarn)) s.straw += breedingPlanYearNeed(farm, p, 'straw');
+        const ration = resolveRation(type, plan, p.barnId != null ? p.barnId : undefined);
+        if (ration) splitByRecipe(food, ration, byCategory);
+    });
     Object.keys(bySpecies).forEach(type => {
         const s = bySpecies[type];
         s.ration = resolveRation(type, plan);
@@ -776,7 +1026,7 @@ function catchTag(row) {
 }
 
 function defaultFieldUse(crop) {
-    return FEED_GRASSLAND_CROPS.includes(crop) ? 'feed' : 'sale';
+    return isCutCrop(crop) ? 'feed' : 'sale';
 }
 
 // One row per field whose crop can feed animals, with its chosen use and the
@@ -795,7 +1045,7 @@ function buildFeedSupply(farm, plan, rates) {
         const area = parseFloat(f.area) || 0;
         // A crop outside the feed categories counts once a ration picks it.
         const route = routes ? routes[genCropFillType(null, crop)] : null;
-        const uses = FEED_CROP_USES[crop] || (route ? { feed: Object.keys(route)[0] } : null);
+        const uses = feedCropUses(crop) || (route ? { feed: Object.keys(route)[0] } : null);
         if (!uses || area <= 0) return;
 
         const key = fertPlanKey(f, i) + (isCatch ? ':catch' : '');
@@ -806,13 +1056,15 @@ function buildFeedSupply(farm, plan, rates) {
         if (cuts.length && uses.feed === 'ROUGHAGE') {
             const perCut = fieldExpectedYield(f, i, crop, rates, farm).litres;
             let litres = 0;
+            const rowCategories = {};
             cuts.forEach(c => {
                 const cat = CUT_USE_CATEGORY[c.use];
                 if (!cat) return;
                 byCategory[cat] = (byCategory[cat] || 0) + perCut;
+                rowCategories[cat] = (rowCategories[cat] || 0) + perCut;
                 litres += perCut;
             });
-            rows.push({ key, number: (f.number || '').toString().trim() || ('#' + (i + 1)), crop, isCatch, area, use: 'cuts', uses: [], cuts: cuts.length, litres, strawPossible: false, straw: 0 });
+            rows.push({ key, idx: i, number: (f.number || '').toString().trim() || ('#' + (i + 1)), crop, isCatch, area, use: 'cuts', uses: [], cuts: cuts.length, litres, byCategory: rowCategories, strawPossible: false, straw: 0 });
             return;
         }
 
@@ -822,15 +1074,16 @@ function buildFeedSupply(farm, plan, rates) {
         const factor = fieldExpectedYield(f, i, crop, rates, farm, 0).factor;
 
         let litres = 0;
+        const rowCategories = {};
         const category = use === 'sale' ? null : uses[use];
         if (category) {
             let rate;
-            if (category === 'ROUGHAGE') rate = (getCropYieldRate(crop) || 0) * plan.grassCuts;
+            if (category === 'ROUGHAGE') rate = (getCropYieldRate(crop) || 0) * cutsPerYear(crop, plan);
             else if (use === 'silage') rate = FEED_SILAGE_OWN_YIELD.includes(crop) ? (getCropYieldRate(crop) || 0) : plan.chaffYield;
             else rate = getCropYieldRate(crop) || 0;
             litres = area * rate * factor;
             const split = route && category !== 'ROUGHAGE' && use !== 'silage' ? route : { [category]: 1 };
-            Object.entries(split).forEach(([c, share]) => { byCategory[c] = (byCategory[c] || 0) + litres * share; });
+            Object.entries(split).forEach(([c, share]) => { byCategory[c] = (byCategory[c] || 0) + litres * share; rowCategories[c] = (rowCategories[c] || 0) + litres * share; });
         }
 
         const strawRate = plan.strawYield || cropStrawRate(crop);
@@ -838,7 +1091,7 @@ function buildFeedSupply(farm, plan, rates) {
         const straw = strawPossible && plan.strawFields[key] ? area * strawRate * factor : 0;
         if (straw > 0) byCategory.STRAW = (byCategory.STRAW || 0) + straw;
 
-        rows.push({ key, number: (f.number || '').toString().trim() || ('#' + (i + 1)), crop, isCatch, area, use, uses: Object.keys(uses), litres, strawPossible, straw });
+        rows.push({ key, idx: i, number: (f.number || '').toString().trim() || ('#' + (i + 1)), crop, isCatch, area, use, uses: Object.keys(uses), litres, byCategory: rowCategories, strawPossible, straw });
     });
     return { rows, byCategory };
 }
@@ -853,6 +1106,58 @@ function farmAverageYieldFactor(farm, rates) {
         weighted += a * fieldYieldFactor(getFieldSoilMix(fertPlanSoilKey(f, i), rates));
     });
     return area > 0 ? weighted / area : fieldYieldFactor({});
+}
+
+// What one litre of each feed category costs the farm. Grown on its own
+// feed fields: those fields' input costs (seed, fertilizer, lime — the same
+// as Yields and prices) over the litres they give, area-weighted. Straw is a
+// by-product of grain (0). Anything not grown here: the market price of the
+// fill type it's bought as. -> { CATEGORY: { perLitre, own } }
+const FEED_CATEGORY_BUY_FILLTYPE = { GRASS: 'GRASS_WINDROW', HAY: 'DRYGRASS_WINDROW', SILAGE: 'SILAGE', STRAW: 'STRAW', MINERAL: 'MINERAL_FEED',
+    PIG_BASE: 'MAIZE', GRAIN: 'WHEAT', PROTEIN: 'SOYBEAN', EARTH: 'POTATO', OAT: 'OAT' };
+function feedCategoryCosts(farm, plan = getFeedPlan(farm)) {
+    const rates = getSupplyRates();
+    const market = getFarmMarket(farm);
+    const grown = {};
+    if (market) {
+        const lime = marketLimeByField(farm, rates);
+        buildFeedSupply(farm, plan, rates).rows.forEach(row => {
+            const field = (farm.fields || [])[row.idx];
+            if (!field || row.use === 'sale' || !row.litres) return;
+            const cost = fieldInputCostPerHa(farm, field, row.idx, row.crop, rates, market, lime);
+            if (!cost || !cost.known) return;
+            Object.entries(row.byCategory || {}).forEach(([cat, litres]) => {
+                const g = grown[cat] || (grown[cat] = { cost: 0, litres: 0 });
+                g.cost += cost.total * row.area * litres / row.litres;
+                g.litres += litres;
+            });
+        });
+    }
+    const out = {};
+    FEED_CATEGORIES.forEach(cat => {
+        if (cat === 'STRAW') { out[cat] = { perLitre: 0, own: true }; return; }
+        const g = grown[cat];
+        if (g && g.litres > 0) { out[cat] = { perLitre: g.cost / g.litres, own: true }; return; }
+        const price = market ? marketInputPrice(farm, market, FEED_CATEGORY_BUY_FILLTYPE[cat]) : null;
+        out[cat] = { perLitre: price !== null ? price / 1000 : null, own: false };
+    });
+    return out;
+}
+
+// A ration's cost per litre of food, its ingredients by recipe, and which of them are bought.
+function feedRationCost(farm, ration, costs = feedCategoryCosts(farm)) {
+    if (!ration) return null;
+    const parts = {};
+    splitByRecipe(1, ration, parts);
+    let perLitre = 0, unknown = false;
+    const items = Object.keys(parts).filter(k => parts[k] > 0).map(key => {
+        const cat = feedKeyCategory(key);
+        const c = costs[cat] || { perLitre: null, own: false };
+        if (c.perLitre === null) unknown = true;
+        else perLitre += c.perLitre * parts[key];
+        return { category: cat, share: parts[key], perLitre: c.perLitre, own: c.own };
+    });
+    return { perLitre, unknown, items };
 }
 
 // Savegame fillType -> feed category, for what's already in storage. Fresh
@@ -1185,7 +1490,7 @@ function buildFeedBalance(demand, supply, plan, avgFactor, stockByCategory = {},
     const d = demand.byCategory, s = supply.byCategory, st = stockByCategory;
     const barn = c => barnByCategory[c] || 0;
     const rows = [];
-    const grassPerHa = (getCropYieldRate('Grass') || 0) * plan.grassCuts * avgFactor;
+    const grassPerHa = (getCropYieldRate('Grass') || 0) * cutsPerYear('Grass', plan) * avgFactor;
     // s.GRASS / s.HAY / s.SILAGE = harvest already assigned to that category
     // (maize chaff, grass cuts planned per field); s.ROUGHAGE is handed out below.
     const direct = c => s[c] || 0;
@@ -1266,23 +1571,23 @@ function feedBalanceFor(category, balanceRows) {
 // bedding), plus head count per species. foodNow: this month's food, with
 // today's ages (the yearly figures age the herd month by month).
 function buildBarnFeedNeed(building, plan, farm) {
-    const scale = feedConsumptionScale(farm);
     const byCategory = {};
     const heads = {};
     let food = 0, bedding = 0, foodNow = 0;
+    const straw = barnGetsStraw(farm, building);
     (building.clusters || []).forEach(c => {
         const type = animalTypeOf(c.subType);
         if (!type) return;
         heads[type] = (heads[type] || 0) + c.numAnimals;
         if (!ANIMAL_NEEDS_DATA[c.subType]) return;
         const ration = resolveRation(type, plan, building.id);
-        const f = clusterYearNeed(farm, type, c, 'food') * scale;
-        const b = clusterYearNeed(farm, type, c, 'straw') * scale;
+        const f = clusterYearNeed(farm, c, 'food');
+        const b = straw ? clusterYearNeed(farm, c, 'straw') : 0;
         food += f;
-        foodNow += clusterDailyFood(farm, type, c) * scale;
+        foodNow += clusterMonthNeed(farm, c, 'food');
         bedding += b;
         if (ration) splitByRecipe(f, ration, byCategory);
-        byCategory.STRAW = (byCategory.STRAW || 0) + b;
+        if (b > 0) byCategory.STRAW = (byCategory.STRAW || 0) + b;
     });
     return { byCategory, heads, food, bedding, foodNow };
 }
@@ -1462,6 +1767,14 @@ function renderFeedPlanPanel(titleEl, bodyEl, modalEl) {
             </button>`;
         });
         html += `</div>`;
+        // Breeding plans for animals not bought yet: counted in the year's need.
+        const planned = breedingPlansToAdd(farm);
+        if (planned.length) {
+            html += `<p class="feed-planned"><span>${t('feedPlannedHerds')}</span> ${planned.map(p => {
+                const barnName = p.barnId != null ? buildingDisplayName(farm, (farm.animalBuildings || []).find(b => String(b.id) === String(p.barnId)) || { name: '' }) : t('breedPlanNewBarnShort');
+                return `<button type="button" class="feed-planned-herd" data-subtype="${escapeHtml(p.subType)}" data-barn="${escapeHtml(String(p.barnId))}">${escapeHtml(formatAnimalName(p.subType))} × ${num(p.heads)} · ${escapeHtml(barnName)}</button>`;
+            }).join('')}</p>`;
+        }
 
         const barn = buildings.find(b => b.id === feedSelectedBuilding);
         const barnNeed = barnNeeds[barn.id];
@@ -1489,6 +1802,8 @@ function renderFeedPlanPanel(titleEl, bodyEl, modalEl) {
                     <button type="button" class="feed-ration-tool feed-ration-tool--danger feed-custom-delete" data-id="${f.id}" title="${t('notesDelete')}"><i class="fa-solid fa-trash-can" aria-hidden="true"></i></button></div>`;
             });
             html += `<button type="button" class="feed-ration-tile feed-ration-tile--new feed-custom-new" data-type="${type}"><i class="fa-solid fa-plus" aria-hidden="true"></i> ${t('feedCustomNew')}</button></div>`;
+            // A built-in ration: which crops its grain (protein…) is.
+            if (ration && !ration.custom && !ration.mixer && !ration.tmr) html += renderFeedBasePicks(type, ration);
             // Mixer ration: say which recipe the crop needs below follow.
             if (ration && ration.mixer) {
                 const r = ration.mixer.recipe;
@@ -1555,7 +1870,7 @@ function renderFeedPlanPanel(titleEl, bodyEl, modalEl) {
 
     html += `<div class="hub-panel-subtitle">${t('feedPlanParams')}</div>
         <div class="supply-opt-grid feed-params">
-            <label>${t('feedGrassCuts')}<input type="number" class="feed-input feed-param" data-param="grassCuts" min="1" max="8" step="1" value="${plan.grassCuts}"></label>
+            ${AVAILABLE_CROPS.some(c => isCutCrop(c) && !cropCutMonths(c).length) ? `<label>${t('feedGrassCuts')}<input type="number" class="feed-input feed-param" data-param="grassCuts" min="1" max="8" step="1" value="${plan.grassCuts}"></label>` : ''}
             <label>${t('feedChaffYield')}<input type="number" class="feed-input feed-param" data-param="chaffYield" min="0" step="100" value="${plan.chaffYield}"></label>
             <label>${t('feedStrawYield')}<input type="number" class="feed-input feed-param" data-param="strawYield" min="0" step="100" value="${plan.strawYield || ''}" placeholder="${t('feedStrawYieldAuto')}"></label>
         </div>`;
@@ -2113,6 +2428,26 @@ function renderFeedPicks(ing, idx, pickNames) {
     </details>`;
 }
 
+// A built-in ration's pickable ingredients: which crops the barn gets, ticked
+// from the farm's crops of that category (none ticked = the whole category).
+function renderFeedBasePicks(type, ration) {
+    return ration.ingredients.filter(i => FEED_PICK_CATEGORIES.includes(i.category)).map(i => {
+        const picks = i.fillTypes || [];
+        const options = [...feedBasePickOptions(i.category), ...picks].filter((ft, n, a) => a.indexOf(ft) === n)
+            .map(ft => ({ ft, name: feedFillTypeName(ft) })).sort((a, b) => a.name.localeCompare(b.name, currentLang));
+        const label = t('feedCat_' + i.category).replace(/\s*\(.*\)\s*$/, '');
+        const chip = (value, name, on) => `<button type="button" class="feed-base-chip ${on ? 'is-on' : ''}" data-ft="${escapeHtml(value)}" aria-pressed="${on}">${on ? '<i class="fa-solid fa-check" aria-hidden="true"></i>' : ''}${escapeHtml(name)}</button>`;
+        return `<div class="feed-base-picks" role="group" aria-label="${escapeHtml(t('feedBasePicks').replace('{ingredient}', label))}" data-type="${type}" data-cat="${i.category}">
+            <div class="feed-base-picks-row">
+                <span class="feed-base-picks-label">${escapeHtml(t('feedBasePicks').replace('{ingredient}', label))}</span>
+                ${chip('', t('feedBasePicksAny'), !picks.length)}
+                ${options.map(o => chip(o.ft, o.name, picks.includes(o.ft))).join('')}
+            </div>
+            <p class="feed-base-picks-hint">${t('feedBasePicksHint')}</p>
+        </div>`;
+    }).join('');
+}
+
 // { key: percent } -> the same rounded to 0.1 %, adding up to exactly 100
 // (largest remainder), so a list of shares never reads 99.9 % in total.
 function sharesTo100(shares) {
@@ -2218,6 +2553,9 @@ function wireFeedPlanPanel(bodyEl) {
         feedSelectedBuilding = el.dataset.building;
         rerenderFeedPlan();
     }));
+    bodyEl.querySelectorAll('.feed-planned-herd').forEach(el => el.addEventListener('click', () => {
+        openBreedPlan(el.dataset.subtype, el.dataset.barn === 'null' ? null : el.dataset.barn);
+    }));
     bodyEl.querySelectorAll('.feed-ration-tile[data-ration]').forEach(el => {
         const pick = () => update(p => { setBarnRation(p, feedSelectedBuilding, el.dataset.type, el.dataset.ration); });
         el.addEventListener('click', e => { if (!e.target.closest('.feed-ration-tool')) pick(); });
@@ -2225,6 +2563,12 @@ function wireFeedPlanPanel(bodyEl) {
             if (e.target === el && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); pick(); }
         });
     });
+    // A crop chip toggles that crop; "any" clears the picks.
+    bodyEl.querySelectorAll('.feed-base-picks').forEach(box => box.querySelectorAll('.feed-base-chip').forEach(el => el.addEventListener('click', () => {
+        const on = [...box.querySelectorAll('.feed-base-chip.is-on[data-ft]:not([data-ft=""])')].map(c => c.dataset.ft);
+        const next = !el.dataset.ft ? [] : (on.includes(el.dataset.ft) ? on.filter(ft => ft !== el.dataset.ft) : [...on, el.dataset.ft]);
+        update(p => setFeedBasePicks(p, box.dataset.type, box.dataset.cat, next));
+    })));
     const tmrBox = bodyEl.querySelector('.tmr-shares');
     if (tmrBox) {
         const readShares = () => Object.fromEntries([...tmrBox.querySelectorAll('.tmr-share-input')].map(i => [i.dataset.cat, parseFloat(i.value) || 0]));

@@ -1,0 +1,198 @@
+{
+  "data/placeables/brandless/animalhusbandries/chickenbarnsmall/chickenbarnsmall.xml": {
+    "price": 2450,
+    "dailyUpkeep": 10,
+    "animalType": "CHICKEN",
+    "maxNumAnimals": 31,
+    "nameKey": "$l10n_storeItem_animalBarnChickenSmall"
+  },
+  "data/placeables/brandless/animalhusbandries/chickencoop01/chickencoop01.xml": {
+    "price": 6900,
+    "dailyUpkeep": 10,
+    "animalType": "CHICKEN",
+    "maxNumAnimals": 20,
+    "nameKey": "$l10n_storeItem_animalBarnChickenBig"
+  },
+  "data/placeables/brandless/animalhusbandries/chickencoop02/chickencoop02.xml": {
+    "price": 5700,
+    "dailyUpkeep": 10,
+    "animalType": "CHICKEN",
+    "maxNumAnimals": 20,
+    "nameKey": "$l10n_storeItem_animalBarnChickenBig"
+  },
+  "data/placeables/brandless/animalhusbandries/chickencoop03/chickencoop03.xml": {
+    "price": 4400,
+    "dailyUpkeep": 10,
+    "animalType": "CHICKEN",
+    "maxNumAnimals": 30,
+    "nameKey": "$l10n_storeItem_animalBarnChickenBig"
+  },
+  "data/placeables/brandless/animalhusbandries/cowbarn/cowbarn.xml": {
+    "price": 85000,
+    "dailyUpkeep": 200,
+    "animalType": "COW",
+    "maxNumAnimals": 35,
+    "nameKey": "$l10n_storeItem_animalBarnCowMedium"
+  },
+  "data/placeables/brandless/animalhusbandries/cowbarnsmall/cowbarnsmall.xml": {
+    "price": 15000,
+    "dailyUpkeep": 75,
+    "animalType": "COW",
+    "maxNumAnimals": 7,
+    "nameKey": "$l10n_storeItem_animalBarnCowSmall"
+  },
+  "data/placeables/brandless/animalhusbandries/horsebarn/horsebarn.xml": {
+    "price": 110000,
+    "dailyUpkeep": 25,
+    "animalType": "HORSE",
+    "maxNumAnimals": 13,
+    "nameKey": "$l10n_storeItem_animalBarnHorseMedium"
+  },
+  "data/placeables/brandless/animalhusbandries/horsebarnsmall/horsebarnsmall.xml": {
+    "price": 55000,
+    "dailyUpkeep": 25,
+    "animalType": "HORSE",
+    "maxNumAnimals": 11,
+    "nameKey": "$l10n_storeItem_animalBarnHorseSmall"
+  },
+  "data/placeables/brandless/animalhusbandries/pigbarn/pigbarn.xml": {
+    "price": 67000,
+    "dailyUpkeep": 100,
+    "animalType": "PIG",
+    "maxNumAnimals": 50,
+    "nameKey": "$l10n_storeItem_animalBarnPigMedium"
+  },
+  "data/placeables/brandless/animalhusbandries/pigbarnsmall/pigbarnsmall.xml": {
+    "price": 20000,
+    "dailyUpkeep": 25,
+    "animalType": "PIG",
+    "maxNumAnimals": 36,
+    "nameKey": "$l10n_storeItem_animalBarnPigSmall"
+  },
+  "data/placeables/brandless/animalhusbandries/sheepbarnsmall/sheepbarnsmall.xml": {
+    "price": 14000,
+    "dailyUpkeep": 25,
+    "animalType": "SHEEP",
+    "maxNumAnimals": 19,
+    "nameKey": "$l10n_storeItem_animalBarnSheepSmall"
+  },
+  "data/placeables/brandless/animalhusbandries/sheepgoatbarn/sheepgoatbarn.xml": {
+    "price": 48000,
+    "dailyUpkeep": 150,
+    "animalType": "SHEEP",
+    "maxNumAnimals": 26,
+    "nameKey": "$l10n_storeItem_animalBarnSheepMedium"
+  },
+  "data/placeables/brandless/animalhusbandries/specialcowstable/specialcowstable.xml": {
+    "price": 170000,
+    "dailyUpkeep": 200,
+    "animalType": "COW",
+    "maxNumAnimals": 99,
+    "nameKey": "$l10n_storeItem_animalBarnCowBig"
+  },
+  "data/placeables/mapeu/brandless/buildings/farmsheds/farmshed01.xml": {
+    "price": 25000,
+    "dailyUpkeep": 10,
+    "animalType": "CHICKEN",
+    "maxNumAnimals": 20,
+    "nameKey": "$l10n_storeItem_bricksShedChicken"
+  },
+  "data/placeables/mapeu/brandless/buildings/farmsheds/farmshed04.xml": {
+    "price": 30000,
+    "dailyUpkeep": 10,
+    "animalType": "CHICKEN",
+    "maxNumAnimals": 20,
+    "nameKey": "$l10n_storeItem_bricksShedChicken"
+  },
+  "data/placeables/mapeu/brandless/buildings/farmstable/farmstable.xml": {
+    "price": 44000,
+    "dailyUpkeep": 10,
+    "animalType": "PIG",
+    "maxNumAnimals": 25,
+    "nameKey": "$l10n_storeItem_bricksShedPigs"
+  },
+  "data/placeables/mapus/stable02/horsestable.xml": {
+    "price": 25000,
+    "dailyUpkeep": 25,
+    "animalType": "HORSE",
+    "maxNumAnimals": 9,
+    "nameKey": "$l10n_storeItem_animalBarnHorseSmall"
+  },
+  "data/placeables/rudolfhormann/chickenbarnbig/chickenbarnbig.xml": {
+    "price": 79000,
+    "dailyUpkeep": 100,
+    "animalType": "CHICKEN",
+    "maxNumAnimals": 360,
+    "nameKey": "$l10n_storeItem_animalBarnChickenBig"
+  },
+  "data/placeables/rudolfhormann/cowbarnbig/cowbarnbig.xml": {
+    "price": 518500,
+    "dailyUpkeep": 200,
+    "animalType": "COW",
+    "maxNumAnimals": 96,
+    "nameKey": "$l10n_storeItem_animalBarnCowBig"
+  },
+  "data/placeables/rudolfhormann/cowbarnbig/cowbarnbiggea.xml": {
+    "price": 722500,
+    "dailyUpkeep": 350,
+    "animalType": "COW",
+    "maxNumAnimals": 96,
+    "nameKey": "$l10n_storeItem_animalBarnCowBigDairyFeed"
+  },
+  "data/placeables/rudolfhormann/cowbarnbig/cowbarnbigvector.xml": {
+    "price": 722500,
+    "dailyUpkeep": 350,
+    "animalType": "COW",
+    "maxNumAnimals": 96,
+    "nameKey": "$l10n_storeItem_animalBarnCowBigVector"
+  },
+  "data/placeables/rudolfhormann/cowbarnmedium/cowbarnmedium.xml": {
+    "price": 254000,
+    "dailyUpkeep": 150,
+    "animalType": "COW",
+    "maxNumAnimals": 50,
+    "nameKey": "$l10n_storeItem_animalBarnCowMedium"
+  },
+  "data/placeables/rudolfhormann/horsebarnbig/horsebarnbig.xml": {
+    "price": 125000,
+    "dailyUpkeep": 150,
+    "animalType": "HORSE",
+    "maxNumAnimals": 16,
+    "nameKey": "$l10n_storeItem_animalBarnHorseBig"
+  },
+  "data/placeables/rudolfhormann/horsebarnmedium/horsebarnmedium.xml": {
+    "price": 118500,
+    "dailyUpkeep": 100,
+    "animalType": "HORSE",
+    "maxNumAnimals": 16,
+    "nameKey": "$l10n_storeItem_animalBarnHorseMedium"
+  },
+  "data/placeables/rudolfhormann/pigbarnbig/pigbarnbig.xml": {
+    "price": 164000,
+    "dailyUpkeep": 150,
+    "animalType": "PIG",
+    "maxNumAnimals": 275,
+    "nameKey": "$l10n_storeItem_animalBarnPigBig"
+  },
+  "data/placeables/rudolfhormann/pigbarnmedium/pigbarnmedium.xml": {
+    "price": 109000,
+    "dailyUpkeep": 100,
+    "animalType": "PIG",
+    "maxNumAnimals": 109,
+    "nameKey": "$l10n_storeItem_animalBarnPigMedium"
+  },
+  "data/placeables/rudolfhormann/sheepbarnbig/sheepbarnbig.xml": {
+    "price": 97000,
+    "dailyUpkeep": 150,
+    "animalType": "SHEEP",
+    "maxNumAnimals": 68,
+    "nameKey": "$l10n_storeItem_animalBarnSheepBig"
+  },
+  "data/placeables/rudolfhormann/sheepbarnmedium/sheepbarnmedium.xml": {
+    "price": 51000,
+    "dailyUpkeep": 100,
+    "animalType": "SHEEP",
+    "maxNumAnimals": 26,
+    "nameKey": "$l10n_storeItem_animalBarnSheepMedium"
+  }
+}

@@ -763,14 +763,80 @@ body {
 #app-settings-modal .modal-content {
   max-height: 90vh;
   overflow-y: auto;
-  max-width: 520px;
+  width: min(560px, 92vw);
+  max-width: 560px;
   justify-content: flex-start;   /* see #settings-modal: centred would spill over the top */
+  align-items: stretch;
   gap: 12px;
-  padding: 28px 34px;
+  padding: 28px 30px;
+  text-align: left;
 }
 
-#app-settings-modal .modal-content > p {
-  margin-top: 6px;
+/* One card per topic, as in the farm settings; options read left to right. */
+#app-settings-modal .modal-content > h3 {
+  text-align: center;
+  margin-bottom: 4px;
+}
+
+#app-settings-modal .settings-group {
+  gap: 10px;
+}
+
+#app-settings-modal .settings-group[hidden] {
+  display: none;
+}
+
+#app-settings-modal .settings-check {
+  color: var(--color-ink);
+  line-height: 1.4;
+}
+
+#app-settings-modal .settings-check input.fp-check {
+  align-self: flex-start;
+  margin-top: 1px;
+}
+
+.settings-check-title {
+  display: block;
+  font-weight: 600;
+}
+
+/* A choice that only works with the one above it (falling snow under the holiday look). */
+.settings-check--sub {
+  margin-left: 30px;
+}
+
+.settings-check:has(input:disabled) {
+  cursor: default;
+  opacity: 0.5;
+}
+
+#app-settings-modal .settings-hint,
+#app-settings-modal .modal-content p.settings-hint {
+  margin: 0;
+  font-size: var(--fs-sm);
+  line-height: 1.4;
+  color: var(--color-ink-soft);
+}
+
+#app-settings-modal .help-settings-actions {
+  align-items: center;
+  margin-top: 2px;
+}
+
+#app-settings-modal .language-options .lang-btn {
+  padding: 10px 14px;
+}
+
+/* Only with npm start: set apart so it isn't mistaken for a player setting. */
+.settings-group--dev {
+  border-style: dashed;
+  border-color: var(--color-border-strong);
+  background: transparent;
+}
+
+.settings-group--dev .holiday-dev-row {
+  margin-top: 0;
 }
 
 /* Farm settings: one card per topic, labels above their inputs. */
@@ -1599,6 +1665,12 @@ tbody tr:hover {
   color: var(--color-ink-soft);
 }
 
+/* The field total next to the rate, not under it. */
+.fertplan-org-vol .supply-sub {
+  display: inline;
+  margin-left: 8px;
+}
+
 .fertplan-org-vol-hint {
   font-family: var(--font-body);
   font-size: var(--fs-xs);
@@ -2354,7 +2426,6 @@ th.is-sortable[aria-sort="descending"]::after {
 .exit-btn,
 .settings-btn,
 .notes-add-btn,
-.barn-back-btn,
 .tutorial-prev-btn,
 .tutorial-next-btn,
 .replay-tutorial-btn,
@@ -2431,7 +2502,6 @@ th.is-sortable[aria-sort="descending"]::after {
 .edit-season-btn:hover,
 .edit-crop:hover,
 .settings-btn:hover,
-.barn-back-btn:hover,
 .tutorial-prev-btn:hover,
 .replay-tutorial-btn:hover,
 .note-edit-add-item-btn:hover {
@@ -2709,6 +2779,93 @@ th.is-sortable[aria-sort="descending"]::after {
   margin: 0;
 }
 
+/* Livestock: one panel, a tab per part (renderLivestockTabs in renderer.js) */
+.livestock-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px;
+  width: fit-content;
+  max-width: 100%;
+  margin: 14px auto 6px;
+  padding: 4px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-pill);
+  background-color: var(--color-surface-soft);
+}
+
+.livestock-tabs[hidden] {
+  display: none;
+}
+
+.livestock-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: none;
+  color: var(--color-ink-soft);
+  font-family: var(--font-body);
+  font-size: var(--fs-base);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.livestock-tab:hover:not(:disabled) {
+  color: var(--color-ink);
+  background-color: var(--color-surface);
+}
+
+.livestock-tab[aria-selected="true"] {
+  background-color: var(--color-primary);
+  color: var(--color-surface-soft);
+}
+
+.livestock-tab:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.livestock-tab:focus-visible,
+.herd-norms-btn:focus-visible,
+.barn-feed-link:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+/* From a barn into the other tabs */
+.herd-norms-btn,
+.barn-feed-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-pill);
+  background: none;
+  color: var(--color-ink-soft);
+  font-family: var(--font-body);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  cursor: pointer;
+}
+
+.herd-norms-btn {
+  grid-column: 1 / -1;
+  justify-self: start;
+  margin-top: 6px;
+}
+
+.herd-norms-btn:hover,
+.barn-feed-link:hover {
+  color: var(--color-ink);
+  border-color: var(--color-ink);
+}
+
 /* Tool views use the whole width; only the charts are capped in height so
    they don't blow up to a full screen on wide monitors. */
 .hub-view .balance-chart-svg {
@@ -2884,16 +3041,78 @@ th.is-sortable[aria-sort="descending"]::after {
   text-transform: uppercase;
 }
 
-.barn-detail-bar {
+/* Barn view: every barn as a button, to switch in place. */
+.barn-switcher {
   display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
   width: 100%;
-  margin-bottom: 8px;
+  margin-bottom: 16px;
 }
 
-.barn-back-btn {
+.barn-switch {
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  min-height: 44px;
+  padding: 4px 12px 4px 4px;
+  border-radius: var(--radius-medium);
+  border: 1.5px solid var(--color-border);
+  background-color: var(--color-surface-soft);
+  color: var(--color-ink);
+  font-family: var(--font-body);
+  font-size: var(--fs-base);
+  cursor: pointer;
+  transition: border-color var(--motion-fast) var(--ease-out),
+    background-color var(--motion-fast) var(--ease-out);
+}
+
+.barn-switch:hover {
+  border-color: var(--color-primary);
+}
+
+.barn-switch--active {
+  border-color: var(--color-primary);
+  background-color: var(--color-primary-soft);
+  box-shadow: 0 0 0 1px var(--color-primary);
+}
+
+.barn-switch-pic {
+  width: 34px;
+  height: 34px;
+}
+
+.barn-switch-pic.animal-pic--icon {
+  font-size: var(--fs-lg);
+}
+
+.barn-switch-name {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: var(--fs-lg);
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+}
+
+.barn-switch-heads {
+  color: var(--color-ink-soft);
+  font-variant-numeric: tabular-nums;
+}
+
+.barn-switch-dot {
+  flex-shrink: 0;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background-color: var(--color-primary);
+}
+
+.barn-switch-dot--warning {
+  background-color: var(--color-accent);
+}
+
+.barn-switch-dot--critical {
+  background-color: var(--color-rust);
 }
 
 
@@ -3098,36 +3317,260 @@ th.is-sortable[aria-sort="descending"]::after {
   height: 6px;
 }
 
-/* Feed / need / output / stored panels */
-.barn-columns {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
-  gap: 18px;
-  align-items: start;
+/* Barn: section heading with things next to it (reproduction chips, links). */
+.barn-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin-bottom: 12px;
 }
 
-.barn-panel {
+.barn-section-head .barn-section-title {
+  margin: 0;
+}
+
+/* Barn: how long feed, straw and water last, the first thing to read. */
+.barn-supplies {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 14px;
+  align-items: stretch;
+}
+
+.barn-supply {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: 20px 22px;
+  gap: 8px;
+  padding: 16px 18px;
+  border-radius: var(--radius-medium);
+  background-color: var(--color-surface-soft);
+  border: 1px solid var(--color-border);
+  border-top-width: 4px;
+}
+
+.barn-supply.feed-days--ok { border-top-color: var(--color-primary); }
+.barn-supply.feed-days--warning { border-top-color: var(--color-accent); }
+.barn-supply.feed-days--critical { border-top-color: var(--color-rust); }
+
+/* The tile only carries the tone on its top edge; the days badge has the fill. */
+.barn-supply.feed-days--ok,
+.barn-supply.feed-days--warning,
+.barn-supply.feed-days--critical {
+  background-color: var(--color-surface-soft);
+  color: inherit;
+}
+
+.barn-supply.feed-days--ok .barn-supply-days { background-color: var(--color-primary-soft); color: var(--color-primary-dark); }
+.barn-supply.feed-days--warning .barn-supply-days { background-color: var(--color-accent-soft); color: var(--color-accent-dark); }
+.barn-supply.feed-days--critical .barn-supply-days { background-color: var(--color-rust-soft); color: var(--color-rust); }
+
+.barn-supply-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.barn-supply-name {
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--color-ink-soft);
+}
+
+.barn-supply-days {
+  flex-direction: row;
+  align-items: baseline;
+  align-self: flex-start;
+  gap: 8px;
+}
+
+.barn-supply-level {
+  font-size: var(--fs-md);
+  color: var(--color-ink-soft);
+}
+
+.barn-supply-level strong {
+  font-family: var(--font-mono);
+  font-size: var(--fs-xl);
+  color: var(--color-ink);
+}
+
+.barn-supply-sub {
+  font-size: var(--fs-md);
+  color: var(--color-ink-soft);
+}
+
+.feed-capacity-edit {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-small);
+  background: none;
+  color: var(--color-ink-soft);
+  cursor: pointer;
+}
+
+.feed-capacity-edit:hover {
+  background-color: var(--color-primary-soft);
+  color: var(--color-primary-dark);
+}
+
+.feed-capacity-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.feed-capacity-field[hidden] {
+  display: none;
+}
+
+/* Barn: reproduction of the whole herd as chips next to its heading. */
+.barn-repro {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.barn-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background-color: var(--color-surface-soft);
+  border: 1px solid var(--color-border);
+  font-size: var(--fs-md);
+  color: var(--color-ink-soft);
+}
+
+.barn-chip--repro i { color: #9A3F68; }
+.barn-chip--warn { color: var(--color-accent-dark); border-color: var(--color-accent); }
+
+/* Barn: the ration, one block per species. */
+.barn-ration-section,
+.barn-balance-section {
+  padding: 18px 20px;
   border-radius: var(--radius-medium);
   background-color: var(--color-surface-soft);
   border: 1px solid var(--color-border);
 }
 
-.barn-panel .barn-section-title {
-  margin: 0;
+.barn-ration {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 640px;
 }
 
-.barn-panel--feed {
-  grid-row: span 2;
+.barn-ration + .barn-ration {
+  margin-top: 16px;
+}
+
+.barn-ration-species {
+  font-weight: 700;
+}
+
+/* Barn: daily balance, one row per fill type. */
+.barn-balance {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--fs-md);
+}
+
+.barn-balance th,
+.barn-balance td {
+  padding: 8px 10px;
+  border-bottom: 1px dashed var(--color-border);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.barn-balance thead th {
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-ink-soft);
+}
+
+.barn-balance tbody th {
+  text-align: left;
+  font-weight: 600;
+}
+
+.barn-balance-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.barn-balance tbody tr:last-child th,
+.barn-balance tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.barn-balance-none {
+  color: var(--color-ink-faint);
+}
+
+.barn-balance-note {
+  margin: 10px 0 0;
+  font-size: var(--fs-sm);
+  color: var(--color-ink-soft);
+}
+
+.barn-balance .barn-stat-icon {
+  width: 28px;
+  height: 28px;
+  font-size: var(--fs-sm);
 }
 
 .barn-empty {
   margin: 0;
   font-size: var(--fs-md);
   color: var(--color-ink-faint);
+}
+
+/* Barn: does it get straw bedding (player's switch). */
+.barn-straw-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 8px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.barn-straw-toggle input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--color-primary);
+  cursor: pointer;
+}
+
+.barn-straw-note {
+  margin: 4px 0 0;
+  font-size: var(--fs-md);
+  color: var(--color-ink-soft);
+}
+
+.barn-straw-reset {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--color-primary);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
 }
 
 .feed-headline {
@@ -3237,18 +3680,7 @@ th.is-sortable[aria-sort="descending"]::after {
   box-shadow: 0 0 0 3px var(--color-primary-soft);
 }
 
-.barn-subtitle {
-  margin-top: 6px;
-  padding-top: 14px;
-  border-top: 1px solid var(--color-border);
-  font-size: var(--fs-sm);
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--color-ink-soft);
-}
-
-.barn-panel .barn-ration-select {
+.barn-ration-select {
   width: 100%;
   padding: 9px 12px;
   font-family: var(--font-body);
@@ -3301,23 +3733,6 @@ th.is-sortable[aria-sort="descending"]::after {
 
 .ration-stock.feed-days--ok {
   background-color: var(--color-primary-soft);
-}
-
-.barn-stat-list {
-  display: flex;
-  flex-direction: column;
-}
-
-.barn-stat {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 9px 0;
-  border-bottom: 1px dashed var(--color-border);
-}
-
-.barn-stat:last-child {
-  border-bottom: none;
 }
 
 .barn-stat-icon {
@@ -3380,18 +3795,6 @@ th.is-sortable[aria-sort="descending"]::after {
   color: var(--color-ink-faint);
 }
 
-.repro-headline {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-}
-
-.feed-days.repro-due {
-  background-color: rgba(176, 80, 122, 0.14);
-  color: #9A3F68;
-}
-
 .barn-tile-repro {
   font-size: var(--fs-base);
   font-weight: 600;
@@ -3400,20 +3803,6 @@ th.is-sortable[aria-sort="descending"]::after {
 
 .barn-tile-repro i {
   width: 18px;
-}
-
-.barn-stat-label {
-  flex: 1;
-  font-size: var(--fs-lg);
-  color: var(--color-ink);
-}
-
-.barn-stat-value {
-  font-family: var(--font-mono);
-  font-size: var(--fs-xl);
-  font-weight: 700;
-  color: var(--color-ink);
-  white-space: nowrap;
 }
 
 .barn-notes {
@@ -6081,6 +6470,64 @@ select:focus-visible,
   cursor: pointer;
 }
 
+/* A built-in ration's crops (chickens' grain), under the ration tiles. */
+.feed-base-picks {
+  align-self: stretch;
+  margin: 10px 0 4px;
+  text-align: left;
+}
+
+.feed-base-picks-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.feed-base-picks-label {
+  margin-right: 4px;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--color-ink-soft);
+}
+
+.feed-base-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
+  border: 1.5px solid var(--color-border);
+  border-radius: var(--radius-pill);
+  background-color: var(--color-surface);
+  color: var(--color-ink);
+  font-family: var(--font-body);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.feed-base-chip:hover { border-color: var(--color-primary); }
+
+.feed-base-chip.is-on {
+  border-color: var(--color-primary);
+  background-color: var(--color-primary-soft, var(--color-surface-soft));
+  color: var(--color-primary-dark, var(--color-primary));
+}
+
+.feed-base-chip:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.feed-base-chip i { font-size: 0.85em; }
+
+.feed-base-picks-hint {
+  max-width: 70ch;
+  margin: 6px 0 0;
+  font-size: var(--fs-sm);
+  line-height: 1.4;
+  color: var(--color-ink-faint);
+}
 .feed-picks-list {
   display: flex;
   flex-wrap: wrap;
@@ -7506,6 +7953,70 @@ button.table-chip-toggle:hover {
   text-align: center;
 }
 
+/* Today: the forecast strip and the dry spell (save or Farmer Planner Link). */
+.today-forecast-dry {
+  margin: 0 0 6px;
+  font-size: var(--fs-sm);
+  color: var(--color-ink-soft);
+}
+
+.today-forecast-days {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.today-forecast-day {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-width: 44px;
+  padding: 4px 6px;
+  border-radius: var(--radius-small);
+  background-color: var(--color-surface-soft);
+  border: 1px solid var(--color-border);
+  color: var(--color-ink);
+}
+
+.today-forecast-day small {
+  font-size: var(--fs-xs);
+  color: var(--color-ink-soft);
+}
+
+.today-forecast-day.is-wet {
+  background-color: var(--color-primary-soft);
+  border-color: transparent;
+  color: var(--color-primary-dark);
+}
+
+/* Storage panel: loose bales and bunker silos live from Farmer Planner Link. */
+.storage-live {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--color-primary-dark);
+}
+
+/* How the meadow stands in the game now (Farmer Planner Link). */
+.cuts-live {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin: 0;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--color-primary-dark);
+}
+
+.cuts-live[hidden] {
+  display: none;
+}
+
 .cuts-timeline {
   display: flex;
   align-items: flex-start;
@@ -7520,7 +8031,7 @@ button.table-chip-toggle:hover {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  width: 190px;
+  width: 172px;
 }
 
 .cuts-node-label {
@@ -7591,16 +8102,71 @@ button.table-chip-toggle:hover {
   cursor: pointer;
 }
 
-.cuts-checks input[type="checkbox"] {
-  width: 16px;
-  height: 16px;
+.cuts-game-mark {
+  font-size: var(--fs-xs);
+  color: var(--color-primary-dark);
+}
+
+.cuts-node-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.cuts-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  background-color: var(--color-surface-soft);
+  border: 1px solid var(--color-border);
+  color: var(--color-ink-soft);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+}
+
+.cuts-badge--game {
+  background-color: var(--color-primary-soft);
+  border-color: transparent;
+  color: var(--color-primary-dark);
+}
+
+.cuts-use-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.cuts-yield {
+  font-size: var(--fs-sm);
+  color: var(--color-ink-soft);
+  white-space: nowrap;
+}
+
+.cuts-warn {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  font-size: var(--fs-sm);
+  color: var(--color-rust);
+}
+
+.cuts-summary {
   margin: 0;
-  accent-color: var(--color-primary);
+  font-size: var(--fs-base);
+  color: var(--color-ink-soft);
+}
+
+.cuts-content .modal-buttons .cuts-replan {
+  margin-right: auto;
 }
 
 /* Connector between nodes, level with the month pills. */
 .cuts-link {
-  flex: 1 0 40px;
+  flex: 1 0 24px;
   max-width: 120px;
   height: 0;
   margin-top: 18px;
@@ -7845,6 +8411,392 @@ button.table-chip-toggle:hover {
   font-size: var(--fs-xs);
   color: var(--color-ink-soft);
 }
+
+/* Breeding planner: the top of the Livestock panel's planner tab. */
+.breed-plan-head {
+  display: flex;
+  align-items: flex-end;
+  gap: 14px;
+  margin: 8px 0 14px;
+  text-align: left;
+}
+.breed-plan-pic { width: 64px; height: 64px; flex: none; }
+.breed-plan-breed { flex: 0 1 360px; min-width: 0; }
+.breed-plan-breed select {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 8px 10px;
+  font-family: var(--font-body);
+  font-size: var(--fs-md);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-small);
+  background-color: var(--color-surface-soft);
+  color: var(--color-ink);
+}
+.breed-plan { text-align: left; }
+.breed-plan-purposes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.breed-plan-purpose {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 2px 10px;
+  padding: 10px 14px;
+  border-radius: var(--radius-medium);
+  text-align: left;
+  font-size: var(--fs-base);
+}
+.breed-plan-purpose i { grid-row: span 2; font-size: 1.2em; color: var(--color-primary); }
+.breed-plan-purpose-name { font-weight: 700; }
+.breed-plan-purpose small { color: var(--color-ink-soft); font-size: var(--fs-2xs); }
+.breed-plan-goal {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+  font-size: var(--fs-sm);
+  color: var(--color-ink-soft);
+}
+.breed-plan-goal > span { margin-right: 4px; font-weight: 600; }
+.breed-plan-goal-btn {
+  padding: 6px 14px;
+  font-family: var(--font-body);
+  font-size: var(--fs-sm);
+  color: var(--color-ink);
+  background: var(--color-surface-soft);
+  border: 1.5px solid var(--color-border);
+  border-radius: 999px;
+  cursor: pointer;
+}
+.breed-plan-goal-btn:hover { border-color: var(--color-primary); }
+.breed-plan-goal-btn.is-active {
+  background: var(--color-primary);
+  border-color: var(--color-primary);
+  color: var(--color-surface);
+}
+.breed-plan-controls { max-width: 760px; }
+/* "What do you keep them for?" over the purpose tiles. */
+.breed-plan-question {
+  margin: 4px 0 10px;
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--color-ink-soft);
+}
+.breed-plan-goal-note {
+  flex-basis: 100%;
+  margin: 2px 0 8px;
+  font-size: var(--fs-sm);
+  color: var(--color-ink-soft);
+}
+.breed-plan-goal-note:empty { display: none; }
+/* The verdict: what the whole cycle earns, the best plan next to it. */
+.breed-plan-verdict {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px 28px;
+  margin: 12px 0 18px;
+  padding: 18px 22px;
+  border-radius: var(--radius-large);
+  border: 1.5px solid var(--color-border);
+  border-left-width: 6px;
+  background: var(--color-surface-soft);
+}
+.breed-plan-verdict.is-good { border-left-color: var(--color-primary); background: var(--color-primary-soft); }
+.breed-plan-verdict.is-meh { border-left-color: var(--color-accent); background: var(--color-accent-soft); }
+.breed-plan-verdict.is-loss { border-left-color: var(--color-rust); background: var(--color-rust-soft); }
+.breed-plan-verdict > p { margin: 0; grid-column: 1 / -1; }
+.breed-plan-verdict-main,
+.breed-plan-verdict-side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+}
+.breed-plan-verdict-label {
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  color: var(--color-ink-soft);
+}
+.breed-plan-verdict.is-good .breed-plan-verdict-main .breed-plan-verdict-label i { color: var(--color-primary); }
+.breed-plan-verdict.is-meh .breed-plan-verdict-main .breed-plan-verdict-label i { color: var(--color-accent-dark); }
+.breed-plan-verdict.is-loss .breed-plan-verdict-main .breed-plan-verdict-label i { color: var(--color-rust); }
+.breed-plan-verdict-value {
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: var(--fs-6xl);
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-ink);
+}
+.breed-plan-verdict.is-loss .breed-plan-verdict-value { color: var(--color-rust); }
+.breed-plan-verdict-sub { font-size: var(--fs-sm); color: var(--color-ink-soft); }
+.breed-plan-verdict-best { font-size: var(--fs-base); }
+.breed-plan-verdict-best b { font-size: var(--fs-xl); font-variant-numeric: tabular-nums; }
+.breed-plan-verdict-diff { color: var(--color-primary-dark); font-weight: 700; }
+.breed-plan-verdict-side .breed-plan-best-btn { margin-top: 6px; }
+/* The game sells the breed above its buy price: a warning and a switch. */
+.breed-plan-flip {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 14px;
+  border-radius: var(--radius-medium);
+  background: var(--color-surface-soft);
+  border: 1px solid var(--color-accent);
+  font-size: var(--fs-sm);
+}
+.breed-plan-flip p { margin: 0; color: var(--color-accent-dark); }
+.breed-plan-cap {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.breed-plan-cap input { width: 16px; height: 16px; accent-color: var(--color-primary); }
+.breed-plan-verdict-warn {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--fs-sm);
+  color: var(--color-rust);
+}
+@media (max-width: 900px) {
+  .breed-plan-verdict { grid-template-columns: minmax(0, 1fr); }
+}
+/* Folded details: money a head, where the numbers come from. */
+.breed-plan-fold { margin-top: 12px; }
+.breed-plan-fold > summary {
+  cursor: pointer;
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  color: var(--color-ink-soft);
+}
+.breed-plan-fold > summary:hover { color: var(--color-ink); }
+.breed-plan-fold[open] > summary { margin-bottom: 8px; }
+/* Chart (with the alternatives) left, money right; one column on a narrow window. */
+.breed-plan-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(340px, 2fr);
+  gap: 20px;
+  align-items: start;
+}
+@media (max-width: 1100px) {
+  .breed-plan-grid { grid-template-columns: minmax(0, 1fr); }
+}
+.breed-plan-flags {
+  position: relative;
+  height: 22px;
+}
+.breed-plan-flag {
+  position: absolute;
+  bottom: 2px;
+  transform: translateX(-50%);
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: var(--fs-2xs);
+  font-weight: 700;
+  white-space: nowrap;
+  color: var(--color-surface);
+}
+.breed-plan-flag--buy { background: var(--color-sky); }
+.breed-plan-flag--sell { background: var(--color-rust); }
+.breed-plan-svg {
+  display: block;
+  width: 100%;
+  height: 220px;
+  cursor: ew-resize;
+  touch-action: none;
+  background: var(--color-surface-alt);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-medium);
+}
+.breed-plan-svg polyline {
+  fill: none;
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+}
+.breed-plan-svg .breed-curve-food { stroke: var(--color-primary); }
+.breed-plan-svg .breed-curve-out { stroke: var(--color-accent); }
+.breed-plan-svg .breed-plan-price { stroke: var(--color-sky); stroke-dasharray: 6 4; }
+.breed-plan-window { fill: var(--color-primary); opacity: 0.12; }
+.breed-plan-handle {
+  stroke-width: 3;
+  vector-effect: non-scaling-stroke;
+}
+.breed-plan-handle--buy { stroke: var(--color-sky); }
+.breed-plan-handle--sell { stroke: var(--color-rust); }
+.breed-plan-best {
+  stroke: var(--color-ink-soft);
+  stroke-width: 1.5;
+  stroke-dasharray: 3 3;
+  vector-effect: non-scaling-stroke;
+}
+.breed-plan-dealer { fill: var(--color-sky); }
+.breed-curve-key.breed-plan-price::before { background: var(--color-sky); }
+.breed-curve-key.breed-plan-key-dealer::before { width: 7px; height: 7px; border-radius: 50%; background: var(--color-sky); }
+.breed-plan-alts { margin-top: 12px; }
+.breed-plan-alts h5,
+.breed-plan-money h5,
+.breed-plan-herd h5 {
+  margin: 0 0 6px;
+  font-size: var(--fs-2xs);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-ink-soft);
+}
+.breed-plan-alt-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.breed-plan-alt {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0 10px;
+  padding: 8px 12px;
+  font-family: var(--font-body);
+  font-size: var(--fs-sm);
+  text-align: left;
+  color: var(--color-ink);
+  background: var(--color-surface-soft);
+  border: 1.5px solid var(--color-border);
+  border-radius: var(--radius-medium);
+  cursor: pointer;
+}
+.breed-plan-alt:hover { border-color: var(--color-primary); }
+.breed-plan-alt b { font-variant-numeric: tabular-nums; }
+.breed-plan-alt small { grid-column: 2; text-align: right; color: var(--color-ink-soft); }
+.breed-plan-kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 8px;
+}
+.breed-plan-kpi {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  background: var(--color-surface-soft);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-medium);
+}
+.breed-plan-kpi span,
+.breed-plan-kpi small { font-size: var(--fs-2xs); color: var(--color-ink-soft); }
+.breed-plan-kpi b { font-size: var(--fs-lg); font-variant-numeric: tabular-nums; }
+.breed-plan-best-badge { background: var(--color-primary); color: var(--color-surface); }
+.breed-plan-money {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 14px;
+}
+.breed-plan-money ul { list-style: none; margin: 0; padding: 0; }
+.breed-plan-money li,
+.breed-plan-sum {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+  padding: 4px 0;
+  font-size: var(--fs-sm);
+  border-bottom: 1px dashed var(--color-border);
+}
+.breed-plan-money li small {
+  display: block;
+  font-size: var(--fs-2xs);
+  color: var(--color-ink-faint);
+}
+.breed-plan-money b { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.breed-plan-sum { margin: 0; border-bottom: none; font-weight: 700; }
+.breed-plan-herd { margin-top: 14px; }
+.breed-plan-herd dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 6px 14px; margin: 0; }
+.breed-plan-herd dt { font-size: var(--fs-2xs); color: var(--color-ink-soft); }
+.breed-plan-herd dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
+.breed-plan-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  margin: 14px 0 6px;
+}
+.breed-plan-actions-note { font-size: var(--fs-xs); color: var(--color-ink-soft); flex: 1 1 260px; }
+.breed-norms-section {
+  margin-top: 18px;
+  padding-top: 10px;
+  border-top: 1px solid var(--color-border);
+  text-align: left;
+}
+.breed-norms-section > summary {
+  cursor: pointer;
+  font-family: var(--font-display, var(--font-body));
+  font-weight: 700;
+  font-size: var(--fs-md);
+  padding: 4px 0;
+}
+.breed-norms-section > summary small {
+  margin-left: 8px;
+  font-family: var(--font-body);
+  font-weight: 400;
+  font-size: var(--fs-xs);
+  color: var(--color-ink-soft);
+}
+/* The Barn tab: a herd's links and its plan. */
+.herd-links {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+.herd-links .herd-norms-btn { margin-top: 0; grid-column: auto; }
+.herd-plan-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  font-family: var(--font-body);
+  font-size: var(--fs-xs);
+  color: var(--color-primary-dark);
+  background: var(--color-primary-soft);
+  border: 1px solid var(--color-primary);
+  border-radius: 999px;
+  cursor: pointer;
+}
+.herd-plan-badge.is-soon { color: var(--color-accent-dark); background: var(--color-accent-soft); border-color: var(--color-accent); }
+.herd-plan-badge.is-late { color: var(--color-rust); background: var(--color-rust-soft); border-color: var(--color-rust); }
+.barn-tile-plan { font-size: var(--fs-xs); color: var(--color-accent-dark); }
+.feed-planned {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 10px 0 0;
+  font-size: var(--fs-sm);
+  color: var(--color-ink-soft);
+  text-align: left;
+}
+.feed-planned-herd {
+  padding: 3px 10px;
+  font-family: var(--font-body);
+  font-size: var(--fs-xs);
+  color: var(--color-ink);
+  background: var(--color-surface-soft);
+  border: 1px dashed var(--color-primary);
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+/* Farm settings → Farmer Planner Link: the measured young per mother. */
+.live-offspring { margin-top: 10px; font-size: var(--fs-sm); }
+.live-offspring > span { font-weight: 600; }
+.live-offspring ul { margin: 4px 0 8px; padding-left: 18px; }
+.live-offspring small { color: var(--color-ink-soft); }
 
 /* Edit mode: row with data but no field number (save refused). */
 .badge--overdue {
@@ -9019,6 +9971,48 @@ button.field-open.has-callout .field-number-chip {
   font-size: var(--fs-sm);
 }
 
+/* Month first: the crops sown in the picked month, as chips to pick from. */
+.sow-pick {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.sow-pick-label {
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--color-ink-soft);
+}
+
+.sow-pick-chip {
+  font: inherit;
+  font-size: var(--fs-sm);
+  color: var(--color-ink);
+  border-top: 0;
+  border-right: 0;
+  border-bottom: 0;
+  cursor: pointer;
+}
+
+.sow-pick-chip:hover {
+  box-shadow: 0 0 0 1px var(--color-primary);
+}
+
+.sow-pick-chip:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--color-primary-soft);
+}
+
+.field-view-crop-grid > .sow-pick {
+  grid-column: 1 / -1;
+  margin-top: 0;
+}
+
+.fc-sow-pick:empty {
+  display: none;
+}
+
 .rotation-area-chip {
   padding: 2px 9px;
   border-left: 4px solid var(--crop-color, transparent);
@@ -9381,6 +10375,17 @@ button.field-open.has-callout .field-number-chip {
 
 .tl-side .settings-hint {
   margin: 0;
+}
+
+/* Tramline editor: the set was saved. */
+.tl-saved {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--color-primary-dark);
 }
 
 .tl-row {
@@ -10675,6 +11680,14 @@ button.timeline-bar:hover {
   background-color: var(--color-primary-dark);
 }
 
+.timeline-cut.is-auto:not(.is-done) {
+  border-style: dashed;
+}
+
+.timeline-cut.is-early {
+  border-color: var(--color-rust);
+}
+
 .timeline-legend {
   position: sticky;
   bottom: 0;
@@ -11723,4 +12736,1396 @@ button.mm-badge {
   max-width: 100%;
   max-height: 100%;
   border-radius: var(--radius-small);
+}
+
+/* ---------- AFC editor (developer tool) ---------- */
+.afced-main {
+  min-height: 0;
+  min-width: 0;
+  overflow-y: auto;
+  padding-right: 6px;
+}
+
+.afced-zip,
+.afced-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-medium);
+  background-color: var(--color-surface-soft);
+}
+
+.afced-path {
+  font-size: var(--fs-xs, 11px);
+  color: var(--color-ink-soft);
+  word-break: break-all;
+}
+
+.afced-meta {
+  color: var(--color-ink-faint);
+}
+
+.afced-msg {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: var(--radius-small);
+  background-color: var(--color-primary-soft);
+  color: var(--color-ink);
+}
+
+.afced-msg.is-error {
+  background-color: var(--color-rust-soft);
+  color: var(--color-rust);
+}
+
+.afced-filter {
+  width: 100%;
+}
+
+.afced-breeds {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.afced-type {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 2px 8px;
+  font-weight: 700;
+  text-transform: uppercase;
+  color: var(--color-ink-faint);
+  cursor: pointer;
+}
+
+/* A breed: the box picks it for the curve buttons, the name opens it. */
+.afced-breed-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-left: 8px;
+}
+
+.afced-breed-row .afced-breed {
+  flex: 1;
+  min-width: 0;
+}
+
+.afced-breed-row input.fp-check:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.afced-picked {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 6px 6px 6px 10px;
+  border-radius: var(--radius-small);
+  background-color: var(--color-accent-soft);
+  color: var(--color-accent-dark);
+  font-weight: 600;
+}
+
+.afced-batch {
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--color-accent);
+  border-radius: var(--radius-medium);
+  background-color: var(--color-accent-soft);
+  color: var(--color-ink);
+}
+
+.afced-batch > summary {
+  cursor: pointer;
+  font-weight: 700;
+  color: var(--color-accent-dark);
+}
+
+.afced-batch > p {
+  margin: 6px 0 0;
+}
+
+.afced-title-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.afced-breed {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: var(--radius-small);
+  background: none;
+  color: var(--color-ink);
+  text-align: left;
+  cursor: pointer;
+}
+
+.afced-breed small {
+  color: var(--color-ink-faint);
+}
+
+.afced-breed:hover {
+  background-color: var(--color-surface-alt);
+}
+
+.afced-breed.is-active {
+  background-color: var(--color-primary);
+  color: var(--color-surface);
+}
+
+.afced-breed.is-active small {
+  color: inherit;
+  opacity: 0.8;
+}
+
+.afced-dot {
+  margin-left: auto;
+  font-size: 8px;
+  color: var(--color-accent);
+}
+
+.afced-title {
+  margin: 0 0 4px;
+}
+
+.afced-title small,
+.afced-curve-head small {
+  font-weight: 400;
+  color: var(--color-ink-faint);
+}
+
+.afced-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 18px 0 10px;
+  font-family: var(--font-display, var(--font-body));
+  font-size: var(--fs-lg);
+  color: var(--color-ink);
+}
+
+.afced-group > i {
+  color: var(--color-primary);
+}
+
+.afced-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(440px, 1fr));
+  gap: 12px;
+}
+
+.afced-curve {
+  min-width: 0;
+  overflow-x: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-medium);
+  background-color: var(--color-surface);
+}
+
+.afced-curve.is-edited {
+  border-color: var(--color-accent);
+  box-shadow: inset 3px 0 0 var(--color-accent);
+}
+
+.afced-curve-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+
+.afced-curve-head h3 {
+  margin: 0;
+  margin-right: auto;
+  font-size: var(--fs-md, 15px);
+}
+
+.afced-mult {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.afced-view input.afced-mult-x {
+  width: 80px;
+}
+
+.afced-chart-wrap {
+  position: relative;
+}
+
+.afced-chart {
+  display: block;
+  width: 100%;
+  height: 120px;
+  background-color: var(--color-surface-soft);
+  border-radius: var(--radius-small);
+}
+
+.afced-chart polyline {
+  fill: none;
+  stroke-width: 2.5;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.afced-area-now {
+  fill: var(--color-primary-soft);
+  opacity: 0.7;
+}
+
+.afced-grid-line {
+  stroke: var(--color-border);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+
+.afced-axis-max,
+.afced-age-label {
+  position: absolute;
+  top: 4px;
+  padding: 0 4px;
+  border-radius: var(--radius-small);
+  background-color: var(--color-surface);
+  font-size: var(--fs-2xs, 10px);
+  font-variant-numeric: tabular-nums;
+  color: var(--color-ink-soft);
+  pointer-events: none;
+}
+
+.afced-axis-max {
+  left: 4px;
+}
+
+.afced-age-label {
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+
+.afced-axis {
+  display: flex;
+  justify-content: space-between;
+  margin-top: -4px;
+  font-size: var(--fs-2xs, 10px);
+  color: var(--color-ink-faint);
+}
+
+.afced-line-now { stroke: var(--color-primary); }
+.afced-line-file { stroke: var(--color-accent); stroke-dasharray: 5 4; }
+.afced-line-base { stroke: var(--color-ink-faint); stroke-dasharray: 2 3; }
+
+.afced-view .afced-table {
+  width: 100%;
+  min-width: 0;
+}
+
+.afced-view .afced-table :is(th, td) {
+  padding: 4px 6px;
+}
+
+.afced-view .afced-table th {
+  white-space: normal;
+  vertical-align: bottom;
+}
+
+.afced-view .afced-table input.afced-in {
+  width: 76px;
+  padding: 5px 8px;
+}
+
+.afced-ref {
+  color: var(--color-ink-faint);
+}
+
+.afced-del {
+  border: 0;
+  background: none;
+  color: var(--color-ink-faint);
+  cursor: pointer;
+}
+
+.afced-del:hover {
+  color: var(--color-rust);
+}
+
+/* AFC editor: herd comparison and collapsible groups / point tables */
+.afced-herd,
+.afced-group-box {
+  margin-bottom: 12px;
+}
+
+.afced-herd {
+  padding: 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-medium);
+  background-color: var(--color-surface);
+}
+
+.afced-view summary.afced-group {
+  cursor: pointer;
+  font-weight: 700;
+}
+
+.afced-herd > summary.afced-group {
+  margin-top: 0;
+}
+
+.afced-herd-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin-bottom: 10px;
+}
+
+.afced-herd-controls label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.afced-view .afced-herd-controls input.afced-herd-in {
+  width: 90px;
+}
+
+.afced-view .afced-herd-table {
+  width: 100%;
+  font-variant-numeric: tabular-nums;
+}
+
+.afced-view .afced-herd-table :is(td, th) {
+  padding: 4px 8px;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.afced-view .afced-herd-table :is(th[scope="row"], thead th:first-child) {
+  text-align: left;
+}
+
+.afced-herd-table tr.afced-sep > * {
+  border-top: 2px solid var(--color-border-strong);
+}
+
+.afced-herd-table tr.afced-total > * {
+  font-weight: 700;
+}
+
+.afced-diff { white-space: normal; }
+.afced-diff.is-up { color: var(--color-primary); }
+.afced-diff.is-down { color: var(--color-danger); }
+
+.afced-barns {
+  margin-top: 10px;
+}
+
+.afced-barns > summary,
+.afced-points > summary {
+  cursor: pointer;
+  color: var(--color-ink-muted, inherit);
+}
+
+.afced-points[open] > summary {
+  margin-bottom: 6px;
+}
+
+.afced-notes {
+  margin: 10px 0 0;
+  padding-left: 18px;
+  font-size: 0.85em;
+  color: var(--color-ink-faint);
+}
+
+.afced-age-line {
+  stroke: var(--color-ink-faint);
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+  vector-effect: non-scaling-stroke;
+}
+
+.afced-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+
+.afced-group-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  margin-bottom: 10px;
+}
+
+/* AFC editor: one colour code everywhere — after changes green (solid),
+   in the mod amber (dashed), base game grey (dotted). */
+.afced-swatch {
+  display: inline-block;
+  flex: none;
+  width: 16px;
+  height: 0;
+  margin-right: 6px;
+  vertical-align: middle;
+  border-top: 3px solid var(--color-primary);
+}
+
+.afced-swatch--file { border-top: 2px dashed var(--color-accent); }
+.afced-swatch--base { border-top: 2px dotted var(--color-ink-faint); }
+
+.afced-legend-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+  margin: 4px 0;
+}
+
+.afced-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+
+.afced-key {
+  display: inline-flex;
+  align-items: center;
+}
+
+.afced-pct {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  background-color: var(--color-surface-soft);
+  border: 1px solid var(--color-border);
+  font-size: var(--fs-2xs, 10px);
+  font-weight: 600;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-ink-soft);
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+.afced-edited {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: var(--radius-pill);
+  background-color: var(--color-accent-soft);
+  color: var(--color-accent-dark);
+  font-family: var(--font-body);
+  font-size: var(--fs-xs, 11px);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.afced-curve-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.afced-curve-tools .afced-mult {
+  margin-right: 6px;
+  font-size: var(--fs-sm);
+  color: var(--color-ink-soft);
+}
+
+.afced-vals {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+  font-size: var(--fs-sm);
+  color: var(--color-ink-soft);
+}
+
+.afced-vals-age {
+  font-weight: 600;
+  color: var(--color-ink);
+}
+
+.afced-val {
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+}
+
+.afced-val b {
+  margin-left: 4px;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-ink);
+}
+
+.afced-val--file b { color: var(--color-accent-dark); }
+.afced-val--base b { color: var(--color-ink-soft); font-weight: 500; }
+
+.afced-kpis {
+  margin-bottom: 12px;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+}
+
+.afced-kpi > span:first-child {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+}
+
+.afced-kpi .barn-stat-icon {
+  color: var(--color-surface);
+  width: 22px;
+  height: 22px;
+  font-size: 11px;
+}
+
+.afced-kpi b.is-negative,
+.afced-herd-table .is-negative {
+  color: var(--color-danger);
+}
+
+.afced-kpi .afced-kpi-sub {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.afced-kpi .afced-kpi-sub .afced-pct {
+  margin-left: 0;
+}
+
+.afced-kpi .afced-kpi-ref {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.afced-herd-controls {
+  align-items: flex-end;
+}
+
+.afced-herd-controls .settings-field select {
+  min-width: 180px;
+}
+
+.afced-herd-controls .afced-eas {
+  margin: 0;
+  align-self: center;
+}
+
+.afced-herd-controls .afced-eas small {
+  display: block;
+}
+
+.afced-view .afced-herd-table thead th,
+.afced-view .afced-herd-table th[scope="row"] {
+  font-weight: 600;
+  text-transform: none;
+  letter-spacing: normal;
+}
+
+/* Narrow windows: a percent badge goes under its value instead of widening the table. */
+.afced-view .afced-herd-table td {
+  white-space: normal;
+}
+
+.afced-herd-table .afced-col-now {
+  font-weight: 700;
+  color: var(--color-ink);
+}
+
+.afced-herd-table td.afced-col-file {
+  color: var(--color-accent-dark);
+}
+
+.afced-herd-table tr.afced-subhead > th {
+  padding-top: 12px;
+  border-bottom: 1px solid var(--color-border-strong);
+  text-align: left;
+  font-weight: 700;
+  color: var(--color-ink);
+}
+
+.afced-herd-table tr.afced-subhead > th > i {
+  margin-right: 4px;
+  color: var(--color-primary);
+}
+
+.afced-herd-table .barn-balance-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.afced-herd-table .barn-stat-icon {
+  width: 22px;
+  height: 22px;
+  font-size: 11px;
+}
+
+.afced-herd-table tr.afced-total > * {
+  font-size: var(--fs-md, 15px);
+  background-color: var(--color-surface-soft);
+}
+
+.afced-num {
+  white-space: nowrap;
+}
+
+.afced-kpi b .afced-num {
+  font-size: inherit;
+  color: inherit;
+}
+
+.afced-kpi .afced-kpi-ref .afced-num {
+  margin-right: 8px;
+}
+
+.afced-notes-fold {
+  margin-top: 10px;
+}
+
+/* Field view: why a field on a plan can or can't move on to its next crop yet. */
+.field-plan-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  align-self: center;
+  padding: 4px 11px;
+  border-radius: var(--radius-pill);
+  border: 1px solid transparent;
+  font-family: var(--font-body);
+  font-weight: 600;
+  font-size: var(--fs-sm);
+  line-height: 1.3;
+  cursor: help;
+}
+
+.field-plan-badge i { font-size: var(--fs-xs); }
+
+/* In the plan table: smaller, one line. */
+.field-plan-badge.is-compact {
+  padding: 3px 9px;
+  font-size: var(--fs-xs);
+  white-space: nowrap;
+}
+
+.field-plan-badge.is-compact i { font-size: var(--fs-2xs); }
+
+.field-plan-badge--ready {
+  background-color: var(--color-accent-soft);
+  border-color: rgba(201, 122, 43, 0.4);
+  color: var(--color-accent-dark);
+}
+
+.field-plan-badge--grow,
+.field-plan-badge--grass {
+  background-color: var(--color-primary-soft);
+  border-color: rgba(63, 107, 68, 0.35);
+  color: var(--color-primary-dark);
+}
+
+.field-plan-badge--wait {
+  background-color: rgba(62, 112, 137, 0.12);
+  border-color: rgba(62, 112, 137, 0.35);
+  color: var(--color-sky);
+}
+
+/* Next column: the job pill and the plan badge stacked, the same width. */
+.plan-next-cell .state-pills > .field-plan-badge { justify-content: center; }
+
+/* ========================================================= */
+/* HOLIDAY LOOK (holiday.js), 6 December – 15 January         */
+/* ========================================================= */
+/* Festive tokens: red instead of amber, a deeper pine green, a colder night.
+   --color-rust (delete / errors), crop, chart and field-state colours stay as
+   they are, so a decoration never reads as a warning. */
+:root[data-holiday] {
+  --color-canvas: #12241F;
+  --color-canvas-alt: #19302A;
+  --color-primary: #2F5E3A;
+  --color-primary-dark: #21452A;
+  --color-primary-soft: rgba(47, 94, 58, 0.14);
+  --color-accent: #B3262E;
+  --color-accent-dark: #8A1C23;
+  --color-accent-soft: rgba(179, 38, 46, 0.14);
+  --holiday-gold: #D9B14A;
+  --holiday-snow: #FBF7EC;
+}
+
+/* Field states, plan badges and the timeline keep the amber they always have:
+   "plant now" in red would read as overdue. */
+:root[data-holiday] .badge,
+:root[data-holiday] .timeline-bar,
+:root[data-holiday] .timeline-legend,
+:root[data-holiday] .field-plan-badge,
+:root[data-holiday] .herd-plan-badge {
+  --color-accent: #C97A2B;
+  --color-accent-dark: #9C5D1D;
+  --color-accent-soft: rgba(201, 122, 43, 0.18);
+}
+
+/* Logo line: red and gold instead of amber. */
+:root[data-holiday] .logo-line {
+  background: linear-gradient(90deg, transparent, var(--color-accent) 20%, var(--holiday-gold) 50%, var(--color-accent) 80%, transparent);
+}
+
+/* The active sidebar item gets a red edge. */
+:root[data-holiday] .sidebar-item.is-active {
+  box-shadow: inset 3px 0 0 var(--color-accent);
+}
+
+/* Santa hat over the logo's tractor: same box as the logo image. */
+.holiday-hat,
+.holiday-greeting { display: none; }
+:root[data-holiday] .logo-wrapper { position: relative; }
+:root[data-holiday] .holiday-hat {
+  display: block;
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: 420px;
+  height: auto;
+  transform: translateX(-50%);
+  overflow: visible;
+  pointer-events: none;
+  filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.3));
+}
+:root[data-holiday] .holiday-hat .holiday-logo-tractor { pointer-events: auto; }
+@media (max-width: 980px) {
+  :root[data-holiday] .holiday-hat { width: 280px; }
+}
+
+:root[data-holiday] .holiday-greeting {
+  display: block;
+  margin: 14px 0 0;
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: 30px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--holiday-snow);
+  text-shadow: 0 2px 14px rgba(179, 38, 46, 0.55);
+}
+:root[data-holiday] .holiday-greeting::before,
+:root[data-holiday] .holiday-greeting::after {
+  content: "\2744";
+  margin: 0 12px;
+  font-size: 0.7em;
+  color: var(--holiday-gold);
+  vertical-align: 0.15em;
+}
+
+/* Lights along the bottom of the titlebar. */
+.holiday-garland { display: none; }
+:root[data-holiday] .holiday-garland {
+  display: flex;
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -7px;
+  height: 14px;
+  overflow: hidden;
+  pointer-events: none;
+  /* The wire: a shallow scallop every 36 px. */
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='36' height='14'%3E%3Cpath d='M0 2 Q18 9 36 2' fill='none' stroke='%23081410' stroke-width='1.3' opacity='.8'/%3E%3C/svg%3E") repeat-x 0 0;
+}
+.holiday-bulb {
+  flex: 0 0 36px;
+  position: relative;
+}
+.holiday-bulb::before {
+  content: "";
+  position: absolute;
+  left: 15px;
+  top: 4px;
+  width: 6px;
+  height: 9px;
+  border-radius: 50% 50% 50% 50% / 40% 40% 60% 60%;
+  background-color: var(--bulb, #D9B14A);
+  box-shadow: 0 0 6px 1px var(--bulb, #D9B14A);
+  animation: holiday-twinkle 2.6s ease-in-out infinite;
+  animation-delay: calc(var(--i) * -0.37s);
+}
+.holiday-bulb:nth-child(4n + 1) { --bulb: #E0414A; }
+.holiday-bulb:nth-child(4n + 2) { --bulb: #D9B14A; }
+.holiday-bulb:nth-child(4n + 3) { --bulb: #4FA36A; }
+.holiday-bulb:nth-child(4n + 4) { --bulb: #5FA8D3; }
+@keyframes holiday-twinkle {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; box-shadow: none; }
+}
+
+/* Snow on the sidebar's top edge and a spruce sprig after the farm's name. */
+:root[data-holiday] .planner-sidebar {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='210' height='16' viewBox='0 0 210 16' preserveAspectRatio='none'%3E%3Cpath d='M0 0H210V7Q200 13 190 8T168 9T146 7T124 11T102 7T80 10T58 7T36 11T14 8T0 9Z' fill='%23FBF7EC'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-size: 100% 16px;
+  background-position: top left;
+}
+:root[data-holiday] #planner-farm-name::after {
+  content: "";
+  display: inline-block;
+  width: 0.72em;
+  height: 0.72em;
+  margin-left: 0.3em;
+  vertical-align: 0.02em;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 2 6 10h3l-4 6h4l-4 5h14l-4-5h4l-4-6h3z' fill='%232F5E3A'/%3E%3Crect x='10.6' y='21' width='2.8' height='3' fill='%238A5A2B'/%3E%3Ccircle cx='12' cy='2.4' r='1.6' fill='%23D9B14A'/%3E%3Ccircle cx='9.5' cy='12' r='1' fill='%23B3262E'/%3E%3Ccircle cx='14.5' cy='16.5' r='1' fill='%23B3262E'/%3E%3Ccircle cx='13' cy='8.5' r='.9' fill='%23D9B14A'/%3E%3C/svg%3E") no-repeat center / contain;
+}
+
+/* Falling snow: over the window below the titlebar, under every dialog. */
+.holiday-snow {
+  position: fixed;
+  top: 38px;
+  left: 0;
+  width: 100%;
+  height: calc(100% - 38px);
+  z-index: 950;
+  pointer-events: none;
+}
+.holiday-snow[hidden] { display: none; }
+
+.holiday-dev-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+.holiday-dev-row select { width: auto; margin: 0; }
+
+@media (prefers-reduced-motion: reduce) {
+  .holiday-bulb::before { animation: none; }
+}
+
+/* Start-up animation in the holiday period: snow falling over the stage. */
+.splash.is-holiday::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    radial-gradient(2px 2px at 20px 30px, #fff 50%, transparent 51%),
+    radial-gradient(3px 3px at 90px 120px, rgba(255, 255, 255, 0.8) 50%, transparent 51%),
+    radial-gradient(2px 2px at 160px 60px, #fff 50%, transparent 51%),
+    radial-gradient(2.5px 2.5px at 230px 170px, rgba(255, 255, 255, 0.7) 50%, transparent 51%),
+    radial-gradient(2px 2px at 60px 200px, #fff 50%, transparent 51%);
+  background-size: 260px 240px;
+  animation: splash-snow 6s linear infinite;
+}
+@keyframes splash-snow {
+  to { background-position: 30px 480px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .splash.is-holiday::after { animation: none; }
+}
+
+/* ---- Advent calendar (advent.js) ---- */
+.holiday-advent-btn {
+  border-color: var(--color-accent);
+  color: var(--color-accent-dark);
+}
+.holiday-advent-btn[hidden] { display: none; }
+.holiday-advent-btn .fa-gift { color: var(--color-accent); }
+
+.advent-content {
+  max-width: 640px;
+  width: min(640px, 92vw);
+}
+.advent-lead {
+  color: var(--color-ink-soft);
+  font-size: var(--fs-md);
+  margin-bottom: 14px;
+}
+.advent-grid {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 10px;
+  width: 100%;
+  max-width: 580px;
+  margin: 0 auto;
+}
+.advent-door-view { width: 100%; }
+.advent-grid[hidden],
+.advent-door-view[hidden] { display: none; }
+
+.advent-door {
+  position: relative;
+  aspect-ratio: 1.2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  border: 2px solid var(--holiday-gold, #D9B14A);
+  border-radius: var(--radius-medium);
+  background-color: var(--color-accent, #B3262E);
+  color: #FBF7EC;
+  font-family: var(--font-display);
+  cursor: pointer;
+  transform-origin: left center;
+  transition: transform var(--motion) var(--ease-out), box-shadow var(--motion) var(--ease-out), filter var(--motion) var(--ease-out);
+  box-shadow: inset 0 0 0 3px rgba(255, 255, 255, 0.08);
+}
+.advent-door:nth-child(3n + 2) { background-color: var(--color-primary, #2F5E3A); }
+.advent-door:nth-child(4n + 3) { background-color: #7A1B22; }
+.advent-door:hover:not(.is-locked) {
+  transform: translateY(-2px);
+  box-shadow: inset 0 0 0 3px rgba(255, 255, 255, 0.12), var(--shadow-hover);
+}
+.advent-door-num {
+  font-size: 30px;
+  font-weight: 800;
+  line-height: 1;
+}
+.advent-door--big {
+  grid-column: span 2;
+  aspect-ratio: auto;
+  background-color: #7A1B22;
+}
+.advent-door--big .advent-door-num { font-size: 40px; }
+.advent-door.is-locked {
+  cursor: default;
+  filter: saturate(0.4) brightness(0.8);
+  opacity: 0.75;
+}
+.advent-door-lock {
+  position: absolute;
+  right: 7px;
+  top: 6px;
+  font-size: 11px;
+  opacity: 0.8;
+}
+.advent-door.is-open {
+  background-color: var(--color-surface-alt);
+  color: var(--color-ink-soft);
+  border-style: dashed;
+}
+.advent-door.is-open .fa-solid { font-size: 20px; color: var(--color-accent); }
+.advent-door.is-open .advent-door-num { font-size: 15px; }
+.advent-door.is-today:not(.is-open) {
+  box-shadow: 0 0 0 3px var(--holiday-gold, #D9B14A), 0 0 18px 2px rgba(217, 177, 74, 0.7);
+  animation: advent-glow 1.8s ease-in-out infinite;
+}
+@keyframes advent-glow {
+  50% { box-shadow: 0 0 0 3px var(--holiday-gold, #D9B14A), 0 0 6px 0 rgba(217, 177, 74, 0.4); }
+}
+.advent-door.is-opening {
+  animation: advent-open 0.42s var(--ease-in-out) forwards;
+}
+@keyframes advent-open {
+  to { transform: perspective(500px) rotateY(-80deg); opacity: 0.4; }
+}
+
+.advent-door-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 6px;
+  padding: 22px 24px;
+  border-radius: var(--radius-medium);
+  background-color: var(--color-surface-soft);
+  border: 1px solid var(--color-border);
+}
+.advent-door-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 58px;
+  height: 58px;
+  border-radius: var(--radius-pill);
+  background-color: var(--color-accent);
+  color: #FBF7EC;
+  font-size: 24px;
+  box-shadow: 0 0 0 4px var(--color-accent-soft);
+}
+.advent-door-card.is-eve .advent-door-icon { background-color: var(--color-primary); box-shadow: 0 0 0 4px var(--holiday-gold, #D9B14A); }
+.advent-door-date {
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--color-ink-faint);
+}
+.advent-door-title {
+  margin: 2px 0 0;
+  font-family: var(--font-display);
+  font-size: 26px;
+  font-weight: 800;
+  color: var(--color-ink);
+}
+.advent-door-body {
+  max-width: 48ch;
+  font-size: var(--fs-lg);
+  line-height: 1.5;
+  color: var(--color-ink);
+}
+.advent-door-actions {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 14px;
+}
+.advent-show-btn {
+  background-color: var(--color-primary);
+  border-color: var(--color-primary);
+  color: var(--color-surface);
+}
+
+/* "Show me" on the backup: the farm's export arrow pulses. */
+.holiday-pulse { animation: holiday-pulse 0.9s ease-in-out 3; }
+@keyframes holiday-pulse {
+  50% { box-shadow: 0 0 0 6px var(--color-accent-soft), 0 0 0 2px var(--color-accent); transform: scale(1.12); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .advent-door.is-today:not(.is-open),
+  .advent-door.is-opening,
+  .holiday-pulse { animation: none; }
+}
+
+/* Holiday look: a tree over December on the plan's timeline. */
+.timeline-xmas {
+  margin-left: 3px;
+  font-size: 0.85em;
+  color: var(--color-primary);
+}
+
+/* ---- Holiday scene (holiday-scene.js): the tractor with the tree ---- */
+.holiday-run {
+  position: fixed;
+  left: 0;
+  bottom: 4px;
+  z-index: 960;
+  width: 154px;
+  height: 80px;
+  pointer-events: none;
+  visibility: hidden;
+  transform: translateX(-180px);
+}
+.holiday-run svg { width: 100%; height: 100%; overflow: visible; }
+.holiday-run.is-driving {
+  visibility: visible;
+  animation: holiday-run 17s linear forwards;
+}
+.holiday-run.is-driving .holiday-run-body {
+  animation: holiday-bob 0.5s ease-in-out infinite alternate;
+}
+.holiday-run.is-driving .holiday-run-wheel {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: holiday-wheel 0.9s linear infinite;
+}
+.holiday-run-light {
+  fill: #FFD76A;
+  animation: holiday-twinkle 1.4s ease-in-out infinite;
+  animation-delay: calc(var(--i) * -0.3s);
+}
+.holiday-run-light:nth-of-type(3n + 1) { fill: #FF5A5F; }
+.holiday-run-light:nth-of-type(3n + 2) { fill: #7CD992; }
+@keyframes holiday-run {
+  from { transform: translateX(-180px); }
+  to { transform: translateX(calc(100vw + 20px)); }
+}
+@keyframes holiday-bob {
+  to { transform: translateY(-1.2px); }
+}
+@keyframes holiday-wheel {
+  to { transform: rotate(360deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .holiday-run { display: none; }
+}
+
+/* ---- Your year on the farm (year-review.js) ---- */
+.sidebar-item--yearreview[hidden] { display: none; }
+.sidebar-item--yearreview .sidebar-item-icon { background-color: var(--color-accent); }
+
+.yr-content {
+  width: min(680px, 92vw);
+  max-width: 680px;
+}
+.yr-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+}
+.yr-head h3 { margin: 0; text-align: left; }
+.yr-head select { width: auto; max-width: 45%; margin: 0; }
+.yr-head select[hidden] { display: none; }
+.yr-body {
+  width: 100%;
+  min-height: 340px;
+  display: flex;
+  align-items: stretch;
+  margin-top: 14px;
+}
+.yr-slide {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 26px 28px;
+  text-align: center;
+  border-radius: var(--radius-medium);
+  background:
+    radial-gradient(circle at 15% 20%, rgba(217, 177, 74, 0.18) 0 2px, transparent 3px),
+    radial-gradient(circle at 80% 30%, rgba(217, 177, 74, 0.2) 0 2px, transparent 3px),
+    radial-gradient(circle at 60% 85%, rgba(255, 255, 255, 0.12) 0 2px, transparent 3px),
+    linear-gradient(160deg, #1A3A2A, #12241F);
+  color: #FBF7EC;
+}
+.yr-slide.is-entering { animation: yr-enter 0.35s var(--ease-out); }
+@keyframes yr-enter {
+  from { opacity: 0; transform: translateX(14px); }
+}
+.yr-kicker {
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #D9B14A;
+}
+.yr-big {
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: 84px;
+  line-height: 1;
+  letter-spacing: 0.01em;
+}
+.yr-big small { font-size: 0.45em; }
+.yr-big.is-up { color: #8FD3A0; }
+.yr-big.is-down { color: #F0898E; }
+.yr-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 28px;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+.yr-text { font-size: var(--fs-xl); color: #F1E9D2; }
+.yr-num { font-family: var(--font-display); font-size: 1.6em; }
+.yr-sub { font-size: var(--fs-md); color: rgba(241, 233, 210, 0.72); max-width: 46ch; }
+.yr-facts {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px 22px;
+  margin-top: 8px;
+  font-size: var(--fs-md);
+  color: rgba(241, 233, 210, 0.8);
+}
+.yr-facts strong { color: #FBF7EC; font-size: var(--fs-lg); }
+.yr-bars {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  width: 100%;
+  max-width: 420px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.yr-bars li { display: grid; grid-template-columns: 110px 1fr 70px; align-items: center; gap: 10px; font-size: var(--fs-md); }
+.yr-bar-label { text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.yr-bar { height: 10px; border-radius: var(--radius-pill); background: rgba(255, 255, 255, 0.12); overflow: hidden; }
+.yr-bar span { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #B3262E, #D9B14A); }
+.yr-bar-val { text-align: left; font-family: var(--font-mono); font-size: var(--fs-sm); }
+
+.yr-slide--card { background: transparent; padding: 0; }
+.yr-card {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 26px 28px 20px;
+  border-radius: var(--radius-medium);
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='600' height='16' viewBox='0 0 600 16' preserveAspectRatio='none'%3E%3Cpath d='M0 0H600V7Q580 13 560 8T520 9T480 7T440 11T400 7T360 10T320 7T280 11T240 8T200 9T160 7T120 11T80 7T40 10T0 8Z' fill='%23FBF7EC'/%3E%3C/svg%3E") no-repeat top / 100% 16px,
+    radial-gradient(circle at 12% 30%, rgba(255, 255, 255, 0.25) 0 2px, transparent 3px),
+    radial-gradient(circle at 88% 60%, rgba(255, 255, 255, 0.2) 0 2px, transparent 3px),
+    radial-gradient(circle at 70% 18%, rgba(255, 255, 255, 0.2) 0 1.5px, transparent 2.5px),
+    linear-gradient(160deg, #8A1C23, #5E1218);
+  color: #FBF7EC;
+  text-align: left;
+}
+.yr-card-head { display: flex; align-items: baseline; gap: 14px; padding-top: 8px; }
+.yr-card-year { font-family: var(--font-display); font-weight: 800; font-size: 64px; line-height: 1; color: #D9B14A; }
+.yr-card-farm { font-family: var(--font-display); font-weight: 800; font-size: 26px; text-transform: uppercase; }
+.yr-card-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px 18px; }
+.yr-card-fact { display: flex; flex-direction: column; gap: 2px; }
+.yr-card-fact strong { font-family: var(--font-display); font-size: 26px; font-weight: 800; line-height: 1.1; }
+.yr-card-fact span { font-size: var(--fs-sm); color: rgba(251, 247, 236, 0.78); }
+.yr-card-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding-top: 10px;
+  border-top: 1px solid rgba(251, 247, 236, 0.25);
+  font-size: var(--fs-md);
+}
+.yr-card-brand { font-family: var(--font-display); font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; color: #D9B14A; }
+
+.yr-dots { display: flex; justify-content: center; gap: 6px; margin-top: 12px; }
+.yr-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--color-border-strong); }
+.yr-dot.is-active { background: var(--color-accent); width: 18px; border-radius: var(--radius-pill); }
+.yr-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  margin-top: 14px;
+}
+.yr-actions #yr-close { margin-right: auto; }
+.yr-actions #yr-prev:disabled { visibility: hidden; }
+.yr-actions [hidden] { display: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .yr-slide.is-entering { animation: none; }
+}
+
+/* ---- New Year (fireworks.js) ---- */
+.fireworks-canvas {
+  position: fixed;
+  top: 38px;
+  left: 0;
+  width: 100%;
+  height: calc(100% - 38px);
+  z-index: 990;
+  pointer-events: none;
+}
+.fireworks-canvas[hidden] { display: none; }
+.fireworks-banner {
+  position: fixed;
+  left: 50%;
+  top: 30%;
+  z-index: 991;
+  transform: translate(-50%, -50%) scale(0.9);
+  padding: 14px 30px;
+  border-radius: var(--radius-pill);
+  background: rgba(18, 36, 31, 0.82);
+  border: 2px solid #D9B14A;
+  color: #FBF7EC;
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: 40px;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.4s var(--ease-out), transform 0.4s var(--ease-out);
+}
+.fireworks-banner.is-shown {
+  opacity: 1;
+  transform: translate(-50%, -50%) scale(1);
+}
+.fireworks-countdown {
+  position: fixed;
+  top: 50px;
+  left: 50%;
+  z-index: 991;
+  transform: translateX(-50%);
+  padding: 6px 16px;
+  border-radius: var(--radius-pill);
+  background: #8A1C23;
+  border: 1.5px solid #D9B14A;
+  color: #FBF7EC;
+  font-family: var(--font-mono);
+  font-weight: 600;
+  font-size: var(--fs-md);
+  pointer-events: none;
+  box-shadow: var(--shadow-hover);
+}
+.fireworks-countdown[hidden] { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  .fireworks-banner { transition: none; }
+}
+
+/* The app's own tooltip (tooltip.js) in place of Windows' grey one. */
+#fp-tooltip {
+  position: fixed;
+  z-index: 10000;
+  max-width: 320px;
+  padding: 7px 11px;
+  border-radius: var(--radius-small);
+  background-color: var(--color-ink);
+  color: var(--color-surface);
+  box-shadow: var(--shadow-card);
+  font-family: var(--font-body);
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  line-height: 1.4;
+  text-align: left;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(3px);
+  transition: opacity 120ms var(--ease-out), transform 120ms var(--ease-out);
+}
+
+#fp-tooltip[hidden] {
+  display: none;
+}
+
+#fp-tooltip.is-visible {
+  opacity: 1;
+  transform: none;
+}
+
+#fp-tooltip::after {
+  content: "";
+  position: absolute;
+  left: var(--fp-tip-arrow, 50%);
+  top: 100%;
+  margin-left: -5px;
+  border: 5px solid transparent;
+  border-top-color: var(--color-ink);
+}
+
+#fp-tooltip.is-below {
+  transform: translateY(-3px);
+}
+
+#fp-tooltip.is-below.is-visible {
+  transform: none;
+}
+
+#fp-tooltip.is-below::after {
+  top: auto;
+  bottom: 100%;
+  border-top-color: transparent;
+  border-bottom-color: var(--color-ink);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #fp-tooltip { transition: none; transform: none; }
 }
