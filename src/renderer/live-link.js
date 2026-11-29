@@ -124,13 +124,48 @@ function parseLiveHead(root) {
 // rows: id -> the field's tag, read like the save's fields.xml. A row with no
 // state means the mod couldn't read that field: it's owned, the save knows the rest.
 function parseLiveFields(root, text) {
-    const rows = {}, stones = {};
+    const rows = {}, stones = {}, pf = {};
     for (const m of text.matchAll(/<field\s+id="(\d+)"[^>]*\/>/g)) {
         rows[m[1]] = m[0];
         const stone = m[0].match(/stoneShare="([^"]+)"/);
         if (stone) stones[m[1]] = parseFloat(stone[1]);
+        const soil = parseLivePfSoil(m[0]);
+        if (soil) pf[m[1]] = soil;
     }
-    return { session: root.getAttribute('session') || '', rev: parseInt(root.getAttribute('rev'), 10) || 0, rows, stones };
+    return { session: root.getAttribute('session') || '', rev: parseInt(root.getAttribute('rev'), 10) || 0, rows, stones, pf };
+}
+
+// Precision Farming's soil on one live field row, in readFieldSoilFromSave's
+// shape: { ha, counts (soil shares 0..1, map order), sampled, ph: { avg,
+// optimal, limeL, coverage } | null, nitrogen: { avg, coverage } | null }, or
+// null without Precision Farming. pH and nitrogen cover the sampled part only.
+function parseLivePfSoil(tag) {
+    const attr = name => { const mm = tag.match(new RegExp('\\s' + name + '="([^"]*)"')); return mm ? mm[1] : null; };
+    const num = name => { const v = parseFloat(attr(name)); return isFinite(v) ? v : null; };
+    const soil = (attr('pfSoil') || '').split(',').map(parseFloat);
+    if (soil.length !== 4 || soil.some(v => !isFinite(v))) return null;
+    const ph = num('pfPh'), optimal = num('pfPhOptimal'), n = num('pfN');
+    return {
+        ha: num('pfHa') || 0,
+        counts: soil,
+        sampled: num('pfSampled') || 0,
+        ph: ph != null && optimal != null ? { avg: ph, optimal, limeL: (num('pfLime') || 0) * LIME_L_PER_STATE, coverage: num('pfPhCoverage') || 0 } : null,
+        nitrogen: n != null ? { avg: n, coverage: num('pfNCoverage') || 0 } : null
+    };
+}
+
+// The live soil of this farm's fields while the game runs ({ id -> parseLivePfSoil }),
+// else null. Only shown and used in the planner's sums, never stored in the farm.
+// Asked once per table row, so the answer is kept for a second.
+let liveLinkPfCache = null;
+function liveLinkPfSoil(farm) {
+    if (!farm) return null;
+    const now = Date.now();
+    if (liveLinkPfCache && liveLinkPfCache.farmId === farm.id && now - liveLinkPfCache.at < 1000) return liveLinkPfCache.pf;
+    const live = liveLinkSource(farm);
+    const pf = live && live.pf && Object.keys(live.pf).length ? live.pf : null;
+    liveLinkPfCache = { farmId: farm.id, at: now, pf };
+    return pf;
 }
 
 function parseLiveData(root) {

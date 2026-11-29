@@ -2,7 +2,8 @@
 -- Tells the Farmer Planner app what a running game looks like, through three
 -- small files of its own in modSettings/FS25_FarmerPlannerLink/savegame<N>/:
 --   live.xml    the heartbeat: time, weather and the forecast, every 10 s
---   fields.xml  one row per owned field, only when something on them changed
+--   fields.xml  one row per owned field, only when something on them changed,
+--               with stones, the cut share and Precision Farming's soil
 --   data.xml    the game's crop list, input prices, yield factors, recipes and
 --               the animal breeds, only when they changed
 -- The console command fplDiagnostics writes what Precision Farming and the
@@ -65,6 +66,7 @@ function FPL:loadMap(name)
     self.session = nil
     self.fieldState = nil
     self.stoneQuery = nil
+    self.pfQuery = nil
     self.fruitQueries = {}
     self.errors = {}
     self.errorNames = {}
@@ -77,6 +79,7 @@ function FPL:deleteMap()
     self.sweep = nil
     self.fieldState = nil
     self.stoneQuery = nil
+    self.pfQuery = nil
     self.fruitQueries = nil
     self.scaleItems = nil
     self.herds = nil
@@ -406,6 +409,7 @@ function FPL:readField(field)
     row.rollerLevel = state.rollerLevel or 0
     row.stubbleShredLevel = state.stubbleShredLevel or 0
     row.stoneShare = self:safe("stones", self.readStoneShare, self, field)
+    row.pf = self:safe("pfSoil", self.readPfSoil, self, field)
     if desc ~= nil then
         row.cutShare = self:safe("cutShare", self.readCutShare, self, field, desc, row.growthState)
     end
@@ -434,6 +438,18 @@ function FPL:finishSweep(sweep)
         put(doc, "i", k .. "#stubbleShredLevel", row.stubbleShredLevel)
         put(doc, "f", k .. "#stoneShare", row.stoneShare)
         put(doc, "f", k .. "#cutShare", row.cutShare)
+        local pf = row.pf
+        if pf ~= nil then
+            put(doc, "s", k .. "#pfSoil", pf.soil)
+            put(doc, "f", k .. "#pfHa", pf.ha)
+            put(doc, "f", k .. "#pfSampled", pf.sampled)
+            put(doc, "f", k .. "#pfPh", pf.ph)
+            put(doc, "f", k .. "#pfPhOptimal", pf.phOptimal)
+            put(doc, "f", k .. "#pfPhCoverage", pf.phCoverage)
+            put(doc, "f", k .. "#pfLime", pf.lime)
+            put(doc, "f", k .. "#pfN", pf.n)
+            put(doc, "f", k .. "#pfNCoverage", pf.nCoverage)
+        end
     end
     local sig = signature(doc)
     if sig == self.fieldsSig then
@@ -479,6 +495,156 @@ function FPL:readStoneShare(field)
         return nil
     end
     return area / totalArea
+end
+
+-- Precision Farming's maps, set up once per game (false: no Precision Farming).
+-- Its maps are bit vector maps read like the stone map; the tables beside them
+-- turn their values into pH and kg N/ha. Soil map value 0..3 = soilTypeIndex 1..4
+-- (loamy sand, sandy loam, loam, silty clay), its cover channel = soil sampled.
+local function realOf(values, fallbackBase, fallbackStep)
+    local at = {}
+    if type(values) == "table" then
+        for _, entry in pairs(values) do
+            if type(entry) == "table" and type(entry.value) == "number" and type(entry.realValue) == "number" then
+                at[entry.value] = entry.realValue
+            end
+        end
+    end
+    local base = at[1] or fallbackBase
+    local step = (at[1] ~= nil and at[2] ~= nil) and (at[2] - at[1]) or fallbackStep
+    -- Map value 1.. is linear in both tables; 0 means no data.
+    return function(state)
+        return base + (state - 1) * step
+    end
+end
+
+function FPL:getPfQuery()
+    if self.pfQuery == nil then
+        self.pfQuery = false
+        local pf = (FS25_precisionFarming ~= nil and FS25_precisionFarming.g_precisionFarming) or g_precisionFarming
+        local soil = type(pf) == "table" and pf.soilMap or nil
+        if type(soil) == "table" and soil.bitVectorMap ~= nil and soil.typeFirstChannel ~= nil
+                and soil.typeNumChannels ~= nil and soil.coverChannel ~= nil then
+            local q = {}
+            q.soil = DensityMapModifier.new(soil.bitVectorMap, soil.typeFirstChannel, soil.typeNumChannels, g_terrainNode)
+            q.soilFilter = DensityMapFilter.new(q.soil)
+            q.soilMask = DensityMapFilter.new(soil.bitVectorMap, soil.typeFirstChannel, soil.typeNumChannels)
+            q.sampled = DensityMapFilter.new(soil.bitVectorMap, soil.coverChannel, 1)
+            q.sampled:setValueCompareParams(DensityValueCompareType.BETWEEN, 1, 1)
+            local size = number(g_currentMission.terrainSize)
+            local px = number(soil.sizeX)
+            q.pxHa = (size ~= nil and px ~= nil and px > 0) and (size / px) ^ 2 / 10000 or nil
+            local ph = pf.pHMap
+            if type(ph) == "table" and ph.bitVectorMap ~= nil and ph.firstChannel ~= nil and ph.numChannels ~= nil then
+                q.ph = DensityMapModifier.new(ph.bitVectorMap, ph.firstChannel, ph.numChannels, g_terrainNode)
+                q.phFilter = DensityMapFilter.new(q.ph)
+                q.phMax = number(ph.maxValue) or 31
+                q.phReal = realOf(ph.pHValues, 4.5, number(ph.pHValuePerState) or 0.125)
+                -- The optimum per soil type, as a map value.
+                q.phOptimal = {}
+                if type(ph.valueTransformations) == "table" then
+                    for _, tr in pairs(ph.valueTransformations) do
+                        if type(tr) == "table" and number(tr.soilTypeIndex) ~= nil and number(tr.optimalValue) ~= nil then
+                            q.phOptimal[tr.soilTypeIndex] = tr.optimalValue
+                        end
+                    end
+                end
+            end
+            local n = pf.nitrogenMap
+            if type(n) == "table" and n.bitVectorMap ~= nil and n.firstChannel ~= nil and n.numChannels ~= nil then
+                q.n = DensityMapModifier.new(n.bitVectorMap, n.firstChannel, n.numChannels, g_terrainNode)
+                q.nFilter = DensityMapFilter.new(q.n)
+                q.nMax = number(n.maxValue) or 45
+                q.nReal = realOf(n.nitrogenValues, 0, number(n.amountPerState) or 5)
+            end
+            self.pfQuery = q
+        end
+    end
+    return self.pfQuery or nil
+end
+
+local function round(value, digits)
+    local f = 10 ^ digits
+    return math.floor(value * f + 0.5) / f
+end
+
+-- The field's soil as Precision Farming holds it now: each soil type's share,
+-- the sampled share and, over the sampled part only (what the player can see),
+-- the average pH, the optimum for the field's soils, the lime short of it (pH
+-- steps × ha, as the app counts it from the save) and the average nitrogen.
+-- Nil without Precision Farming.
+function FPL:readPfSoil(field)
+    local q = self:getPfQuery()
+    if q == nil then
+        return nil
+    end
+    local polygon = field:getDensityMapPolygon()
+    if polygon == nil then
+        return nil
+    end
+    local between = DensityValueCompareType.BETWEEN
+    polygon:applyToModifier(q.soil)
+    local counts, total = {}, 0
+    for v = 0, 3 do
+        q.soilFilter:setValueCompareParams(between, v, v)
+        local _, area = q.soil:executeGet(q.soilFilter)
+        counts[v + 1] = area or 0
+        total = total + counts[v + 1]
+    end
+    if total <= 0 then
+        return nil
+    end
+    q.soilFilter:setValueCompareParams(between, 0, 3)
+    local _, sampled = q.soil:executeGet(q.soilFilter, q.sampled)
+    sampled = sampled or 0
+    local shares = {}
+    for v = 1, 4 do
+        shares[v] = string.format("%.3f", counts[v] / total)
+    end
+    local pxHa = q.pxHa or ((call(field, "getAreaHa") or 0) / total)
+    local res = { soil = table.concat(shares, ","), ha = round(total * pxHa, 3), sampled = round(sampled / total, 3) }
+    if sampled <= 0 then
+        return res
+    end
+    if q.ph ~= nil then
+        polygon:applyToModifier(q.ph)
+        q.phFilter:setValueCompareParams(between, 1, q.phMax)
+        local sum, area = q.ph:executeGet(q.phFilter, q.sampled)
+        if area ~= nil and area > 0 then
+            res.ph = round(q.phReal(sum / area), 3)
+            res.phCoverage = round(area / total, 3)
+            local optimal, weight, short = 0, 0, 0
+            for v = 0, 3 do
+                local opt = q.phOptimal[v + 1]
+                if opt ~= nil then
+                    optimal = optimal + counts[v + 1] * q.phReal(opt)
+                    weight = weight + counts[v + 1]
+                    if opt > 1 and counts[v + 1] > 0 then
+                        q.soilMask:setValueCompareParams(between, v, v)
+                        q.phFilter:setValueCompareParams(between, 1, opt - 1)
+                        local s, a = q.ph:executeGet(q.phFilter, q.sampled, q.soilMask)
+                        if a ~= nil and a > 0 then
+                            short = short + opt * a - s
+                        end
+                    end
+                end
+            end
+            if weight > 0 then
+                res.phOptimal = round(optimal / weight, 3)
+                res.lime = round(short * pxHa, 3)
+            end
+        end
+    end
+    if q.n ~= nil then
+        polygon:applyToModifier(q.n)
+        q.nFilter:setValueCompareParams(between, 1, q.nMax)
+        local sum, area = q.n:executeGet(q.nFilter, q.sampled)
+        if area ~= nil and area > 0 then
+            res.n = round(math.max(0, q.nReal(sum / area)), 1)
+            res.nCoverage = round(area / total, 3)
+        end
+    end
+    return res
 end
 
 function FPL:getFruitQuery(desc)

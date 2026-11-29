@@ -4,7 +4,7 @@
 const fs = require('fs');
 const path = require('path');
 const { webUtils, ipcRenderer } = require('electron');
-const { readFieldSoilFromSave, readFarmlandAreas } = require('./savegame-soil');
+const { readFieldSoilFromSave, readFarmlandAreas, LIME_L_PER_STATE } = require('./savegame-soil');
 const animalImages = require('./animal-images');
 const modFiles = require('./mod-files');
 const { readMapCrops, readModL10n, readPfSeedRates, readMapAnimalFood } = require('./map-crops');
@@ -2471,7 +2471,18 @@ let fieldSoilImportMsg = '';
 // the pixel-weighted mix of its parts. Returns the status line (HTML-safe text).
 // onlyKey: just that field (the field view's button).
 function importFieldSoilFromGame(farm, onlyKey) {
-    const res = readFieldSoilFromSave(farm && farm.saveGamePath);
+    let res = readFieldSoilFromSave(farm && farm.saveGamePath);
+    // Map files the app can't read (DLC maps): the running game's soil map
+    // through Farmer Planner Link, the same values.
+    const live = !res.ok && typeof liveLinkPfSoil === 'function' ? liveLinkPfSoil(farm) : null;
+    if (live) {
+        const fields = {};
+        Object.keys(live).forEach(id => {
+            const p = live[id];
+            fields[id] = { ha: p.ha, counts: p.counts.map(c => c * (p.ha || 1)) };
+        });
+        res = { ok: true, fields, mapTitle: typeof liveLinkSaveMapTitle === 'function' ? liveLinkSaveMapTitle(farm) : '' };
+    }
     if (!res.ok) {
         const reasons = t('fieldSoilImportReasons') || {};
         const why = (reasons[res.reason] || res.reason).replace('{mod}', res.modName || '');
@@ -6254,11 +6265,22 @@ function refreshPfFieldData(farm) {
 }
 
 // A planner field number ("12" or joined "12-13") -> its PF data, area-weighted
-// across the game fields: { ph: { avg, optimal, limeL } | null, nitrogen: { avg } | null }.
+// across the game fields: { ph: { avg, optimal, limeL } | null, nitrogen: { avg } | null,
+// live }. While the game runs with Farmer Planner Link, a game field's live
+// soil (sampled part only) stands in for the save's; live = some of it is live.
 function pfFieldData(key) {
-    if (!PF_FIELD_DATA || PF_FIELD_DATA.farmId !== currentFarmId || !key) return null;
+    if (!key) return null;
+    const saved = PF_FIELD_DATA && PF_FIELD_DATA.farmId === currentFarmId ? PF_FIELD_DATA.fields : null;
+    const farm = typeof liveLinkPfSoil === 'function' ? getCurrentFarm() : null;
+    const live = farm && modEnabled('precisionFarming') ? liveLinkPfSoil(farm) : null;
+    if (!saved && !live) return null;
+    let anyLive = false;
     const parts = String(key).split(/[^0-9]+/).filter(Boolean).map(s => String(parseInt(s, 10)))
-        .map(id => PF_FIELD_DATA.fields[id]).filter(Boolean);
+        .map(id => {
+            const l = live && live[id];
+            if (l && (l.ph || l.nitrogen)) { anyLive = true; return l; }
+            return saved ? saved[id] : null;
+        }).filter(Boolean);
     if (!parts.length) return null;
     const weigh = (pick, val) => {
         const list = parts.filter(p => pick(p));
@@ -6273,7 +6295,8 @@ function pfFieldData(key) {
             optimal: weigh(p => p.ph, p => p.ph.optimal),
             limeL: parts.reduce((s, p) => s + (p.ph ? p.ph.limeL : 0), 0)
         },
-        nitrogen: nAvg == null ? null : { avg: nAvg }
+        nitrogen: nAvg == null ? null : { avg: nAvg },
+        live: anyLive
     };
 }
 

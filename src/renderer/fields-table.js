@@ -564,6 +564,27 @@ function fieldHarvestLineHtml(field, idx, farm) {
     return `<p class="settings-hint field-view-harvest">${escapeHtml(t('harvestExpected').replace('{l}', perHa))}${tail}</p>`;
 }
 
+// Precision Farming as the running game holds it (Farmer Planner Link): how much
+// of the field is sampled, its soils and, over the sampled part, pH and
+// nitrogen. Shown only; nothing of it is kept in the farm. '' when not live.
+function fieldLivePfHtml(farm, field, soilKey) {
+    const live = typeof liveLinkPfSoil === 'function' && modEnabled('precisionFarming') ? liveLinkPfSoil(farm) : null;
+    const parts = live ? gameFieldIds(field).map(id => live[id]).filter(Boolean) : [];
+    if (!parts.length) return '';
+    const w = p => p.ha || 1;
+    const total = parts.reduce((s, p) => s + w(p), 0);
+    const sampled = parts.reduce((s, p) => s + p.sampled * w(p), 0) / total;
+    const ids = soilTypeList().map(s => s.id);
+    const mix = {};
+    parts.forEach(p => p.counts.forEach((c, i) => { if (ids[i] && c > 0) mix[ids[i]] = (mix[ids[i]] || 0) + c * w(p); }));
+    const values = [t('pfLiveSampled').replace('{pct}', Math.round(sampled * 100)), escapeHtml(soilMixLabel(mix))];
+    const pf = sampled > 0 ? pfFieldData(soilKey) : null;
+    if (pf && pf.live && pf.ph) values.push(t('pfLivePh').replace('{ph}', pf.ph.avg.toFixed(2)).replace('{opt}', pf.ph.optimal.toFixed(2)));
+    if (pf && pf.live && pf.nitrogen) values.push(t('pfLiveN').replace('{n}', Math.round(pf.nitrogen.avg).toLocaleString(FIN_LOCALE())));
+    const hint = sampled <= 0 ? 'pfLiveNoSamples' : (sampled < 0.995 ? 'pfLivePartHint' : 'pfLiveHint');
+    return `<p class="field-view-pf-live">${values.join(' · ')}</p><p class="settings-hint">${t(hint)}</p>`;
+}
+
 let fieldViewTab = 'crop';
 
 function renderFieldModal() {
@@ -623,6 +644,9 @@ function renderFieldModal() {
             <span>${escapeHtml(soilLabel(s.id))}</span>
             <input type="number" min="0" max="100" step="1" class="field-view-soil" data-soil="${s.id}" value="${mix[s.id] != null ? mix[s.id] : ''}" placeholder="0">
         </label>`).join('')}</div>${soilMixBarHtml(soilKey)}<p class="settings-hint">${t('fieldViewSoilHint')}</p>${fieldViewSoilImportHtml(farm)}`);
+
+    const livePf = fieldLivePfHtml(farm, field, soilKey);
+    if (livePf) tabs.soil += section(t('fieldViewPfLive'), livePf);
 
     // pH and lime.
     const lime = getLimeStatus(field, idx, season, rates);

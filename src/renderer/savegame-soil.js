@@ -442,4 +442,4 @@ function readFarmlandAreas(careerSavegamePath, farmId = '1') {
     }
 }
 
-module.exports = { readFieldSoilFromSave, readFarmlandAreas, openMod, findModsDir };
+module.exports = { readFieldSoilFromSave, readFarmlandAreas, openMod, findModsDir, LIME_L_PER_STATE };
