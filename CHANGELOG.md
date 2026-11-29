@@ -2,7 +2,7 @@
 
 All notable changes to Farmer Planner. Installers for every version are on the [Releases](https://github.com/WiktorParylak/farmer-planner/releases) page.
 
-## 0.11.4 — unreleased
+## 0.11.4 — 2026-11-29
 
 **New**
 - **Forecast in What to do today**: when there is something to mow or harvest, Today shows the forecast day by day and how many dry days there are before the next rain, for mowing and hay. With Farmer Planner Link the forecast and the rain warning come from the running game, so they stay current between saves.

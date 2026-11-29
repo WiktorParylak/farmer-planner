@@ -2,7 +2,7 @@
 
 Polska wersja listy zmian, pokazywana w aplikacji w oknie „Co nowego”. Wersje, których tu nie ma, aplikacja pokazuje po angielsku z `CHANGELOG.md`.
 
-## 0.11.4 — unreleased
+## 0.11.4 — 2026-11-29
 
 **Nowe**
 - **Prognoza w „Co dziś robić”**: gdy jest coś do skoszenia albo zebrania, Dziś pokazuje prognozę dzień po dniu i liczbę suchych dni przed następnym deszczem, pod koszenie i siano. Z Farmer Planner Link prognoza i ostrzeżenie o deszczu pochodzą z działającej gry, więc są aktualne także między zapisami.
