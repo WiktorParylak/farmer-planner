@@ -296,7 +296,17 @@ function holidaySetPreview(on, isoDate) {
     }));
     // Crossing into or out of the period (or Christmas into New Year) while open.
     HOLIDAY.timer = setInterval(applyHoliday, 60 * 1000);
-    document.addEventListener('DOMContentLoaded', applyHoliday);
+    document.addEventListener('DOMContentLoaded', () => {
+        // Run from the code only: FP_HOLIDAY=12-15 (or 12-31T23:58, 01-01, or 1 for
+        // today) starts with the developer preview on, at that date.
+        const dev = IS_DEV_BUILD && process.env.FP_HOLIDAY;
+        if (dev) {
+            holidaySetPreview(true, dev === '1' ? null : holidayDevDate(dev));
+            devLabel();
+        } else {
+            applyHoliday();
+        }
+    });
 })();
 
 // "12-06" → that day this season (December of this year, January of the next),
