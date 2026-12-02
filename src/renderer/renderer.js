@@ -14,6 +14,7 @@ const grassCore = require('./grassland-core');
 const { DEV_FARM_ID, DEV_MAP_CROPS, buildDevFarm } = require('./dev-farm');
 const { TRANSLATIONS, MONTH_TRANSLATIONS, CROP_NAME_TRANSLATIONS, ANIMAL_SPECIES_TRANSLATIONS, PRODUCTION_FILLTYPE_TRANSLATIONS } = require('./translations');
 const diagnostics = require('./diagnostics');
+const { gameDirForSave, setDefaultGameDir } = require('./mod-locator');
 
 // Running from the repo (npm start) rather than from the installed app.
 const IS_DEV_BUILD = !__dirname.includes('app.asar');
@@ -35,6 +36,11 @@ if (!fs.existsSync(appDataDir)) {
     try { fs.mkdirSync(appDataDir, { recursive: true }); }
     catch (err) { console.error("Could not create the data folder", err); }
 }
+
+// This computer's game folder: mods of a save copied from another player
+// (multiplayer) are found there.
+const LOCAL_GAME_DIR = path.join(path.dirname(appDataDir), 'My Games', 'FarmingSimulator2025');
+setDefaultGameDir(LOCAL_GAME_DIR);
 
 // App settings (settings.json in the data folder, see settings.js).
 const appSettings = require('./settings').createSettings(appDataDir, localStorage);
@@ -1372,7 +1378,7 @@ let CURRENCY_PREFIX = false;
 
 function readGameMoneyUnit(saveGamePath) {
     try {
-        const gameDir = path.dirname(path.dirname(saveGamePath));
+        const gameDir = gameDirForSave(saveGamePath);
         const gs = fs.readFileSync(path.join(gameDir, 'gameSettings.xml'), 'utf-8');
         const m = gs.match(/<units>[\s\S]*?<money>\s*(\d+)\s*<\/money>/);
         return m ? m[1] : null;
@@ -1397,10 +1403,10 @@ let currencyModCache = { key: null, value: null };
 
 function readAdditionalCurrencies(saveGamePath) {
     if (!saveGamePath) return null;
-    const dir = path.join(path.dirname(path.dirname(saveGamePath)), 'modSettings', ADDITIONAL_CURRENCIES_MOD);
+    const dir = path.join(gameDirForSave(saveGamePath), 'modSettings', ADDITIONAL_CURRENCIES_MOD);
     const settingsFile = path.join(dir, 'settings.xml'), customFile = path.join(dir, 'additionalCurrencies.xml');
     const stamp = p => { try { const s = fs.statSync(p); return s.mtimeMs + ':' + s.size; } catch (e) { return ''; } };
-    const gameSettings = path.join(path.dirname(path.dirname(saveGamePath)), 'gameSettings.xml');
+    const gameSettings = path.join(gameDirForSave(saveGamePath), 'gameSettings.xml');
     const key = [saveGamePath, ...[saveGamePath, gameSettings, settingsFile, customFile].map(stamp)].join('|');
     if (currencyModCache.key !== key) currencyModCache = { key, value: parseAdditionalCurrencies(saveGamePath, settingsFile, customFile) };
     return currencyModCache.value;
@@ -5326,6 +5332,7 @@ function markWeedsManual(farm, field) {
 // Shared by openPlanner (one-shot on open) and the real-time auto-sync loop.
 function applyGameSaveToFarm(farm) {
     if (!farm || !farm.saveGamePath) return false;
+    if (typeof mpSaveReady === 'function' && !mpSaveReady(farm)) return false;
     let changed = resolveGameFarmId(farm);
     useSaveFarm(farm);
     loadMoistureData(farm);
@@ -5418,10 +5425,9 @@ function refreshPlannerHeader(farm) {
 // so "real time" here means: watch the save folder and re-import automatically
 // the moment the game writes a new (auto)save, without the user reopening the farm.
 const AUTO_SYNC_INTERVAL_MS = 10000;
-const AUTO_SYNC_FILES = [
-    'careerSavegame.xml', 'environment.xml', 'farms.xml', 'fields.xml', 'farmland.xml', 'economy.xml',
-    'vehicles.xml', 'placeables.xml', 'items.xml', 'els_loans.xml', 'bankCredit.xml', 'leaseDeals.xml', 'fieldLeasingAgreements.xml'
-];
+// Every save file the app reads (the same list a multiplayer host copies to the
+// shared folder), and the shared copy's manifest, which comes over last.
+const AUTO_SYNC_FILES = [...require('./multiplayer-core').SHARED_SAVE_FILES, 'manifest.json'];
 
 let autoSyncTimer = null;
 let autoSyncFarmId = null;
@@ -5494,6 +5500,9 @@ function runAutoSyncTick() {
 
     const farm = getAllFarms().find(f => f.id === autoSyncFarmId);
     if (!farm || !farm.saveGamePath) { stopAutoSync(); return; }
+    // A shared copy of a save (multiplayer) the cloud hasn't brought over whole
+    // yet: wait; the manifest coming in changes the signature again.
+    if (typeof mpSaveReady === 'function' && !mpSaveReady(farm)) return;
 
     autoSyncSeenSig = sig;
     autoSyncPendingSig = null;
@@ -6337,6 +6346,7 @@ if (settingsBtn) {
         }
         renderAnimalModsInfo(farm);
         renderLiveLinkSettings(farm);
+        if (typeof mpRenderSettings === 'function') mpRenderSettings(farm);
         renderGameFarmChoice(farm);
         refreshUndoSeasonButton(farm);
         showSettingsTab('save');
@@ -6829,13 +6839,16 @@ window.exportFarmBackup = async function (farmId, quiet = false) {
 
     const files = collectFarmFolderFiles(path.join(appDataDir, farm.folderName));
     // Make sure the bundle reflects any unsaved in-memory edits to the farm.
-    files['data.json'] = farm;
+    // The FTP login stays on this computer; so does the sync state of a shared farm.
+    const { ftp, ...shareable } = farm;
+    files['data.json'] = shareable;
+    delete files['share-state.json'];
 
     const bundle = {
         exportFormat: 'farmer-planner-backup',
         exportVersion: 2,
         exportedAt: new Date().toISOString(),
-        farm: farm,
+        farm: shareable,
         files: files
     };
 
@@ -7000,7 +7013,7 @@ if (importBackupBtn) importBackupBtn.addEventListener('click', () => { window.im
 let newFarmSavePath = '';
 
 function listGameSaves() {
-    const gameDir = path.join(path.dirname(appDataDir), 'My Games', 'FarmingSimulator2025');
+    const gameDir = LOCAL_GAME_DIR;
     let names = [];
     try { names = fs.readdirSync(gameDir).filter(n => /^savegame\d+$/.test(n)); } catch (e) { return []; }
     return names.map(n => {
@@ -7049,6 +7062,7 @@ if (newFarmSavesBox) newFarmSavesBox.addEventListener('click', e => {
 
 if (addFarmBtn) addFarmBtn.addEventListener('click', () => {
     newFarmSavePath = '';
+    if (typeof mpResetNewFarmShare === 'function') mpResetNewFarmShare();
     renderNewFarmSaves();
     openModal(addFarmModal);
     if (newFarmInput) newFarmInput.focus();
@@ -7080,6 +7094,8 @@ if (confirmAddBtn) {
                 fieldSizes: {}
             };
             if (newFarmSavePath && fs.existsSync(newFarmSavePath)) newFarm.saveGamePath = newFarmSavePath;
+            // Joining a farm other players share (multiplayer.js).
+            const joined = typeof mpApplyNewFarmShare === 'function' && mpApplyNewFarmShare(newFarm);
             saveFarmData(newFarm);
             closeModal(addFarmModal);
             newFarmInput.value = "";
@@ -7089,6 +7105,7 @@ if (confirmAddBtn) {
             // Straight into the new farm — not during the tutorial, whose
             // next steps happen on the farm list.
             if (!tut.active) openPlanner(newId);
+            if (joined) mpAfterJoin(newId);
         }
     });
 }

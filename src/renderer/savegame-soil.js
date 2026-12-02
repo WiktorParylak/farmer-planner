@@ -12,7 +12,7 @@
 const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
-const { locateMod } = require('./mod-locator');
+const { locateMod, gameDirForSave } = require('./mod-locator');
 const { findGameInstall } = require('./game-install');
 
 // --- Map source: an unpacked mod folder or a mod .zip -----------------------
@@ -247,7 +247,7 @@ function openSaveMap(careerSavegamePath, career) {
     if (mapId.indexOf('.') < 0) {
         // Base game map: "MapUS" -> data/maps/mapUS/mapUS.xml (folder name, any case).
         modName = mapId;
-        const install = findGameInstall(path.dirname(path.dirname(careerSavegamePath)));
+        const install = findGameInstall(gameDirForSave(careerSavegamePath));
         if (!install) return { ok: false, reason: 'noinstall', modName };
         let folder = null;
         try { folder = fs.readdirSync(path.join(install, 'data', 'maps')).find(f => f.toLowerCase() === mapId.toLowerCase()); } catch { /* none */ }

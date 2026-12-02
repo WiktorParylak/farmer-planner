@@ -103,7 +103,8 @@ function buildDiagnostics(info) {
             screen: (typeof screen !== 'undefined') ? `${screen.width}x${screen.height}@${window.devicePixelRatio || 1}` : null
         },
         settings: info.settings || {},
-        farm: farm,
+        // The FTP login (multiplayer) never leaves this computer, not even encrypted.
+        farm: farm && farm.ftp ? { ...farm, ftp: { host: farm.ftp.host, dir: farm.ftp.dir } } : farm,
         farmFiles: info.farmFiles || null,
         savegame: farm ? readSaveFiles(farm.saveGamePath) : null,
         log: info.log || []

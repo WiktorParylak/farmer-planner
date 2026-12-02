@@ -1,0 +1,758 @@
+// Multiplayer (PO renderer.js): a farm shared between players through a folder
+// they all sync (OneDrive, Google Drive, Dropbox, Syncthing, a network drive).
+// The logic without the DOM is in multiplayer-core.js; this file is the timer,
+// the settings tab, joining a shared farm, the guide and fetching a rented
+// server's save over FTP.
+//
+// Roles of a farm with farm.shareDir:
+//   host   - its save is a real one (the game's, or the copy fetched over FTP):
+//            the app copies it into <share>/save after each save of the game;
+//   player - its save IS <share>/save: the save sync reads it once it is whole.
+// Both send and take the plan (plans/<gameFarmId>/) on every tick.
+// FTP only downloads; nothing is ever sent to the server.
+const mpCore = require('./multiplayer-core');
+
+const MP_TICK_MS = 5000;
+const MP_FTP_MIN_MINUTES = 2;
+const MP_FTP_DEFAULT_MINUTES = 5;
+
+let mpBusy = false;                 // a sync step or a dialog is running
+let mpHost = { farmId: null, seen: null, pending: null };
+let mpStatus = {};                  // farm id -> what the settings tab and the badge show
+let mpNewFarmShare = null;          // { dir, share } picked in the new farm window
+let mpFtpLast = {};                 // farm id -> time of the last fetch (ms)
+let mpFtpRunning = false;
+
+function mpPlayerName() {
+    const name = String(getSetting('mpPlayerName') || '').trim();
+    if (name) return name.slice(0, 40);
+    try { return require('os').userInfo().username || 'Player'; } catch (e) { return 'Player'; }
+}
+
+function mpRole(farm) {
+    if (!farm || !farm.shareDir) return null;
+    return farm.saveSource === 'shared' ? 'player' : 'host';
+}
+
+function mpSetStatus(farm, patch) {
+    mpStatus[farm.id] = { ...(mpStatus[farm.id] || {}), ...patch };
+    mpRenderBadge();
+}
+
+// --- Local sync state (share-state.json in the farm folder, never shared) -----
+// base: the plan as it was at the last sync, for merging both sides' changes.
+
+function mpStateFile(farm) {
+    return path.join(farmDir(farm), 'share-state.json');
+}
+
+function mpReadState(farm) {
+    let s = null;
+    try { s = JSON.parse(fs.readFileSync(mpStateFile(farm), 'utf-8')); } catch (e) { /* none yet */ }
+    const key = path.resolve(farm.shareDir || '') + '|' + gameFarmIdOf(farm);
+    if (!s || s.key !== key) s = { key, base: null, baseFiles: null };
+    return s;
+}
+
+function mpWriteState(farm, state) {
+    try { fs.writeFileSync(mpStateFile(farm), JSON.stringify(state), 'utf-8'); } catch (e) { console.warn('share-state', e); }
+}
+
+// --- The save: gate for the save sync, copy for the host ---------------------
+
+// Whether the player's copy of the save can be read now (all files in). The save
+// sync (renderer.js) asks before reading; a host's own save is always ready.
+function mpSaveReady(farm) {
+    if (mpRole(farm) !== 'player') return true;
+    const res = mpCore.checkSharedSave(farm.shareDir);
+    if (!res.ok) {
+        mpSetStatus(farm, { saveWaiting: res.reason, saveAt: res.manifest && res.manifest.at, saveBy: res.manifest && res.manifest.by });
+        return false;
+    }
+    mpSetStatus(farm, { saveWaiting: null, saveAt: res.manifest.at, saveBy: res.manifest.by });
+    return true;
+}
+
+function mpHostTick(farm) {
+    if (mpHost.farmId !== farm.id) mpHost = { farmId: farm.id, seen: null, pending: null };
+    const sig = computeSaveSignature(farm.saveGamePath);
+    if (!sig || sig === mpHost.seen) return;
+    // The game writes its files one after another: copy once they hold still.
+    if (sig !== mpHost.pending) { mpHost.pending = sig; return; }
+    try {
+        const res = mpCore.copySaveToShare(path.dirname(farm.saveGamePath), farm.shareDir, { by: mpPlayerName() });
+        mpHost.seen = sig;
+        mpHost.pending = null;
+        mpSetStatus(farm, { error: null, saveAt: res.manifest.at, saveBy: res.manifest.by, saveCopied: res.copied.length });
+    } catch (e) {
+        mpSetStatus(farm, { error: 'copy', errorText: e.message });
+    }
+}
+
+// --- The plan ----------------------------------------------------------------
+
+function mpReadFarmFromDisk(farm) {
+    return getAllFarms().find(f => f.id === farm.id) || farm;
+}
+
+// Puts a plan from the share into the farm folder: data.json keeps this
+// computer's own keys, season files the share doesn't have go.
+function mpApplyPlan(farm, files) {
+    const dir = farmDir(farm);
+    const local = mpReadFarmFromDisk(farm);
+    Object.entries(files).forEach(([rel, value]) => {
+        if (rel === 'data.json' || !mpCore.safeRel(rel) || !mpCore.isPlanFile(rel)) return;
+        const dest = path.join(dir, rel);
+        fs.mkdirSync(path.dirname(dest), { recursive: true });
+        fs.writeFileSync(dest, JSON.stringify(value, null, 2), 'utf-8');
+    });
+    try {
+        fs.readdirSync(path.join(dir, 'seasons')).forEach(f => {
+            const rel = 'seasons/' + f;
+            if (mpCore.isPlanFile(rel) && !files[rel]) fs.unlinkSync(path.join(dir, rel));
+        });
+    } catch (e) { /* no seasons folder */ }
+    if (files['data.json']) {
+        const merged = mpCore.withLocalKeys(files['data.json'], local);
+        merged.lastEdited = local.lastEdited;
+        saveFarmData(merged, { touch: false, undo: false });
+    }
+}
+
+function mpRefreshAfterPull(farm, by) {
+    if (farm.id !== currentFarmId || !plannerView || plannerView.style.display === 'none') return;
+    const fresh = getCurrentFarm();
+    loadFarmConfigs(fresh);
+    refreshPlannerHeader(fresh);
+    if (!isEditMode) {
+        renderSeasonView();
+        if (currentPlannerView && currentPlannerView !== 'plan' && typeof openHubPanel === 'function') openHubPanel(currentPlannerView);
+    }
+    showAutoSyncToast(t('mpPlanUpdatedBy').replace('{name}', by || '?'), 4000);
+}
+
+function mpCanSyncPlan(farm) {
+    if (!farm.shareDir || !fs.existsSync(farm.shareDir)) return 'nofolder';
+    // In a save with several farms the plan is the chosen farm's: wait for the choice.
+    if (farm.saveGamePath && listSaveFarms(farm.saveGamePath).length > 1 && !farm.gameFarmConfirmed) return 'needfarm';
+    return null;
+}
+
+// One step of the plan sync. Returns what it did, for the tests:
+// 'same' | 'push' | 'pull' | 'merge' | 'conflict' | 'wait' | 'first' | <reason>.
+async function mpSyncPlan(farm, { ask = true } = {}) {
+    const blocked = mpCanSyncPlan(farm);
+    if (blocked) { mpSetStatus(farm, { planBlocked: blocked }); return blocked; }
+    const gid = gameFarmIdOf(farm);
+    const by = mpPlayerName();
+    const state = mpReadState(farm);
+    const mine = mpCore.collectPlan(farmDir(farm));
+    const mineHash = mpCore.hashPlan(mine).hash;
+    const rev = mpCore.readRev(farm.shareDir, gid);
+    const theirsHash = rev && rev.hash;
+    mpSetStatus(farm, { planBlocked: null, planRev: rev && rev.rev, planBy: rev && rev.by, planAt: rev && rev.at });
+
+    // First sync of this farm with this folder while the folder has a plan of its own.
+    if (state.base == null && theirsHash && mineHash !== theirsHash) {
+        const remote = mpCore.readSharedPlan(farm.shareDir, gid);
+        if (!remote.ok) return 'wait';
+        let take = state.pendingJoin === 'pull';
+        if (!take) {
+            if (!ask) return 'first';
+            const choice = await showDialog({
+                title: t('mpFirstSyncTitle'),
+                body: t('mpFirstSyncBody').replace('{name}', rev.by || '?'),
+                confirmText: t('mpFirstSyncTheirs'), cancelText: t('cancel'), extraText: t('mpFirstSyncMine'),
+                icon: 'fa-people-arrows'
+            });
+            if (choice === false) return 'first';
+            take = choice === true;
+        }
+        if (take) {
+            mpApplyPlan(farm, remote.files);
+            mpWriteState(farm, { key: state.key, base: rev.hash, baseFiles: remote.files });
+            mpRefreshAfterPull(farm, rev.by);
+            return 'pull';
+        }
+        mpCore.writeConflictCopy(farm.shareDir, gid, remote.files, { by: rev.by });
+        const pushed = mpCore.writeSharedPlan(farm.shareDir, gid, mine, { by });
+        mpWriteState(farm, { key: state.key, base: pushed.hash, baseFiles: mine });
+        return 'push';
+    }
+
+    const action = mpCore.syncAction(state.base, mineHash, theirsHash);
+    if (action === 'same') {
+        if (state.base !== mineHash) mpWriteState(farm, { key: state.key, base: mineHash, baseFiles: mine });
+        return 'same';
+    }
+    if (action === 'push') {
+        const pushed = mpCore.writeSharedPlan(farm.shareDir, gid, mine, { by });
+        mpWriteState(farm, { key: state.key, base: pushed.hash, baseFiles: mine });
+        mpSetStatus(farm, { planRev: pushed.rev, planBy: pushed.by, planAt: pushed.at });
+        return 'push';
+    }
+    const remote = mpCore.readSharedPlan(farm.shareDir, gid);
+    if (!remote.ok) return 'wait';     // the cloud is still bringing the files
+    if (action === 'pull') {
+        mpApplyPlan(farm, remote.files);
+        mpWriteState(farm, { key: state.key, base: rev.hash, baseFiles: remote.files });
+        mpRefreshAfterPull(farm, rev.by);
+        return 'pull';
+    }
+
+    // Both sides changed since the last sync: merge, part by part.
+    const m = mpCore.mergePlans(state.baseFiles || {}, mine, remote.files);
+    let files = m.files;
+    let result = 'merge';
+    if (m.conflicts.length) {
+        if (!ask) return 'conflict';
+        const choice = await showDialog({
+            title: t('mpConflictTitle'),
+            bodyHtml: `<p>${escapeHtml(t('mpConflictBody').replace('{name}', rev.by || '?'))}</p>
+                <ul class="mp-conflict-list">${m.conflicts.slice(0, 8).map(c => `<li>${escapeHtml(mpConflictLabel(c))}</li>`).join('')}${m.conflicts.length > 8 ? `<li>${escapeHtml(t('mpConflictMore').replace('{n}', m.conflicts.length - 8))}</li>` : ''}</ul>
+                <p class="settings-hint">${escapeHtml(t('mpConflictKept'))}</p>`,
+            confirmText: t('mpConflictMine'), extraText: t('mpConflictTheirs'), cancelText: t('mpConflictLater'),
+            icon: 'fa-code-merge'
+        });
+        if (choice === false) { mpSetStatus(farm, { conflict: true }); return 'conflict'; }
+        if (choice === 'extra') {
+            files = mpCore.mergePlans(state.baseFiles || {}, remote.files, mine).files;
+            mpCore.writeConflictCopy(farm.shareDir, gid, mine, { by });
+        } else {
+            mpCore.writeConflictCopy(farm.shareDir, gid, remote.files, { by: rev.by });
+        }
+        result = 'conflict';
+    }
+    mpApplyPlan(farm, files);
+    const merged = mpCore.collectPlan(farmDir(farm));
+    const pushed = mpCore.writeSharedPlan(farm.shareDir, gid, merged, { by });
+    mpWriteState(farm, { key: state.key, base: pushed.hash, baseFiles: merged });
+    mpSetStatus(farm, { conflict: false, planRev: pushed.rev, planBy: pushed.by, planAt: pushed.at });
+    mpRefreshAfterPull(farm, rev.by);
+    return result;
+}
+
+// "data.json.fields[12].crop" -> "Field 12 — crop" in words the player knows.
+function mpConflictLabel(p) {
+    const season = p.match(/^seasons\/season_(\d+)\.json/);
+    if (season) return t('mpConflictSeason').replace('{n}', season[1]);
+    const field = p.match(/^data\.json\.fields\[([^\]]+)\]/);
+    if (field) {
+        const f = ((getCurrentFarm() || {}).fields || []).find(x => String(x.id) === field[1]);
+        return t('mpConflictField').replace('{name}', (f && (f.name || f.fieldNumber || f.id)) || field[1]);
+    }
+    if (p.startsWith('notes.json')) return t('mpConflictNotes');
+    const key = p.replace(/^data\.json\.?/, '').split(/[.[]/)[0];
+    return t('mpConflictOther').replace('{part}', key || p);
+}
+
+// --- Timer -------------------------------------------------------------------
+
+async function mpTick() {
+    if (mpBusy || isEditMode || currentFarmId == null || !plannerView || plannerView.style.display === 'none') return;
+    const farm = getCurrentFarm();
+    if (!farm) return;
+    mpBusy = true;
+    try {
+        if (farm.ftp && farm.ftp.host) await mpFtpMaybeFetch(farm);
+        if (!farm.shareDir) return;
+        if (mpRole(farm) === 'host' && farm.saveGamePath && fs.existsSync(farm.saveGamePath)) mpHostTick(farm);
+        if (mpRole(farm) === 'player') mpSaveReady(farm);
+        await mpSyncPlan(farm);
+    } catch (e) {
+        console.warn('multiplayer', e);
+        mpSetStatus(farm, { error: 'sync', errorText: e.message });
+    } finally {
+        mpBusy = false;
+        mpRenderBadge();
+    }
+}
+
+setInterval(mpTick, MP_TICK_MS);
+
+// --- Badge in the planner header ---------------------------------------------
+
+function mpAgo(iso) {
+    const ms = Date.now() - Date.parse(iso || '');
+    if (!isFinite(ms)) return '–';
+    const min = Math.round(ms / 60000);
+    if (min < 1) return t('mpJustNow');
+    if (min < 60) return t('mpMinutesAgo').replace('{n}', min);
+    const h = Math.round(min / 60);
+    if (h < 48) return t('mpHoursAgo').replace('{n}', h);
+    return t('mpDaysAgo').replace('{n}', Math.round(h / 24));
+}
+
+function mpRenderBadge() {
+    const el = document.getElementById('mp-badge');
+    if (!el) return;
+    const farm = currentFarmId != null ? getCurrentFarm() : null;
+    const role = mpRole(farm);
+    const ftp = farm && farm.ftp && farm.ftp.host;
+    if (!role && !ftp) { el.hidden = true; return; }
+    const s = mpStatus[farm.id] || {};
+    let text, hint, warn = false;
+    if (s.error) { text = t('mpBadgeError'); hint = t(s.error === 'ftp' ? 'mpErrorFtp' : 'mpErrorSync').replace('{error}', s.errorText || ''); warn = true; }
+    else if (s.planBlocked === 'nofolder') { text = t('mpBadgeNoFolder'); hint = t('mpNoFolderHint').replace('{dir}', farm.shareDir); warn = true; }
+    else if (s.planBlocked === 'needfarm') { text = t('mpBadgeNeedFarm'); hint = t('mpNeedFarmHint'); warn = true; }
+    else if (s.conflict) { text = t('mpBadgeConflict'); hint = t('mpConflictPending'); warn = true; }
+    else if (s.saveWaiting) { text = t('mpBadgeWaiting'); hint = t(s.saveWaiting === 'nomanifest' ? 'mpWaitingNoSave' : 'mpWaitingIncomplete'); }
+    else {
+        text = role ? t(role === 'host' ? 'mpBadgeHost' : 'mpBadgeShared') : t('mpBadgeFtp');
+        if (s.saveAt) text += ' · ' + t('mpBadgeSaveAgo').replace('{ago}', mpAgo(s.saveAt));
+        hint = [s.saveAt ? t('mpHintSave').replace('{name}', s.saveBy || '?').replace('{ago}', mpAgo(s.saveAt)) : '',
+            s.planRev ? t('mpHintPlan').replace('{name}', s.planBy || '?').replace('{ago}', mpAgo(s.planAt)) : '',
+            ftp && s.ftpAt ? t('mpHintFtp').replace('{ago}', mpAgo(s.ftpAt)) : ''].filter(Boolean).join('\n');
+    }
+    el.innerHTML = `<i class="fa-solid ${warn ? 'fa-triangle-exclamation' : 'fa-people-group'}" aria-hidden="true"></i> ${escapeHtml(text)}`;
+    el.title = hint || '';
+    el.classList.toggle('is-warn', warn);
+    el.hidden = false;
+}
+
+const mpBadgeEl = document.getElementById('mp-badge');
+if (mpBadgeEl) mpBadgeEl.addEventListener('click', () => {
+    if (typeof showSettingsTab !== 'function' || !settingsBtn) return;
+    settingsBtn.click();
+    showSettingsTab('multiplayer');
+});
+
+// --- Settings tab ------------------------------------------------------------
+
+function mpRenderSettings(farm) {
+    const box = document.getElementById('mp-settings');
+    if (!box) return;
+    const role = mpRole(farm);
+    const s = (farm && mpStatus[farm.id]) || {};
+    const nameRow = `<label class="settings-field"><span>${escapeHtml(t('mpPlayerNameLabel'))}</span>
+        <input type="text" id="mp-player-name" maxlength="40" value="${escapeHtml(getSetting('mpPlayerName') || '')}" placeholder="${escapeHtml(mpPlayerName())}">
+        <small class="settings-hint">${escapeHtml(t('mpPlayerNameHint'))}</small></label>`;
+    let share;
+    if (!role) {
+        share = `<p class="settings-hint">${escapeHtml(t('mpIntro'))}</p>
+            <div class="mp-actions">
+                <button type="button" class="settings-btn" id="mp-share-btn" ${farm && farm.saveGamePath ? '' : 'disabled'}><i class="fa-solid fa-share-nodes" aria-hidden="true"></i> ${escapeHtml(t('mpShareBtn'))}</button>
+                <button type="button" class="settings-btn mp-btn-quiet" id="mp-guide-btn"><i class="fa-solid fa-circle-question" aria-hidden="true"></i> ${escapeHtml(t('mpGuideBtn'))}</button>
+            </div>
+            ${farm && farm.saveGamePath ? '' : `<p class="settings-hint">${escapeHtml(t('mpShareNeedsSave'))}</p>`}`;
+    } else {
+        const lines = [
+            [t('mpFolderLabel'), farm.shareDir],
+            [t('mpRoleLabel'), t(role === 'host' ? 'mpRoleHost' : 'mpRolePlayer')],
+            [t('mpSaveLabel'), s.saveAt ? t('mpHintSave').replace('{name}', s.saveBy || '?').replace('{ago}', mpAgo(s.saveAt)) : t('mpNothingYet')],
+            [t('mpPlanLabel'), s.planRev ? t('mpHintPlan').replace('{name}', s.planBy || '?').replace('{ago}', mpAgo(s.planAt)) : t('mpNothingYet')]
+        ];
+        share = `<dl class="mp-status">${lines.map(([k, v]) => `<dt>${escapeHtml(k)}</dt><dd>${escapeHtml(v)}</dd>`).join('')}</dl>
+            <p class="settings-hint">${escapeHtml(t(role === 'host' ? 'mpHostExplain' : 'mpPlayerExplain'))}</p>
+            <div class="mp-actions">
+                <button type="button" class="settings-btn" id="mp-open-folder"><i class="fa-solid fa-folder-open" aria-hidden="true"></i> ${escapeHtml(t('mpOpenFolder'))}</button>
+                <button type="button" class="settings-btn mp-btn-quiet" id="mp-guide-btn"><i class="fa-solid fa-circle-question" aria-hidden="true"></i> ${escapeHtml(t('mpGuideBtn'))}</button>
+                <button type="button" class="settings-btn mp-btn-quiet" id="mp-unshare-btn">${escapeHtml(t(role === 'host' ? 'mpStopSharing' : 'mpLeave'))}</button>
+            </div>`;
+    }
+    box.innerHTML = `${share}${nameRow}${mpFtpSettingsHtml(farm)}`;
+}
+
+async function mpPickFolder(title) {
+    const res = await ipcRenderer.invoke('show-open-dialog', { title, properties: ['openDirectory', 'createDirectory'] });
+    if (res.canceled || !res.filePaths || !res.filePaths.length) return null;
+    return res.filePaths[0];
+}
+
+// A folder that has other things in it but isn't a share: ask before using it.
+function mpFolderLooksBusy(dir) {
+    try { return fs.readdirSync(dir).filter(n => !n.startsWith('.') && n !== 'desktop.ini').length > 0; } catch (e) { return false; }
+}
+
+function mpMapTitleOf(savePath) {
+    try {
+        const xml = fs.readFileSync(savePath, 'utf-8');
+        const tag = n => decodeXmlEntities((xml.match(new RegExp('<' + n + '>([^<]*)</' + n + '>')) || [])[1] || '');
+        return { map: tag('mapTitle'), name: tag('savegameName') };
+    } catch (e) { return { map: '', name: '' }; }
+}
+
+async function mpStartSharing(farm) {
+    const dir = await mpPickFolder(t('mpPickShareFolder'));
+    if (!dir) return;
+    const existing = mpCore.readShare(dir);
+    if (existing) {
+        const info = mpMapTitleOf(farm.saveGamePath);
+        if (existing.mapTitle && info.map && existing.mapTitle !== info.map) {
+            await showNotice(t('mpWrongMapTitle'), t('mpWrongMapBody').replace('{folderMap}', existing.mapTitle).replace('{saveMap}', info.map), true);
+            return;
+        }
+    } else if (mpFolderLooksBusy(dir)) {
+        const ok = await showConfirm({ title: t('mpBusyFolderTitle'), body: t('mpBusyFolderBody'), confirmText: t('mpUseAnyway') });
+        if (!ok) return;
+    }
+    const info = mpMapTitleOf(farm.saveGamePath);
+    try {
+        mpCore.createShare(dir, { mapTitle: info.map, saveName: info.name, by: mpPlayerName() });
+        mpCore.copySaveToShare(path.dirname(farm.saveGamePath), dir, { by: mpPlayerName() });
+    } catch (e) {
+        await showNotice(t('noticeErrorTitle'), t('mpShareFailed').replace('{error}', e.message), true);
+        return;
+    }
+    if (!(await confirmGameFarm(farm))) return;
+    farm.shareDir = dir;
+    if (farm.saveSource === 'shared') farm.saveSource = 'local';
+    saveFarmData(farm, { touch: false, undo: false });
+    mpHost = { farmId: null, seen: null, pending: null };
+    mpRenderSettings(getCurrentFarm());
+    await showNotice(t('mpSharedTitle'), t('mpSharedBody').replace('{dir}', dir));
+    mpTick();
+}
+
+async function mpStopSharing(farm) {
+    const role = mpRole(farm);
+    const ok = await showConfirm({
+        title: t(role === 'host' ? 'mpStopSharing' : 'mpLeave'),
+        body: t(role === 'host' ? 'mpStopSharingBody' : 'mpLeaveBody'),
+        confirmText: t('confirm')
+    });
+    if (!ok) return;
+    if (role === 'player') {
+        // The farm keeps its plan and its last copy of the save, as a farm of its own.
+        const keep = path.join(farmDir(farm), 'last-shared-save');
+        try {
+            fs.mkdirSync(keep, { recursive: true });
+            mpCore.SHARED_SAVE_FILES.forEach(n => { try { fs.copyFileSync(path.join(farm.shareDir, mpCore.SAVE_DIR, n), path.join(keep, n)); } catch (e) { /* not in the save */ } });
+            farm.saveGamePath = path.join(keep, 'careerSavegame.xml');
+        } catch (e) { delete farm.saveGamePath; }
+        delete farm.saveSource;
+    }
+    delete farm.shareDir;
+    try { fs.unlinkSync(mpStateFile(farm)); } catch (e) { /* none */ }
+    saveFarmData(farm, { touch: false, undo: false });
+    delete mpStatus[farm.id];
+    mpRenderSettings(getCurrentFarm());
+    mpRenderBadge();
+    startAutoSync(farm.id);
+}
+
+const mpSettingsBox = document.getElementById('mp-settings');
+if (mpSettingsBox) {
+    mpSettingsBox.addEventListener('click', e => {
+        const farm = getCurrentFarm();
+        if (!farm) return;
+        if (e.target.closest('#mp-share-btn')) mpStartSharing(farm);
+        else if (e.target.closest('#mp-unshare-btn')) mpStopSharing(farm);
+        else if (e.target.closest('#mp-guide-btn')) mpShowGuide();
+        else if (e.target.closest('#mp-open-folder')) require('electron').shell.openPath(farm.shareDir);
+        else if (e.target.closest('#mp-ftp-test')) mpFtpTestFromForm();
+        else if (e.target.closest('#mp-ftp-save')) mpFtpSaveFromForm();
+        else if (e.target.closest('#mp-ftp-remove')) mpFtpRemove(farm);
+        else if (e.target.closest('#mp-ftp-fetch')) mpFtpFetchNow(farm);
+        else if (e.target.closest('.mp-ftp-found')) {
+            const dirInput = document.getElementById('mp-ftp-dir');
+            if (dirInput) dirInput.value = e.target.closest('.mp-ftp-found').dataset.dir;
+        }
+    });
+    mpSettingsBox.addEventListener('change', e => {
+        if (e.target.id === 'mp-player-name') setSetting('mpPlayerName', e.target.value.trim().slice(0, 40));
+    });
+}
+
+// --- Joining a shared farm (new farm window) ---------------------------------
+
+function mpRenderNewFarmShare() {
+    const btn = document.getElementById('new-farm-join-share');
+    const info = document.getElementById('new-farm-share-info');
+    if (btn) btn.classList.toggle('is-selected', !!mpNewFarmShare);
+    if (info) {
+        info.hidden = !mpNewFarmShare;
+        info.textContent = mpNewFarmShare ? t('mpJoinPicked').replace('{dir}', mpNewFarmShare.dir).replace('{map}', mpNewFarmShare.share.mapTitle || '?') : '';
+    }
+}
+
+const mpJoinBtn = document.getElementById('new-farm-join-share');
+if (mpJoinBtn) mpJoinBtn.addEventListener('click', async () => {
+    const dir = await mpPickFolder(t('mpPickJoinFolder'));
+    if (!dir) return;
+    const share = mpCore.readShare(dir);
+    if (!share) { await showNotice(t('mpNotAShareTitle'), t('mpNotAShareBody'), true); return; }
+    if (!mpCore.checkSharedSave(dir).manifest) { await showNotice(t('mpNoSaveYetTitle'), t('mpNoSaveYetBody'), true); return; }
+    mpNewFarmShare = { dir, share };
+    newFarmSavePath = '';
+    document.querySelectorAll('#new-farm-saves .save-choice').forEach(b => b.classList.remove('is-selected'));
+    if (newFarmMapInput && share.mapTitle) newFarmMapInput.value = share.mapTitle;
+    if (newFarmInput && !newFarmInput.value.trim() && share.saveName) newFarmInput.value = share.saveName;
+    mpRenderNewFarmShare();
+});
+
+// The new farm window: a save picked from the list drops the shared folder.
+const mpNewFarmSaves = document.getElementById('new-farm-saves');
+if (mpNewFarmSaves) mpNewFarmSaves.addEventListener('click', e => {
+    if (e.target.closest('.save-choice')) { mpNewFarmShare = null; mpRenderNewFarmShare(); }
+});
+
+// Called by renderer.js while it makes the new farm. -> true when it joins a share.
+function mpApplyNewFarmShare(newFarm) {
+    if (!mpNewFarmShare) return false;
+    newFarm.shareDir = mpNewFarmShare.dir;
+    newFarm.saveSource = 'shared';
+    newFarm.saveGamePath = mpCore.sharedSavePath(mpNewFarmShare.dir);
+    mpNewFarmShare = null;
+    mpRenderNewFarmShare();
+    return true;
+}
+
+function mpResetNewFarmShare() {
+    mpNewFarmShare = null;
+    mpRenderNewFarmShare();
+}
+
+// After a joined farm opens: pick the farm of the game, then take the plan.
+async function mpAfterJoin(farmId) {
+    const farm = getAllFarms().find(f => f.id === farmId);
+    if (!farm) return;
+    resolveGameFarmId(farm);
+    if (await confirmGameFarm(farm)) saveFarmData(farm, { touch: false, undo: false });
+    const fresh = getAllFarms().find(f => f.id === farmId);
+    const state = mpReadState(fresh);
+    state.pendingJoin = 'pull';
+    mpWriteState(fresh, state);
+    await mpSyncPlan(fresh);
+    openPlanner(farmId);
+}
+
+// --- Guide -------------------------------------------------------------------
+
+function mpShowGuide(tab = 'host') {
+    const tabs = [
+        { id: 'host', icon: 'fa-house-signal', title: t('mpGuideHostTab'), steps: ['mpGuideHost1', 'mpGuideHost2', 'mpGuideHost3', 'mpGuideHost4'], note: 'mpGuideHostNote' },
+        { id: 'player', icon: 'fa-user-group', title: t('mpGuidePlayerTab'), steps: ['mpGuidePlayer1', 'mpGuidePlayer2', 'mpGuidePlayer3', 'mpGuidePlayer4'], note: 'mpGuidePlayerNote' },
+        { id: 'server', icon: 'fa-server', title: t('mpGuideServerTab'), steps: ['mpGuideServer1', 'mpGuideServer2', 'mpGuideServer3', 'mpGuideServer4'], note: 'mpGuideServerNote' }
+    ];
+    const faq = ['mpFaqStale', 'mpFaqConflict', 'mpFaqSeparate', 'mpFaqLive', 'mpFaqSafe'];
+    const html = `<p>${escapeHtml(t('mpGuideIntro'))}</p>
+        <div class="mp-guide-tabs" role="tablist">${tabs.map(x => `<button type="button" class="settings-tab${x.id === tab ? ' is-active' : ''}" data-mp-guide="${x.id}"><i class="fa-solid ${x.icon}" aria-hidden="true"></i> ${escapeHtml(x.title)}</button>`).join('')}</div>
+        ${tabs.map(x => `<section class="mp-guide-panel" data-mp-guide-panel="${x.id}" ${x.id === tab ? '' : 'hidden'}>
+            <ol class="mp-guide-steps">${x.steps.map(k => `<li>${escapeHtml(t(k))}</li>`).join('')}</ol>
+            <p class="settings-hint">${escapeHtml(t(x.note))}</p></section>`).join('')}
+        <h4 class="mp-guide-faq-title">${escapeHtml(t('mpFaqTitle'))}</h4>
+        ${faq.map(k => `<details class="mp-guide-faq"><summary>${escapeHtml(t(k + 'Q'))}</summary><p>${escapeHtml(t(k + 'A'))}</p></details>`).join('')}`;
+    const done = showDialog({ title: t('mpGuideTitle'), bodyHtml: html, confirmText: t('close'), icon: 'fa-people-group' });
+    const box = document.getElementById('app-dialog-html');
+    if (box) box.querySelectorAll('[data-mp-guide]').forEach(b => b.addEventListener('click', () => {
+        box.querySelectorAll('[data-mp-guide]').forEach(x => x.classList.toggle('is-active', x === b));
+        box.querySelectorAll('[data-mp-guide-panel]').forEach(p => { p.hidden = p.dataset.mpGuidePanel !== b.dataset.mpGuide; });
+    }));
+    return done;
+}
+
+const mpGuideStartBtn = document.getElementById('mp-guide-start-btn');
+if (mpGuideStartBtn) mpGuideStartBtn.addEventListener('click', () => mpShowGuide('player'));
+const mpGuideNewFarmBtn = document.getElementById('new-farm-mp-guide');
+if (mpGuideNewFarmBtn) mpGuideNewFarmBtn.addEventListener('click', () => mpShowGuide('player'));
+
+// --- FTP (rented server) -----------------------------------------------------
+// The save of a rented server (G-Portal, Nitrado…) is fetched into
+// <data>/remote-saves/<farm id>/savegame. Only LIST and RETR: nothing is sent
+// to the server and nothing on it is changed. The password is kept encrypted
+// with Windows' DPAPI (safeStorage, main process) and stays on this computer.
+
+// Network layer, swapped for a fake by the tests.
+let mpFtpNet = {
+    async connect(cfg) {
+        const ftp = require('basic-ftp');
+        const client = new ftp.Client(30000);
+        await client.access({ host: cfg.host, port: cfg.port || 21, user: cfg.user, password: cfg.password, secure: !!cfg.secure });
+        return {
+            list: dir => client.list(dir),
+            download: (remote, local) => client.downloadTo(local, remote),
+            close: () => client.close()
+        };
+    }
+};
+
+function mpFtpLocalDir(farm) {
+    return path.join(appDataDir, 'remote-saves', String(farm.id), 'savegame');
+}
+
+async function mpFtpPassword(farm) {
+    if (!farm.ftp || !farm.ftp.pass) return '';
+    try { return await ipcRenderer.invoke('mp-decrypt', farm.ftp.pass); } catch (e) { return ''; }
+}
+
+function mpFtpJoin(dir, name) {
+    return (String(dir || '/').replace(/\/+$/, '') || '') + '/' + name;
+}
+
+// Downloads the save's files that changed. -> { copied: [names] }.
+async function mpFtpFetch(cfg, localDir) {
+    const conn = await mpFtpNet.connect(cfg);
+    try {
+        const list = await conn.list(cfg.dir || '/');
+        const remote = new Map(list.filter(f => !f.isDirectory).map(f => [f.name, f]));
+        if (!remote.has('careerSavegame.xml')) throw new Error(t('mpFtpNoSaveHere').replace('{dir}', cfg.dir || '/'));
+        fs.mkdirSync(localDir, { recursive: true });
+        const indexFile = path.join(localDir, '..', 'ftp-index.json');
+        let index = {};
+        try { index = JSON.parse(fs.readFileSync(indexFile, 'utf-8')); } catch (e) { /* first fetch */ }
+        const stamp = f => `${f.size}|${f.rawModifiedAt || (f.modifiedAt && f.modifiedAt.toISOString && f.modifiedAt.toISOString()) || ''}`;
+        const copied = [];
+        for (const name of mpCore.SHARED_SAVE_FILES) {
+            const f = remote.get(name);
+            const local = path.join(localDir, name);
+            if (!f) { try { fs.unlinkSync(local); delete index[name]; } catch (e) { /* not there */ } continue; }
+            if (index[name] === stamp(f) && fs.existsSync(local)) continue;
+            const tmp = local + '.download';
+            await conn.download(mpFtpJoin(cfg.dir, name), tmp);
+            fs.renameSync(tmp, local);
+            index[name] = stamp(f);
+            copied.push(name);
+        }
+        fs.writeFileSync(indexFile, JSON.stringify(index), 'utf-8');
+        return { copied };
+    } finally {
+        try { conn.close(); } catch (e) { /* closed */ }
+    }
+}
+
+async function mpFtpMaybeFetch(farm) {
+    if (mpFtpRunning) return;
+    const every = Math.max(MP_FTP_MIN_MINUTES, parseInt(farm.ftp.minutes, 10) || MP_FTP_DEFAULT_MINUTES) * 60000;
+    if (Date.now() - (mpFtpLast[farm.id] || 0) < every) return;
+    await mpFtpFetchNow(farm, { quiet: true });
+}
+
+async function mpFtpFetchNow(farm, { quiet = false } = {}) {
+    if (mpFtpRunning || !farm.ftp) return null;
+    mpFtpRunning = true;
+    mpFtpLast[farm.id] = Date.now();
+    try {
+        const cfg = { ...farm.ftp, password: await mpFtpPassword(farm) };
+        const res = await mpFtpFetch(cfg, mpFtpLocalDir(farm));
+        mpSetStatus(farm, { error: null, ftpAt: new Date().toISOString(), ftpCopied: res.copied.length });
+        if (!quiet) showAutoSyncToast(res.copied.length ? t('mpFtpFetched').replace('{n}', res.copied.length) : t('mpFtpNothingNew'), 3000);
+        return res;
+    } catch (e) {
+        mpSetStatus(farm, { error: 'ftp', errorText: e.message });
+        if (!quiet) showNotice(t('noticeErrorTitle'), t('mpErrorFtp').replace('{error}', e.message), true);
+        return null;
+    } finally {
+        mpFtpRunning = false;
+        const box = document.getElementById('mp-settings');
+        if (box && box.offsetParent && farm.id === currentFarmId) mpRenderSettings(getCurrentFarm());
+    }
+}
+
+function mpFtpSettingsHtml(farm) {
+    const f = (farm && farm.ftp) || {};
+    const s = (farm && mpStatus[farm.id]) || {};
+    const field = (id, label, value, type = 'text', extra = '') => `<label class="settings-field"><span>${escapeHtml(t(label))}</span><input type="${type}" id="${id}" value="${escapeHtml(value == null ? '' : String(value))}" ${extra}></label>`;
+    return `<details class="mp-ftp" ${f.host ? 'open' : ''}>
+        <summary><i class="fa-solid fa-server" aria-hidden="true"></i> ${escapeHtml(t('mpFtpTitle'))}</summary>
+        <p class="settings-hint">${escapeHtml(t('mpFtpIntro'))}</p>
+        <div class="settings-grid">
+            ${field('mp-ftp-host', 'mpFtpHost', f.host, 'text', 'placeholder="ftp.example.com" spellcheck="false"')}
+            ${field('mp-ftp-port', 'mpFtpPort', f.port || 21, 'number', 'min="1" max="65535"')}
+            ${field('mp-ftp-user', 'mpFtpUser', f.user, 'text', 'spellcheck="false" autocomplete="off"')}
+            ${field('mp-ftp-pass', 'mpFtpPass', '', 'password', `autocomplete="off" placeholder="${escapeHtml(f.pass ? t('mpFtpPassKept') : '')}"`)}
+            ${field('mp-ftp-dir', 'mpFtpDir', f.dir || '/', 'text', 'spellcheck="false"')}
+            ${field('mp-ftp-minutes', 'mpFtpMinutes', f.minutes || MP_FTP_DEFAULT_MINUTES, 'number', `min="${MP_FTP_MIN_MINUTES}" max="120"`)}
+        </div>
+        <label class="settings-check"><input type="checkbox" id="mp-ftp-secure" ${f.secure ? 'checked' : ''}><span><span>${escapeHtml(t('mpFtpSecure'))}</span><small>${escapeHtml(t('mpFtpSecureHint'))}</small></span></label>
+        <div id="mp-ftp-found" class="mp-ftp-found-list"></div>
+        <div class="mp-actions">
+            <button type="button" class="settings-btn mp-btn-quiet" id="mp-ftp-test">${escapeHtml(t('mpFtpTest'))}</button>
+            <button type="button" class="settings-btn" id="mp-ftp-save">${escapeHtml(t('mpFtpSave'))}</button>
+            ${f.host ? `<button type="button" class="settings-btn mp-btn-quiet" id="mp-ftp-fetch">${escapeHtml(t('mpFtpFetchNow'))}</button>
+            <button type="button" class="settings-btn mp-btn-quiet" id="mp-ftp-remove">${escapeHtml(t('mpFtpRemove'))}</button>` : ''}
+        </div>
+        ${f.host ? `<p class="settings-hint">${escapeHtml(s.ftpAt ? t('mpHintFtp').replace('{ago}', mpAgo(s.ftpAt)) : t('mpFtpNotYet'))}</p>` : ''}
+        <p class="settings-hint">${escapeHtml(t('mpFtpPrivacy'))}</p>
+    </details>`;
+}
+
+function mpFtpFormValues() {
+    const v = id => { const el = document.getElementById(id); return el ? el.value.trim() : ''; };
+    const secure = document.getElementById('mp-ftp-secure');
+    return {
+        host: v('mp-ftp-host').replace(/^s?ftps?:\/\//i, '').replace(/\/.*$/, ''),
+        port: parseInt(v('mp-ftp-port'), 10) || 21,
+        user: v('mp-ftp-user'),
+        password: document.getElementById('mp-ftp-pass') ? document.getElementById('mp-ftp-pass').value : '',
+        dir: v('mp-ftp-dir') || '/',
+        minutes: Math.max(MP_FTP_MIN_MINUTES, parseInt(v('mp-ftp-minutes'), 10) || MP_FTP_DEFAULT_MINUTES),
+        secure: !!(secure && secure.checked)
+    };
+}
+
+// Folders holding a careerSavegame.xml, up to three levels below the start.
+async function mpFtpFindSaves(conn, start, depth = 3, out = [], budget = { dirs: 40 }) {
+    if (budget.dirs-- <= 0) return out;
+    let list;
+    try { list = await conn.list(start); } catch (e) { return out; }
+    if (list.some(f => !f.isDirectory && f.name === 'careerSavegame.xml')) out.push(start);
+    if (depth <= 0) return out;
+    const dirs = list.filter(f => f.isDirectory && !f.name.startsWith('.'))
+        .sort((a, b) => (/savegame|profile/i.test(b.name) ? 1 : 0) - (/savegame|profile/i.test(a.name) ? 1 : 0));
+    for (const d of dirs) {
+        if (out.length >= 10) break;
+        await mpFtpFindSaves(conn, mpFtpJoin(start, d.name), depth - 1, out, budget);
+    }
+    return out;
+}
+
+async function mpFtpTestFromForm() {
+    const farm = getCurrentFarm();
+    const cfg = mpFtpFormValues();
+    if (!cfg.password && farm && farm.ftp && farm.ftp.host === cfg.host) cfg.password = await mpFtpPassword(farm);
+    const box = document.getElementById('mp-ftp-found');
+    if (box) box.innerHTML = `<p class="settings-hint">${escapeHtml(t('mpFtpTesting'))}</p>`;
+    let conn;
+    try {
+        conn = await mpFtpNet.connect(cfg);
+        const found = await mpFtpFindSaves(conn, cfg.dir || '/');
+        if (!box) return;
+        box.innerHTML = found.length
+            ? `<p class="settings-hint">${escapeHtml(t('mpFtpFound'))}</p>${found.map(d => `<button type="button" class="save-choice mp-ftp-found" data-dir="${escapeHtml(d)}"><span class="save-choice-title">${escapeHtml(d)}</span></button>`).join('')}`
+            : `<p class="settings-hint">${escapeHtml(t('mpFtpNoneFound'))}</p>`;
+    } catch (e) {
+        if (box) box.innerHTML = `<p class="settings-hint is-error">${escapeHtml(t('mpErrorFtp').replace('{error}', e.message))}</p>`;
+    } finally {
+        if (conn) try { conn.close(); } catch (e) { /* closed */ }
+    }
+}
+
+async function mpFtpSaveFromForm() {
+    const farm = getCurrentFarm();
+    if (!farm) return;
+    const cfg = mpFtpFormValues();
+    if (!cfg.host || !cfg.user) { await showNotice(t('noticeErrorTitle'), t('mpFtpMissing'), true); return; }
+    const old = farm.ftp || {};
+    const ftpCfg = { host: cfg.host, port: cfg.port, user: cfg.user, dir: cfg.dir, minutes: cfg.minutes, secure: cfg.secure };
+    if (cfg.password) {
+        try { ftpCfg.pass = await ipcRenderer.invoke('mp-encrypt', cfg.password); }
+        catch (e) { await showNotice(t('noticeErrorTitle'), t('mpFtpNoEncrypt'), true); return; }
+    } else if (old.pass && old.host === cfg.host && old.user === cfg.user) ftpCfg.pass = old.pass;
+    farm.ftp = ftpCfg;
+    // The farm reads the fetched copy from now on (unless it plays from the share).
+    if (mpRole(farm) !== 'player') {
+        farm.saveSource = 'ftp';
+        farm.saveGamePath = path.join(mpFtpLocalDir(farm), 'careerSavegame.xml');
+    }
+    saveFarmData(farm, { touch: false, undo: false });
+    const res = await mpFtpFetchNow(farm);
+    if (res) {
+        const fresh = getCurrentFarm();
+        resolveGameFarmId(fresh);
+        if (await confirmGameFarm(fresh)) saveFarmData(fresh, { touch: false, undo: false });
+        openPlanner(fresh.id);
+    }
+    mpRenderSettings(getCurrentFarm());
+}
+
+async function mpFtpRemove(farm) {
+    const ok = await showConfirm({ title: t('mpFtpRemove'), body: t('mpFtpRemoveBody'), confirmText: t('confirm') });
+    if (!ok) return;
+    delete farm.ftp;
+    if (farm.saveSource === 'ftp') delete farm.saveSource;   // keeps the last copy as its save
+    saveFarmData(farm, { touch: false, undo: false });
+    delete mpFtpLast[farm.id];
+    mpRenderSettings(getCurrentFarm());
+    mpRenderBadge();
+}

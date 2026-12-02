@@ -21,9 +21,29 @@ function attr(tag, name) {
     return m ? m[1] : null;
 }
 
-// <savegameN>/careerSavegame.xml -> <FarmingSimulator2025>
+// This computer's <FarmingSimulator2025> folder, set by renderer.js
+// (Documents\My Games\FarmingSimulator2025 next to the farms' folder).
+let defaultGameDir = null;
+function setDefaultGameDir(dir) {
+    defaultGameDir = dir || null;
+    cache.clear();
+}
+
+// A save that lies in a game folder (<FarmingSimulator2025>/savegameN). The
+// copies the app makes for multiplayer are in folders named otherwise
+// (<share>/save, <data>/remote-saves/<farm>/savegame).
+function isInGameDir(saveGamePath) {
+    return !!saveGamePath && /^savegame\d+$/i.test(path.basename(path.dirname(saveGamePath)));
+}
+
+// <savegameN>/careerSavegame.xml -> <FarmingSimulator2025>. A copy of a save
+// kept elsewhere (a multiplayer host's save in a shared folder, one fetched
+// over FTP) has no game folder around it: its mods are the ones the game
+// downloaded into this computer's own game folder, so that one stands in.
 function gameDirForSave(saveGamePath) {
-    return saveGamePath ? path.dirname(path.dirname(saveGamePath)) : null;
+    if (!saveGamePath) return null;
+    if (defaultGameDir && !isInGameDir(saveGamePath)) return defaultGameDir;
+    return path.dirname(path.dirname(saveGamePath));
 }
 
 function overrideDir(gameDir) {
@@ -118,4 +138,4 @@ function locateMod(saveGamePath, modName) {
     return modsDirsForSave(saveGamePath).find(dir => hasMod(dir, modName)) || null;
 }
 
-module.exports = { modsDirsForSave, primaryModsDir, locateMod, modAssistantFolders, overrideDir, activeModsOfSave, hasMod, setLibraryDirs, clearModsDirCache };
+module.exports = { gameDirForSave, setDefaultGameDir, isInGameDir, modsDirsForSave, primaryModsDir, locateMod, modAssistantFolders, overrideDir, activeModsOfSave, hasMod, setLibraryDirs, clearModsDirCache };

@@ -2,6 +2,18 @@
 
 All notable changes to Farmer Planner. Installers for every version are on the [Releases](https://github.com/WiktorParylak/farmer-planner/releases) page.
 
+## 0.11.5 — unreleased
+
+**New**
+- **Multiplayer without sending files**: in multiplayer only the host has the save, so the other players had to be sent its files. Now the host shares the farm through a folder everyone syncs, such as OneDrive, Google Drive, Dropbox or Syncthing (*Farm settings → Multiplayer → Share with players*). After every save of the game, the app copies the files it reads there (about 1–5 MB). The other players add the farm with *Add farm → Join a farm other players share*, and their planner refreshes when the host saves. A copy the cloud hasn't brought over whole yet is not read: a manifest written last lists every file's hash. A badge next to the farm's name shows how old the save is, who sent it, and when something is on its way or wrong. Mods are taken from each player's own game folder. Live data from Farmer Planner Link only works on the host's computer.
+- **One plan for everyone**: the shared folder also carries the plan: fields, seasons, notes, crop and animal settings. Your changes go to the others within seconds, and theirs come to you, with a note who changed it. Changes to different things merge by themselves, field by field. When two players changed the very same thing, the app asks whose version stays and keeps the other one in the folder (*plans → conflicts*), as well as the last 20 versions (*plans → history*). In a save with several farms, each farm of the game has its own plan. What belongs to one computer (where its save is, auto-sync, the FTP login) is never shared.
+- **Rented server over FTP**: for a server rented from G-Portal, Nitrado and the like, the app fetches the save itself every few minutes (*Farm settings → Multiplayer → Rented server (FTP)*). *Test connection* finds the server's savegame folders. It only lists and downloads, and only the files that changed; nothing is ever sent to the server. The password is encrypted by Windows (DPAPI) and is left out of farm backups, the shared folder and diagnostics files. With *Share with players* as well, one player fetches and everyone else joins the folder.
+- **Guide to playing together**: *Playing together?* on the start screen, in the new farm window and in the Multiplayer tab opens a step-by-step guide for the host, the other players and a rented server, with answers to the usual questions (an old day, two people changing the plan, separate farms, live data, safety).
+
+**Changed**
+- A save kept outside the game's folder (a shared copy, a fetched one, or one you copied yourself) now takes its mods, currency and game settings from this computer's game folder instead of the folder above the save.
+- Auto-sync now also notices changes in the Precision Farming soil maps and the other save files the app reads, not only the main XML files.
+
 ## 0.11.4 — 2026-11-29
 
 **New**

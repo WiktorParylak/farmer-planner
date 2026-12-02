@@ -52,6 +52,7 @@
                             <button type="button" class="add-farm-btn" data-i18n="addFarm">ADD FARM +</button>
                         </div>
                         <button type="button" id="import-backup-btn" class="import-backup-link" data-i18n="importBackup">IMPORT BACKUP</button>
+                        <button type="button" id="mp-guide-start-btn" class="import-backup-link" data-i18n="mpStartLink">PLAYING TOGETHER?</button>
                     </div>
                 </div>
                 <div class="start-tools">
@@ -119,6 +120,7 @@
             <div class="planner-header">
                 <h1 id="planner-farm-name" class="save-name"></h1>
                 <span id="live-link-badge" class="live-link-badge" role="status" hidden></span>
+                <button type="button" id="mp-badge" class="mp-badge" hidden></button>
                 <div class="header-info">
                     <div class="balance">
                         <h3 class="balance-label" data-i18n="balance">BALANCE</h3>
@@ -297,6 +299,7 @@
                 <div class="settings-tabs" role="tablist">
                     <button type="button" class="settings-tab" data-tab="save" data-i18n="settingsGroupSave">Savegame</button>
                     <button type="button" class="settings-tab" data-tab="planner" data-i18n="settingsGroupPlanner">Planner</button>
+                    <button type="button" class="settings-tab" data-tab="multiplayer" data-i18n="settingsTabMultiplayer">Multiplayer</button>
                     <button type="button" class="settings-tab" data-tab="mods" data-i18n="settingsTabMods">Mods</button>
                     <button type="button" class="settings-tab" data-tab="rates" data-i18n="settingsTabRates">Rates</button>
                     <button type="button" class="settings-tab" data-tab="advanced" data-i18n="settingsTabAdvanced">Advanced</button>
@@ -332,6 +335,11 @@
                         <span><span data-i18n="farmlandAreaLabel">Also show whole land plot area (farmland), not just the field</span>
                             <small data-i18n="farmlandAreaHint">Counted from the map like the game does (field plus margins); needs the savegame and the map mod.</small></span>
                     </label>
+                </section>
+
+                <section class="settings-group" data-settings-tab="multiplayer">
+                    <h4 data-i18n="mpSettingsTitle">Multiplayer</h4>
+                    <div id="mp-settings" class="mp-settings"></div>
                 </section>
 
                 <section class="settings-group" data-settings-tab="planner">
@@ -569,6 +577,14 @@
                 <input type="text" id="new-farm-map" data-i18n-placeholder="farmMapPlaceholder" placeholder="e.g. Solek, Zielonka, Riverbend">
                 <span class="modal-field-label" data-i18n="newFarmSaveLabel">Savegame:</span>
                 <div id="new-farm-saves" class="new-farm-saves"></div>
+                <div class="new-farm-join">
+                    <button type="button" id="new-farm-join-share" class="save-choice new-farm-join-btn">
+                        <span class="save-choice-title"><i class="fa-solid fa-people-group" aria-hidden="true"></i> <span data-i18n="mpJoinBtn">Join a farm other players share</span></span>
+                        <span class="save-choice-sub" data-i18n="mpJoinHint">Multiplayer: pick the shared folder the host set up</span>
+                    </button>
+                    <p id="new-farm-share-info" class="settings-hint" hidden></p>
+                    <button type="button" id="new-farm-mp-guide" class="import-backup-link new-farm-guide-link" data-i18n="mpGuideBtn">How does playing together work?</button>
+                </div>
                 <div class="modal-buttons">
                     <button id="cancel-btn" data-i18n="cancel">Cancel</button>
                     <button id="confirm-btn" data-i18n="add">Add</button>
@@ -766,6 +782,7 @@
     <script src="crop-generator.js"></script>
     <script src="today.js"></script>
     <script src="live-link.js"></script>
+    <script src="multiplayer.js"></script>
     <script src="tramlines.js"></script>
     <script src="map-scale.js"></script>
     <script src="mod-manager.js"></script>

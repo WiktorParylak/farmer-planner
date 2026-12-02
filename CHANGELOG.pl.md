@@ -2,6 +2,18 @@
 
 Polska wersja listy zmian, pokazywana w aplikacji w oknie „Co nowego”. Wersje, których tu nie ma, aplikacja pokazuje po angielsku z `CHANGELOG.md`.
 
+## 0.11.5 — unreleased
+
+**Nowe**
+- **Gra wieloosobowa bez przesyłania plików**: w grze wieloosobowej zapis ma tylko host, więc pozostałym trzeba było przesyłać jego pliki. Teraz host udostępnia farmę przez folder, który wszyscy synchronizują, np. OneDrive, Google Drive, Dropbox albo Syncthing (*Ustawienia farmy → Gra wieloosobowa → Udostępnij graczom*). Po każdym zapisie gry planer kopiuje tam pliki, które czyta (ok. 1–5 MB). Pozostali gracze dodają farmę przez *Dodaj farmę → Dołącz do wspólnej farmy*, a ich planer odświeża się, gdy host zapisze grę. Kopia, której chmura nie ściągnęła jeszcze w całości, nie jest czytana: manifest zapisywany na końcu zawiera skrót każdego pliku. Plakietka obok nazwy farmy pokazuje, jak stary jest zapis i kto go wysłał, oraz informuje, gdy coś jest w drodze albo nie działa. Mody są brane z folderu gry każdego gracza. Dane na żywo z Farmer Planner Link działają tylko na komputerze hosta.
+- **Jeden plan dla wszystkich**: wspólny folder przenosi też plan: pola, sezony, notatki, ustawienia upraw i zwierząt. Twoje zmiany trafiają do pozostałych w kilka sekund, a ich zmiany do ciebie, z informacją, kto zmienił. Zmiany w różnych rzeczach łączą się same, pole po polu. Gdy dwie osoby zmieniły dokładnie to samo, planer pyta, czyja wersja zostaje, a drugą zachowuje w folderze (*plans → conflicts*), podobnie jak 20 ostatnich wersji (*plans → history*). W zapisie z kilkoma farmami każda farma z gry ma osobny plan. To, co należy do jednego komputera (gdzie jest jego zapis, automatyczna synchronizacja, dane FTP), nigdy nie jest udostępniane.
+- **Wynajęty serwer przez FTP**: dla serwera wynajętego w G-Portal, Nitrado itp. planer sam pobiera zapis co kilka minut (*Ustawienia farmy → Gra wieloosobowa → Wynajęty serwer (FTP)*). *Sprawdź połączenie* znajduje foldery zapisów na serwerze. Planer tylko wyświetla listę i pobiera, i to tylko zmienione pliki; nic nie jest wysyłane na serwer. Hasło jest szyfrowane przez Windows (DPAPI) i nie trafia do kopii zapasowych farmy, wspólnego folderu ani plików diagnostycznych. Jeśli dodatkowo kliknie się *Udostępnij graczom*, jedna osoba pobiera zapis, a wszyscy pozostali dołączają do folderu.
+- **Przewodnik po grze w kilka osób**: *Gracie razem?* na ekranie startowym, w oknie nowej farmy i w zakładce Gra wieloosobowa otwiera przewodnik krok po kroku dla hosta, pozostałych graczy i wynajętego serwera, z odpowiedziami na typowe pytania (stary dzień, dwie osoby zmieniające plan, osobne farmy, dane na żywo, bezpieczeństwo).
+
+**Zmiany**
+- Zapis trzymany poza folderem gry (wspólna kopia, pobrana albo skopiowana ręcznie) bierze teraz mody, walutę i ustawienia gry z folderu gry tego komputera, a nie z folderu nad zapisem.
+- Automatyczna synchronizacja zauważa teraz także zmiany w mapach gleby Precision Farming i pozostałych plikach zapisu, które czyta planer, a nie tylko w głównych plikach XML.
+
 ## 0.11.4 — 2026-11-29
 
 **Nowe**

@@ -14129,3 +14129,70 @@ button.mm-badge {
 @media (prefers-reduced-motion: reduce) {
   #fp-tooltip { transition: none; transform: none; }
 }
+
+/* ========================================================= */
+/* MULTIPLAYER (multiplayer.js)                               */
+/* ========================================================= */
+/* Next to the live badge in the planner header; the one shown last keeps the
+   auto margin that holds both by the farm name. */
+.live-link-badge:has(+ .mp-badge:not([hidden])) { margin-right: 0; }
+.mp-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 auto 0 8px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(63, 107, 68, 0.4);
+  background: var(--color-primary-soft);
+  color: var(--color-primary-dark);
+  font: inherit;
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.live-link-badge[hidden] + .mp-badge { margin-left: 16px; }
+.mp-badge[hidden] { display: none; }
+.mp-badge.is-warn {
+  border-color: rgba(176, 106, 40, 0.45);
+  background: #fbf1e4;
+  color: #8a4f17;
+}
+.mp-badge:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+
+.mp-settings { display: flex; flex-direction: column; gap: 12px; }
+.mp-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.mp-btn-quiet { background: transparent; }
+.mp-status {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 14px;
+  margin: 0;
+  font-size: var(--fs-sm);
+}
+.mp-status dt { color: var(--color-ink-soft); font-weight: 600; }
+.mp-status dd { margin: 0; overflow-wrap: anywhere; }
+.mp-ftp {
+  border-top: 1px solid var(--color-border);
+  padding-top: 10px;
+}
+.mp-ftp > summary { cursor: pointer; font-weight: 700; }
+.mp-ftp[open] > summary { margin-bottom: 8px; }
+.mp-ftp-found-list { display: flex; flex-direction: column; gap: 6px; }
+.mp-ftp-found-list .is-error { color: #a33a2a; }
+
+.new-farm-join { display: flex; flex-direction: column; align-items: stretch; gap: 6px; margin-top: 8px; }
+.new-farm-join-btn { width: 100%; }
+.new-farm-join-btn.is-selected { border-color: var(--color-primary); background: var(--color-primary-soft); }
+.new-farm-guide-link { align-self: flex-start; }
+
+.mp-conflict-list { margin: 6px 0 10px; padding-left: 20px; }
+.mp-guide-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 6px; }
+.mp-guide-steps { margin: 8px 0; padding-left: 22px; display: flex; flex-direction: column; gap: 6px; line-height: 1.45; }
+.mp-guide-faq-title { margin: 14px 0 6px; }
+.mp-guide-faq { border-top: 1px solid var(--color-border); padding: 6px 0; }
+.mp-guide-faq > summary { cursor: pointer; font-weight: 600; }
+.mp-guide-faq > p { margin: 6px 0 2px; line-height: 1.45; }

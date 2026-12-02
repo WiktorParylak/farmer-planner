@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, safeStorage } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const DiscordPresence = require('./discord-presence');
@@ -85,6 +85,17 @@ ipcMain.handle('trash-farm-folder', async (event, folderName) => {
 ipcMain.handle('open-farm-folder', (event, folderName) => {
   const p = farmFolderPath(folderName);
   return p && fs.existsSync(p) ? shell.openPath(p) : null;
+});
+
+// Multiplayer: the password of a rented server's FTP, kept encrypted with
+// Windows' DPAPI (only this Windows user on this computer can read it back).
+ipcMain.handle('mp-encrypt', (event, text) => {
+  if (!safeStorage.isEncryptionAvailable()) throw new Error('encryption unavailable');
+  return safeStorage.encryptString(String(text)).toString('base64');
+});
+ipcMain.handle('mp-decrypt', (event, b64) => {
+  if (!b64 || !safeStorage.isEncryptionAvailable()) return '';
+  try { return safeStorage.decryptString(Buffer.from(String(b64), 'base64')); } catch (e) { return ''; }
 });
 
 ipcMain.on('get-app-version', (event) => {

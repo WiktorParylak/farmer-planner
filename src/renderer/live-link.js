@@ -44,6 +44,9 @@ let liveLinkCareerCache = { key: null, title: '' };
 // modSettings/FS25_FarmerPlannerLink/savegame<N> of the farm's save, or null.
 function liveLinkDir(farm) {
     if (!farm || !farm.saveGamePath) return null;
+    // A copy of a save (multiplayer, shared folder or FTP) has no modSettings
+    // beside it: live data only works where the game itself runs the save.
+    if (!require('./mod-locator').isInGameDir(farm.saveGamePath)) return null;
     const saveDir = path.dirname(farm.saveGamePath);
     return path.join(path.dirname(saveDir), 'modSettings', LIVE_LINK_MOD, path.basename(saveDir));
 }
