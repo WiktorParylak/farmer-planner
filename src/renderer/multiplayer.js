@@ -452,12 +452,14 @@ function mpRenderSettings(farm) {
     if (!role) {
         share = `<p class="settings-hint">${escapeHtml(t('mpIntro'))}</p>
             <div class="mp-actions">
-                <button type="button" class="settings-btn" id="mp-share-btn" ${farm && farm.saveGamePath ? '' : 'disabled'}><i class="fa-solid fa-share-nodes" aria-hidden="true"></i> ${escapeHtml(t('mpShareBtn'))}</button>
                 <button type="button" class="settings-btn" id="mp-room-create-btn" ${farm && farm.saveGamePath ? '' : 'disabled'}><i class="fa-solid fa-door-open" aria-hidden="true"></i> ${escapeHtml(t('mpRoomCreateBtn'))}</button>
                 <button type="button" class="settings-btn mp-btn-quiet" id="mp-guide-btn"><i class="fa-solid fa-circle-question" aria-hidden="true"></i> ${escapeHtml(t('mpGuideBtn'))}</button>
             </div>
-            <p class="settings-hint">${escapeHtml(t('mpRoomIntro'))}</p>
-            ${farm && farm.saveGamePath ? '' : `<p class="settings-hint">${escapeHtml(t('mpShareNeedsSave'))}</p>`}`;
+            ${farm && farm.saveGamePath ? '' : `<p class="settings-hint">${escapeHtml(t('mpShareNeedsSave'))}</p>`}
+            <p class="settings-hint mp-folder-alt">${escapeHtml(t('mpFolderIntro'))}</p>
+            <div class="mp-actions">
+                <button type="button" class="settings-btn mp-btn-quiet" id="mp-share-btn" ${farm && farm.saveGamePath ? '' : 'disabled'}><i class="fa-solid fa-folder-open" aria-hidden="true"></i> ${escapeHtml(t('mpShareBtn'))}</button>
+            </div>`;
     } else if (farm.room) {
         share = mpRoomSettingsHtml(farm, role, s);
     } else {
@@ -677,11 +679,11 @@ async function mpAfterJoin(farmId) {
 
 // --- Guide -------------------------------------------------------------------
 
-function mpShowGuide(tab = 'host') {
+function mpShowGuide(tab = 'room') {
     const tabs = [
-        { id: 'host', icon: 'fa-house-signal', title: t('mpGuideHostTab'), steps: ['mpGuideHost1', 'mpGuideHost2', 'mpGuideHost3', 'mpGuideHost4'], note: 'mpGuideHostNote' },
-        { id: 'player', icon: 'fa-user-group', title: t('mpGuidePlayerTab'), steps: ['mpGuidePlayer1', 'mpGuidePlayer2', 'mpGuidePlayer3', 'mpGuidePlayer4'], note: 'mpGuidePlayerNote' },
         { id: 'room', icon: 'fa-door-open', title: t('mpGuideRoomTab'), steps: ['mpGuideRoom1', 'mpGuideRoom2', 'mpGuideRoom3', 'mpGuideRoom4'], note: 'mpGuideRoomNote' },
+        { id: 'host', icon: 'fa-folder-open', title: t('mpGuideHostTab'), steps: ['mpGuideHost1', 'mpGuideHost2', 'mpGuideHost3', 'mpGuideHost4'], note: 'mpGuideHostNote' },
+        { id: 'player', icon: 'fa-user-group', title: t('mpGuidePlayerTab'), steps: ['mpGuidePlayer1', 'mpGuidePlayer2', 'mpGuidePlayer3', 'mpGuidePlayer4'], note: 'mpGuidePlayerNote' },
         { id: 'server', icon: 'fa-server', title: t('mpGuideServerTab'), steps: ['mpGuideServer1', 'mpGuideServer2', 'mpGuideServer3', 'mpGuideServer4'], note: 'mpGuideServerNote' }
     ];
     const faq = ['mpFaqStale', 'mpFaqConflict', 'mpFaqSeparate', 'mpFaqLive', 'mpFaqSafe'];
@@ -702,9 +704,9 @@ function mpShowGuide(tab = 'host') {
 }
 
 const mpGuideStartBtn = document.getElementById('mp-guide-start-btn');
-if (mpGuideStartBtn) mpGuideStartBtn.addEventListener('click', () => mpShowGuide('player'));
+if (mpGuideStartBtn) mpGuideStartBtn.addEventListener('click', () => mpShowGuide('room'));
 const mpGuideNewFarmBtn = document.getElementById('new-farm-mp-guide');
-if (mpGuideNewFarmBtn) mpGuideNewFarmBtn.addEventListener('click', () => mpShowGuide('player'));
+if (mpGuideNewFarmBtn) mpGuideNewFarmBtn.addEventListener('click', () => mpShowGuide('room'));
 
 // --- FTP (rented server) -----------------------------------------------------
 // The save of a rented server (G-Portal, Nitrado…) is fetched into

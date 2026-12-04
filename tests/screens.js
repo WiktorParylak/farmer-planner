@@ -51,7 +51,7 @@ const VIEWS = {
     'field-soil-list': `showPlannerView('fieldsoil')`,
     'settings': `document.getElementById('settings-btn').click()`,
     'settings-multiplayer': `document.getElementById('settings-btn').click(); showSettingsTab('multiplayer')`,
-    'multiplayer-guide': `mpShowGuide('host')`,
+    'multiplayer-guide': `mpShowGuide()`,
     // A room as its host sees it (stand-in members, drawn into the settings tab; the farm itself is untouched).
     'settings-room': `document.getElementById('settings-btn').click(); showSettingsTab('multiplayer'); (() => { const farm = { ...getCurrentFarm(), id: 'screen-room', shareDir: 'x', room: { room: 'K7M2QX', memberId: 'a', host: true, name: 'Green Valley coop' } }; const ago = m => new Date(Date.now() - m * 60000).toISOString(); mpRoomMembers['screen-room'] = [{ id: 'a', host: true, online: true, name: 'Anna', me: true, seen: ago(0) }, { id: 'b', host: false, online: true, name: 'Bartek', seen: ago(0) }, { id: 'c', host: false, online: false, name: 'Claudia Neumann-Schäfer', seen: ago(180) }]; document.getElementById('mp-settings').innerHTML = mpRoomSettingsHtml(farm, 'host', { saveAt: ago(4), saveBy: 'Anna', planRev: 3, planBy: 'Bartek', planAt: ago(1), roomOnline: 2 }); delete mpRoomMembers['screen-room']; })()`,
     'room-create': `mpRoomCreate({ ...getCurrentFarm(), saveGamePath: 'none' })`,

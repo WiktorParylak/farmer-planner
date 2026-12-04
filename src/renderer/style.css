@@ -14166,6 +14166,7 @@ button.mm-badge {
 .mp-settings { display: flex; flex-direction: column; gap: 12px; }
 .mp-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .mp-btn-quiet { background: transparent; }
+.mp-settings .mp-folder-alt { margin-top: 6px; }
 .mp-status {
   display: grid;
   grid-template-columns: max-content 1fr;
