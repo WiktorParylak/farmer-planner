@@ -9,6 +9,9 @@
 //            the app copies it into <share>/save after each save of the game;
 //   player - its save IS <share>/save: the save sync reads it once it is whole.
 // Both send and take the plan (plans/<gameFarmId>/) on every tick.
+// A farm in a room on farmerplanner.pl (farm.room, multiplayer-rooms.js) has
+// the same shareDir: the app's own copy of the room, carried to and from the
+// server around each tick.
 // FTP only downloads; nothing is ever sent to the server.
 const mpCore = require('./multiplayer-core');
 
@@ -95,19 +98,22 @@ function mpSaveReady(farm) {
     return true;
 }
 
+// -> true when it copied something into the share.
 function mpHostTick(farm) {
     if (mpHost.farmId !== farm.id) mpHost = { farmId: farm.id, seen: null, pending: null };
     const sig = computeSaveSignature(farm.saveGamePath);
-    if (!sig || sig === mpHost.seen) return;
+    if (!sig || sig === mpHost.seen) return false;
     // The game writes its files one after another: copy once they hold still.
-    if (sig !== mpHost.pending) { mpHost.pending = sig; return; }
+    if (sig !== mpHost.pending) { mpHost.pending = sig; return false; }
     try {
         const res = mpCore.copySaveToShare(path.dirname(farm.saveGamePath), farm.shareDir, { by: mpPlayerName() });
         mpHost.seen = sig;
         mpHost.pending = null;
         mpSetStatus(farm, { error: null, saveAt: res.manifest.at, saveBy: res.manifest.by, saveCopied: res.copied.length });
+        return res.copied.length > 0;
     } catch (e) {
         mpSetStatus(farm, { error: 'copy', errorText: e.message });
+        return false;
     }
 }
 
@@ -154,6 +160,8 @@ function mpRefreshAfterPull(farm, by) {
 }
 
 function mpCanSyncPlan(farm) {
+    // A room's copy that has never met the server yet: nothing to compare with.
+    if (farm.room && !mpCore.readShare(farm.shareDir)) return 'offline';
     if (!farm.shareDir || !fs.existsSync(farm.shareDir)) return 'nofolder';
     // In a save with several farms the plan is the chosen farm's: wait for the choice.
     if (farm.saveGamePath && listSaveFarms(farm.saveGamePath).length > 1 && !farm.gameFarmConfirmed) return 'needfarm';
@@ -358,9 +366,13 @@ async function mpTick() {
     try {
         if (farm.ftp && farm.ftp.host) await mpFtpMaybeFetch(farm);
         if (!farm.shareDir) return;
-        if (mpRole(farm) === 'host' && farm.saveGamePath && fs.existsSync(farm.saveGamePath)) mpHostTick(farm);
+        // A room: what the others sent comes down first, what this tick wrote goes up right after.
+        if (farm.room && (await mpRoomSync(farm)) === 'removed') return;
+        let wrote = false;
+        if (mpRole(farm) === 'host' && farm.saveGamePath && fs.existsSync(farm.saveGamePath)) wrote = mpHostTick(farm);
         if (mpRole(farm) === 'player') mpSaveReady(farm);
-        await mpSyncPlan(farm);
+        const did = await mpSyncPlan(farm);
+        if (farm.room && (wrote || ['push', 'merge', 'conflict', 'repair'].includes(did))) await mpRoomSync(farm, { force: true });
     } catch (e) {
         console.warn('multiplayer', e);
         mpSetStatus(farm, { error: 'sync', errorText: e.message });
@@ -395,6 +407,8 @@ function mpRenderBadge() {
     const s = mpStatus[farm.id] || {};
     let text, hint, warn = false;
     if (s.error) { text = t('mpBadgeError'); hint = t(s.error === 'ftp' ? 'mpErrorFtp' : 'mpErrorSync').replace('{error}', s.errorText || ''); warn = true; }
+    else if (farm.room && s.roomError) { text = t('mpBadgeOffline'); hint = mpRoomErrorText(s.roomError, s.roomErrorText); warn = true; }
+    else if (s.planBlocked === 'offline') { text = t('mpBadgeOffline'); hint = t('mpRoomWaitingFirst'); }
     else if (s.planBlocked === 'nofolder') { text = t('mpBadgeNoFolder'); hint = t('mpNoFolderHint').replace('{dir}', farm.shareDir); warn = true; }
     else if (s.planBlocked === 'needfarm') { text = t('mpBadgeNeedFarm'); hint = t('mpNeedFarmHint'); warn = true; }
     else if (s.conflict) { text = t('mpBadgeConflict'); hint = t('mpConflictPending'); warn = true; }
@@ -402,7 +416,8 @@ function mpRenderBadge() {
     else if (s.saveWaiting) { text = t('mpBadgeWaiting'); hint = t(s.saveWaiting === 'nomanifest' ? 'mpWaitingNoSave' : 'mpWaitingIncomplete'); }
     else {
         text = role ? t(role === 'host' ? 'mpBadgeHost' : 'mpBadgeShared') : t('mpBadgeFtp');
-        if (s.saveAt) text += ' · ' + t('mpBadgeSaveAgo').replace('{ago}', mpAgo(s.saveAt));
+        if (farm.room) text = t('mpBadgeRoom').replace('{room}', mpRooms.formatRoom(farm.room.room)) + (s.roomOnline ? ' · ' + t('mpBadgeOnline').replace('{n}', s.roomOnline) : '');
+        else if (s.saveAt) text += ' · ' + t('mpBadgeSaveAgo').replace('{ago}', mpAgo(s.saveAt));
         hint = [s.saveAt ? t('mpHintSave').replace('{name}', s.saveBy || '?').replace('{ago}', mpAgo(s.saveAt)) : '',
             s.planRev ? t('mpHintPlan').replace('{name}', s.planBy || '?').replace('{ago}', mpAgo(s.planAt)) : '',
             ftp && s.ftpAt ? t('mpHintFtp').replace('{ago}', mpAgo(s.ftpAt)) : ''].filter(Boolean).join('\n');
@@ -438,9 +453,13 @@ function mpRenderSettings(farm) {
         share = `<p class="settings-hint">${escapeHtml(t('mpIntro'))}</p>
             <div class="mp-actions">
                 <button type="button" class="settings-btn" id="mp-share-btn" ${farm && farm.saveGamePath ? '' : 'disabled'}><i class="fa-solid fa-share-nodes" aria-hidden="true"></i> ${escapeHtml(t('mpShareBtn'))}</button>
+                <button type="button" class="settings-btn" id="mp-room-create-btn" ${farm && farm.saveGamePath ? '' : 'disabled'}><i class="fa-solid fa-door-open" aria-hidden="true"></i> ${escapeHtml(t('mpRoomCreateBtn'))}</button>
                 <button type="button" class="settings-btn mp-btn-quiet" id="mp-guide-btn"><i class="fa-solid fa-circle-question" aria-hidden="true"></i> ${escapeHtml(t('mpGuideBtn'))}</button>
             </div>
+            <p class="settings-hint">${escapeHtml(t('mpRoomIntro'))}</p>
             ${farm && farm.saveGamePath ? '' : `<p class="settings-hint">${escapeHtml(t('mpShareNeedsSave'))}</p>`}`;
+    } else if (farm.room) {
+        share = mpRoomSettingsHtml(farm, role, s);
     } else {
         const lines = [
             [t('mpFolderLabel'), farm.shareDir],
@@ -514,6 +533,7 @@ async function mpStartSharing(farm) {
 }
 
 async function mpStopSharing(farm) {
+    if (farm.room) { await mpRoomStop(farm); return; }
     const role = mpRole(farm);
     const ok = await showConfirm({
         title: t(role === 'host' ? 'mpStopSharing' : 'mpLeave'),
@@ -521,6 +541,14 @@ async function mpStopSharing(farm) {
         confirmText: t('confirm')
     });
     if (!ok) return;
+    mpDetachShare(farm);
+}
+
+// The farm goes on alone: a player keeps the last copy of the save it had.
+// A room's local copy goes with it.
+function mpDetachShare(farm) {
+    const role = mpRole(farm);
+    const roomDir = farm.room ? farm.shareDir : null;
     if (role === 'player') {
         // The farm keeps its plan and its last copy of the save, as a farm of its own.
         const keep = path.join(farmDir(farm), 'last-shared-save');
@@ -532,8 +560,10 @@ async function mpStopSharing(farm) {
         delete farm.saveSource;
     }
     delete farm.shareDir;
+    delete farm.room;
     try { fs.unlinkSync(mpStateFile(farm)); } catch (e) { /* none */ }
     saveFarmData(farm, { touch: false, undo: false });
+    if (roomDir) mpRoomForget(farm, roomDir);
     delete mpStatus[farm.id];
     mpRenderSettings(getCurrentFarm());
     mpRenderBadge();
@@ -545,6 +575,7 @@ if (mpSettingsBox) {
     mpSettingsBox.addEventListener('click', e => {
         const farm = getCurrentFarm();
         if (!farm) return;
+        if (mpRoomSettingsClick(e, farm)) return;
         if (e.target.closest('#mp-share-btn')) mpStartSharing(farm);
         else if (e.target.closest('#mp-unshare-btn')) mpStopSharing(farm);
         else if (e.target.closest('#mp-resolve-btn')) mpResolveNow(farm).then(() => mpRenderSettings(getCurrentFarm()));
@@ -568,12 +599,25 @@ if (mpSettingsBox) {
 
 function mpRenderNewFarmShare() {
     const btn = document.getElementById('new-farm-join-share');
+    const roomBtn = document.getElementById('new-farm-join-room');
     const info = document.getElementById('new-farm-share-info');
-    if (btn) btn.classList.toggle('is-selected', !!mpNewFarmShare);
+    const room = mpNewFarmShare && mpNewFarmShare.room;
+    if (btn) btn.classList.toggle('is-selected', !!mpNewFarmShare && !room);
+    if (roomBtn) roomBtn.classList.toggle('is-selected', !!room);
     if (info) {
         info.hidden = !mpNewFarmShare;
-        info.textContent = mpNewFarmShare ? t('mpJoinPicked').replace('{dir}', mpNewFarmShare.dir).replace('{map}', mpNewFarmShare.share.mapTitle || '?') : '';
+        info.textContent = !mpNewFarmShare ? ''
+            : room ? t('mpRoomJoinPicked').replace('{room}', mpRooms.formatRoom(room.room)).replace('{name}', room.name || '?').replace('{map}', mpNewFarmShare.share.mapTitle || '?')
+            : t('mpJoinPicked').replace('{dir}', mpNewFarmShare.dir).replace('{map}', mpNewFarmShare.share.mapTitle || '?');
     }
+}
+
+// Drops what the new farm window picked; a room joined there is left again.
+function mpDropNewFarmShare() {
+    const picked = mpNewFarmShare;
+    mpNewFarmShare = null;
+    if (picked && picked.room) mpRoomAbandonJoin(picked);
+    mpRenderNewFarmShare();
 }
 
 const mpJoinBtn = document.getElementById('new-farm-join-share');
@@ -583,6 +627,7 @@ if (mpJoinBtn) mpJoinBtn.addEventListener('click', async () => {
     const share = mpCore.readShare(dir);
     if (!share) { await showNotice(t('mpNotAShareTitle'), t('mpNotAShareBody'), true); return; }
     if (!mpCore.checkSharedSave(dir).manifest) { await showNotice(t('mpNoSaveYetTitle'), t('mpNoSaveYetBody'), true); return; }
+    mpDropNewFarmShare();
     mpNewFarmShare = { dir, share };
     newFarmSavePath = '';
     document.querySelectorAll('#new-farm-saves .save-choice').forEach(b => b.classList.remove('is-selected'));
@@ -594,7 +639,7 @@ if (mpJoinBtn) mpJoinBtn.addEventListener('click', async () => {
 // The new farm window: a save picked from the list drops the shared folder.
 const mpNewFarmSaves = document.getElementById('new-farm-saves');
 if (mpNewFarmSaves) mpNewFarmSaves.addEventListener('click', e => {
-    if (e.target.closest('.save-choice')) { mpNewFarmShare = null; mpRenderNewFarmShare(); }
+    if (e.target.closest('.save-choice')) mpDropNewFarmShare();
 });
 
 // Called by renderer.js while it makes the new farm. -> true when it joins a share.
@@ -603,14 +648,17 @@ function mpApplyNewFarmShare(newFarm) {
     newFarm.shareDir = mpNewFarmShare.dir;
     newFarm.saveSource = 'shared';
     newFarm.saveGamePath = mpCore.sharedSavePath(mpNewFarmShare.dir);
+    if (mpNewFarmShare.room) {
+        newFarm.room = mpNewFarmShare.room;
+        mpRoomKeys[newFarm.id] = mpNewFarmShare.secrets;
+    }
     mpNewFarmShare = null;
     mpRenderNewFarmShare();
     return true;
 }
 
 function mpResetNewFarmShare() {
-    mpNewFarmShare = null;
-    mpRenderNewFarmShare();
+    mpDropNewFarmShare();
 }
 
 // After a joined farm opens: pick the farm of the game, then take the plan.
@@ -633,6 +681,7 @@ function mpShowGuide(tab = 'host') {
     const tabs = [
         { id: 'host', icon: 'fa-house-signal', title: t('mpGuideHostTab'), steps: ['mpGuideHost1', 'mpGuideHost2', 'mpGuideHost3', 'mpGuideHost4'], note: 'mpGuideHostNote' },
         { id: 'player', icon: 'fa-user-group', title: t('mpGuidePlayerTab'), steps: ['mpGuidePlayer1', 'mpGuidePlayer2', 'mpGuidePlayer3', 'mpGuidePlayer4'], note: 'mpGuidePlayerNote' },
+        { id: 'room', icon: 'fa-door-open', title: t('mpGuideRoomTab'), steps: ['mpGuideRoom1', 'mpGuideRoom2', 'mpGuideRoom3', 'mpGuideRoom4'], note: 'mpGuideRoomNote' },
         { id: 'server', icon: 'fa-server', title: t('mpGuideServerTab'), steps: ['mpGuideServer1', 'mpGuideServer2', 'mpGuideServer3', 'mpGuideServer4'], note: 'mpGuideServerNote' }
     ];
     const faq = ['mpFaqStale', 'mpFaqConflict', 'mpFaqSeparate', 'mpFaqLive', 'mpFaqSafe'];

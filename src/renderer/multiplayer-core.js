@@ -41,7 +41,7 @@ const SHARED_SAVE_FILES = [
 // Keys of data.json that belong to one computer: where its save is, how it
 // syncs, which farm of the game it is. Never sent, never taken from the share.
 const LOCAL_FARM_KEYS = [
-    'id', 'folderName', 'isDevFarm', 'saveGamePath', 'monthlySavePath', 'saveSource', 'shareDir', 'ftp',
+    'id', 'folderName', 'isDevFarm', 'saveGamePath', 'monthlySavePath', 'saveSource', 'shareDir', 'room', 'ftp',
     'autoSync', 'gameFarmId', 'gameFarmConfirmed', 'seasonHintYear', 'seasonHintSeason', 'lastEdited'
 ];
 

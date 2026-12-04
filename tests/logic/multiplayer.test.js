@@ -419,11 +419,12 @@ test('multiplayer: the settings tab and the guide explain it in every language',
             mpRenderSettings(getCurrentFarm());
             const box = document.getElementById('mp-settings');
             assert.ok(box.querySelector('#mp-share-btn'), lang);
+            assert.ok(box.querySelector('#mp-room-create-btn'), lang);
             assert.ok(box.querySelector('.mp-ftp'), lang);
             const done = mpShowGuide('server');
             await waitFor(dialogOpen, 'the guide');
             const html = document.getElementById('app-dialog-html');
-            assert.strictEqual(html.querySelectorAll('.mp-guide-steps li').length, 12, lang);
+            assert.strictEqual(html.querySelectorAll('.mp-guide-steps li').length, 16, lang);
             assert.strictEqual(html.querySelector('[data-mp-guide-panel="server"]').hidden, false);
             html.querySelector('[data-mp-guide="host"]').click();
             assert.strictEqual(html.querySelector('[data-mp-guide-panel="host"]').hidden, false);

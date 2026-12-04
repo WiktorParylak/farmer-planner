@@ -14183,6 +14183,59 @@ button.mm-badge {
 .mp-ftp[open] > summary { margin-bottom: 8px; }
 .mp-ftp-found-list { display: flex; flex-direction: column; gap: 6px; }
 .mp-ftp-found-list .is-error { color: #a33a2a; }
+.mp-settings .settings-hint.is-error { color: var(--color-danger); }
+
+/* Rooms: who is in, the room number and password to read out. */
+.mp-room-members {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-medium);
+  background: var(--color-surface);
+}
+.mp-room-member {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  padding: 7px 12px;
+  font-size: var(--fs-sm);
+}
+.mp-room-member + .mp-room-member { border-top: 1px solid var(--color-border); }
+.mp-room-dot {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: var(--radius-pill);
+  background: var(--color-ink-faint);
+}
+.mp-room-member.is-online .mp-room-dot { background: var(--color-primary); }
+.mp-room-member-name { font-weight: 600; overflow-wrap: anywhere; }
+.mp-room-tag {
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  background: var(--color-primary-soft);
+  color: var(--color-primary-dark);
+  font-size: var(--fs-2xs);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.mp-room-member-seen { color: var(--color-ink-soft); margin-right: auto; }
+.mp-room-kick { padding: 3px 10px; font-size: var(--fs-xs); }
+.mp-room-invite { margin: 10px 0; align-items: baseline; }
+.mp-room-code {
+  font-family: var(--font-mono);
+  font-size: var(--fs-lg);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  user-select: all;
+}
+.mp-room-code-input { font-family: var(--font-mono); text-transform: uppercase; letter-spacing: 0.08em; }
+.mp-room-privacy { margin-top: 14px; }
 
 .new-farm-join { display: flex; flex-direction: column; align-items: stretch; gap: 6px; margin-top: 8px; }
 .new-farm-join-btn { width: 100%; }

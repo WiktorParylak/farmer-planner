@@ -6839,8 +6839,8 @@ window.exportFarmBackup = async function (farmId, quiet = false) {
 
     const files = collectFarmFolderFiles(path.join(appDataDir, farm.folderName));
     // Make sure the bundle reflects any unsaved in-memory edits to the farm.
-    // The FTP login stays on this computer; so does the sync state of a shared farm.
-    const { ftp, ...shareable } = farm;
+    // The FTP login and a room's keys stay on this computer; so does the sync state of a shared farm.
+    const { ftp, room, ...shareable } = farm;
     files['data.json'] = shareable;
     delete files['share-state.json'];
 
