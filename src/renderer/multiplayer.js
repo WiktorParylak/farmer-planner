@@ -40,7 +40,13 @@ function mpSetStatus(farm, patch) {
 }
 
 // --- Local sync state (share-state.json in the farm folder, never shared) -----
-// base: the plan as it was at the last sync, for merging both sides' changes.
+// lineage: hashes of the versions of the plan this computer sent or took, newest
+//          first. A version in the share whose line (rev.json: hash + ancestors)
+//          holds one of them was built on it: that one is the base for merging.
+// known:   the files of the last few of them, to merge against.
+
+const MP_LINEAGE_KEEP = 200;
+const MP_KNOWN_KEEP = 4;
 
 function mpStateFile(farm) {
     return path.join(farmDir(farm), 'share-state.json');
@@ -50,8 +56,24 @@ function mpReadState(farm) {
     let s = null;
     try { s = JSON.parse(fs.readFileSync(mpStateFile(farm), 'utf-8')); } catch (e) { /* none yet */ }
     const key = path.resolve(farm.shareDir || '') + '|' + gameFarmIdOf(farm);
-    if (!s || s.key !== key) s = { key, base: null, baseFiles: null };
+    if (!s || s.key !== key) s = { key };
+    if (!Array.isArray(s.lineage)) {
+        // Written before the lineage: { base, baseFiles }.
+        s.lineage = s.base ? [s.base] : [];
+        s.known = s.base && s.baseFiles ? { [s.base]: s.baseFiles } : {};
+    }
+    if (!s.known || typeof s.known !== 'object') s.known = {};
+    delete s.base; delete s.baseFiles; delete s.pushed;
     return s;
+}
+
+// A version this computer now has in common with the share.
+function mpRemember(state, hash, files) {
+    state.lineage = [hash, ...state.lineage.filter(h => h !== hash)].slice(0, MP_LINEAGE_KEEP);
+    const known = { [hash]: files };
+    Object.keys(state.known).filter(h => h !== hash).slice(0, MP_KNOWN_KEEP - 1).forEach(h => { known[h] = state.known[h]; });
+    state.known = known;
+    delete state.pendingJoin;
 }
 
 function mpWriteState(farm, state) {
@@ -138,9 +160,66 @@ function mpCanSyncPlan(farm) {
     return null;
 }
 
+// A choice put off ("Later", or the first sync's window closed) waits for the
+// player to click the badge, or for the other side to push something new: the
+// window doesn't come back on every tick. farm id -> 'first|<their hash>' | 'conflict|<their hash>'.
+let mpSnooze = {};
+
+// A player whose plan the share holds checks now and then that its files are all
+// there: two pushes at once can leave rev.json from one player and files from the
+// other. The others read that version from history/ meanwhile; files/ is put right.
+// farm id -> { at, rev, since }.
+const MP_VERIFY_MS = 30000;
+const MP_REPAIR_AFTER_MS = 60000;
+let mpVerify = {};
+
+// Sends the plan, built on `on` (the revision in the share it holds all of, or
+// null). The new version joins this computer's lineage.
+function mpPush(farm, state, files, on) {
+    const pushed = mpCore.writeSharedPlan(farm.shareDir, gameFarmIdOf(farm), files, { by: mpPlayerName(), on });
+    mpRemember(state, pushed.hash, files);
+    mpWriteState(farm, state);
+    mpSetStatus(farm, { conflict: false, firstPending: false, planRev: pushed.rev, planBy: pushed.by, planAt: pushed.at });
+    return pushed;
+}
+
+// The share holds this player's plan (same hash): its files should all be there.
+// Still a mix a minute later (two pushes at once) -> written again.
+function mpRepairShare(farm, rev, mine, state, now) {
+    const v = mpVerify[farm.id] || {};
+    if (v.at && now - v.at < MP_VERIFY_MS) return null;
+    v.at = now;
+    mpVerify[farm.id] = v;
+    if (mpCore.readSharedPlan(farm.shareDir, gameFarmIdOf(farm), { strict: true }).ok) { delete v.rev; delete v.since; return null; }
+    if (v.rev !== rev.rev) { v.rev = rev.rev; v.since = now; return null; }
+    if (now - v.since < MP_REPAIR_AFTER_MS) return null;
+    mpPush(farm, state, mine, rev);
+    mpVerify[farm.id] = { at: now };
+    return 'repair';
+}
+
+// The badge or the settings button: ask again about a choice put off.
+async function mpResolveNow(farm) {
+    if (!farm) return null;
+    if (isEditMode) { showAutoSyncToast(t('mpResolveAfterEdit'), 4000); return null; }
+    if (mpBusy) { showAutoSyncToast(t('mpSyncBusy'), 3000); return null; }
+    delete mpSnooze[farm.id];
+    mpBusy = true;
+    try {
+        return await mpSyncPlan(farm);
+    } catch (e) {
+        console.warn('multiplayer', e);
+        mpSetStatus(farm, { error: 'sync', errorText: e.message });
+        return null;
+    } finally {
+        mpBusy = false;
+        mpRenderBadge();
+    }
+}
+
 // One step of the plan sync. Returns what it did, for the tests:
-// 'same' | 'push' | 'pull' | 'merge' | 'conflict' | 'wait' | 'first' | <reason>.
-async function mpSyncPlan(farm, { ask = true } = {}) {
+// 'same' | 'push' | 'pull' | 'merge' | 'conflict' | 'wait' | 'first' | 'repair' | <reason>.
+async function mpSyncPlan(farm, { ask = true, now = Date.now() } = {}) {
     const blocked = mpCanSyncPlan(farm);
     if (blocked) { mpSetStatus(farm, { planBlocked: blocked }); return blocked; }
     const gid = gameFarmIdOf(farm);
@@ -152,60 +231,79 @@ async function mpSyncPlan(farm, { ask = true } = {}) {
     const theirsHash = rev && rev.hash;
     mpSetStatus(farm, { planBlocked: null, planRev: rev && rev.rev, planBy: rev && rev.by, planAt: rev && rev.at });
 
-    // First sync of this farm with this folder while the folder has a plan of its own.
-    if (state.base == null && theirsHash && mineHash !== theirsHash) {
-        const remote = mpCore.readSharedPlan(farm.shareDir, gid);
-        if (!remote.ok) return 'wait';
+    if (!theirsHash) {
+        mpPush(farm, state, mine, null);
+        return 'push';
+    }
+    if (mineHash === theirsHash) {
+        if (state.lineage[0] !== mineHash) { mpRemember(state, mineHash, mine); mpWriteState(farm, state); }
+        mpSetStatus(farm, { conflict: false, firstPending: false });
+        return mpRepairShare(farm, rev, mine, state, now) || 'same';
+    }
+
+    // The newest version of ours the share's version was built on.
+    const common = mpCore.revLine(rev).find(h => state.lineage.includes(h)) || null;
+    if (common === theirsHash) {
+        // The share is behind us: ours holds all of it.
+        mpPush(farm, state, mine, rev);
+        return 'push';
+    }
+    const remote = mpCore.readSharedPlan(farm.shareDir, gid);
+    if (!remote.ok) return 'wait';                          // the cloud is still bringing the files
+    if (remote.rev.hash !== theirsHash) return 'wait';      // changed while reading: next tick
+    const snoozed = kind => mpSnooze[farm.id] === kind + '|' + theirsHash;
+
+    // None of our versions in its line: the first sync of this farm with this
+    // folder, or a plan started over elsewhere. Whose plan goes on?
+    if (common == null) {
         let take = state.pendingJoin === 'pull';
         if (!take) {
-            if (!ask) return 'first';
+            if (!ask || snoozed('first')) { mpSetStatus(farm, { firstPending: true }); return 'first'; }
             const choice = await showDialog({
                 title: t('mpFirstSyncTitle'),
                 body: t('mpFirstSyncBody').replace('{name}', rev.by || '?'),
                 confirmText: t('mpFirstSyncTheirs'), cancelText: t('cancel'), extraText: t('mpFirstSyncMine'),
                 icon: 'fa-people-arrows'
             });
-            if (choice === false) return 'first';
+            if (choice === false) {
+                mpSnooze[farm.id] = 'first|' + theirsHash;
+                mpSetStatus(farm, { firstPending: true });
+                return 'first';
+            }
             take = choice === true;
         }
+        delete mpSnooze[farm.id];
+        mpSetStatus(farm, { firstPending: false });
         if (take) {
             mpApplyPlan(farm, remote.files);
-            mpWriteState(farm, { key: state.key, base: rev.hash, baseFiles: remote.files });
+            mpRemember(state, theirsHash, remote.files);
+            mpWriteState(farm, state);
             mpRefreshAfterPull(farm, rev.by);
             return 'pull';
         }
         mpCore.writeConflictCopy(farm.shareDir, gid, remote.files, { by: rev.by });
-        const pushed = mpCore.writeSharedPlan(farm.shareDir, gid, mine, { by });
-        mpWriteState(farm, { key: state.key, base: pushed.hash, baseFiles: mine });
+        mpPush(farm, state, mine, rev);
         return 'push';
     }
 
-    const action = mpCore.syncAction(state.base, mineHash, theirsHash);
-    if (action === 'same') {
-        if (state.base !== mineHash) mpWriteState(farm, { key: state.key, base: mineHash, baseFiles: mine });
-        return 'same';
-    }
-    if (action === 'push') {
-        const pushed = mpCore.writeSharedPlan(farm.shareDir, gid, mine, { by });
-        mpWriteState(farm, { key: state.key, base: pushed.hash, baseFiles: mine });
-        mpSetStatus(farm, { planRev: pushed.rev, planBy: pushed.by, planAt: pushed.at });
-        return 'push';
-    }
-    const remote = mpCore.readSharedPlan(farm.shareDir, gid);
-    if (!remote.ok) return 'wait';     // the cloud is still bringing the files
-    if (action === 'pull') {
+    if (common === mineHash) {
+        // Built on what we have, and we changed nothing since: take it.
         mpApplyPlan(farm, remote.files);
-        mpWriteState(farm, { key: state.key, base: rev.hash, baseFiles: remote.files });
+        mpRemember(state, theirsHash, remote.files);
+        mpWriteState(farm, state);
+        mpSetStatus(farm, { conflict: false, firstPending: false });
         mpRefreshAfterPull(farm, rev.by);
         return 'pull';
     }
 
-    // Both sides changed since the last sync: merge, part by part.
-    const m = mpCore.mergePlans(state.baseFiles || {}, mine, remote.files);
+    // Both sides changed since the version they share: merge, part by part.
+    const hist = state.known[common] ? null : mpCore.historyEntry(farm.shareDir, gid, common);
+    const baseFiles = state.known[common] || (hist && hist.files) || {};
+    const m = mpCore.mergePlans(baseFiles, mine, remote.files);
     let files = m.files;
     let result = 'merge';
     if (m.conflicts.length) {
-        if (!ask) return 'conflict';
+        if (!ask || snoozed('conflict')) { mpSetStatus(farm, { conflict: true }); return 'conflict'; }
         const choice = await showDialog({
             title: t('mpConflictTitle'),
             bodyHtml: `<p>${escapeHtml(t('mpConflictBody').replace('{name}', rev.by || '?'))}</p>
@@ -214,20 +312,24 @@ async function mpSyncPlan(farm, { ask = true } = {}) {
             confirmText: t('mpConflictMine'), extraText: t('mpConflictTheirs'), cancelText: t('mpConflictLater'),
             icon: 'fa-code-merge'
         });
-        if (choice === false) { mpSetStatus(farm, { conflict: true }); return 'conflict'; }
+        if (choice === false) {
+            mpSnooze[farm.id] = 'conflict|' + theirsHash;
+            mpSetStatus(farm, { conflict: true });
+            return 'conflict';
+        }
         if (choice === 'extra') {
-            files = mpCore.mergePlans(state.baseFiles || {}, remote.files, mine).files;
+            files = mpCore.mergePlans(baseFiles, remote.files, mine).files;
             mpCore.writeConflictCopy(farm.shareDir, gid, mine, { by });
         } else {
             mpCore.writeConflictCopy(farm.shareDir, gid, remote.files, { by: rev.by });
         }
         result = 'conflict';
     }
+    delete mpSnooze[farm.id];
     mpApplyPlan(farm, files);
     const merged = mpCore.collectPlan(farmDir(farm));
-    const pushed = mpCore.writeSharedPlan(farm.shareDir, gid, merged, { by });
-    mpWriteState(farm, { key: state.key, base: pushed.hash, baseFiles: merged });
-    mpSetStatus(farm, { conflict: false, planRev: pushed.rev, planBy: pushed.by, planAt: pushed.at });
+    mpRemember(state, theirsHash, remote.files);
+    mpPush(farm, state, merged, rev);
     mpRefreshAfterPull(farm, rev.by);
     return result;
 }
@@ -296,6 +398,7 @@ function mpRenderBadge() {
     else if (s.planBlocked === 'nofolder') { text = t('mpBadgeNoFolder'); hint = t('mpNoFolderHint').replace('{dir}', farm.shareDir); warn = true; }
     else if (s.planBlocked === 'needfarm') { text = t('mpBadgeNeedFarm'); hint = t('mpNeedFarmHint'); warn = true; }
     else if (s.conflict) { text = t('mpBadgeConflict'); hint = t('mpConflictPending'); warn = true; }
+    else if (s.firstPending) { text = t('mpBadgeChoosePlan'); hint = t('mpFirstPending'); warn = true; }
     else if (s.saveWaiting) { text = t('mpBadgeWaiting'); hint = t(s.saveWaiting === 'nomanifest' ? 'mpWaitingNoSave' : 'mpWaitingIncomplete'); }
     else {
         text = role ? t(role === 'host' ? 'mpBadgeHost' : 'mpBadgeShared') : t('mpBadgeFtp');
@@ -312,6 +415,9 @@ function mpRenderBadge() {
 
 const mpBadgeEl = document.getElementById('mp-badge');
 if (mpBadgeEl) mpBadgeEl.addEventListener('click', () => {
+    const farm = currentFarmId != null ? getCurrentFarm() : null;
+    const s = (farm && mpStatus[farm.id]) || {};
+    if (s.conflict || s.firstPending) { mpResolveNow(farm); return; }
     if (typeof showSettingsTab !== 'function' || !settingsBtn) return;
     settingsBtn.click();
     showSettingsTab('multiplayer');
@@ -342,9 +448,12 @@ function mpRenderSettings(farm) {
             [t('mpSaveLabel'), s.saveAt ? t('mpHintSave').replace('{name}', s.saveBy || '?').replace('{ago}', mpAgo(s.saveAt)) : t('mpNothingYet')],
             [t('mpPlanLabel'), s.planRev ? t('mpHintPlan').replace('{name}', s.planBy || '?').replace('{ago}', mpAgo(s.planAt)) : t('mpNothingYet')]
         ];
+        const pending = s.conflict ? 'mpConflictPending' : s.firstPending ? 'mpFirstPending' : '';
         share = `<dl class="mp-status">${lines.map(([k, v]) => `<dt>${escapeHtml(k)}</dt><dd>${escapeHtml(v)}</dd>`).join('')}</dl>
             <p class="settings-hint">${escapeHtml(t(role === 'host' ? 'mpHostExplain' : 'mpPlayerExplain'))}</p>
+            ${pending ? `<p class="settings-hint">${escapeHtml(t(pending))}</p>` : ''}
             <div class="mp-actions">
+                ${pending ? `<button type="button" class="settings-btn" id="mp-resolve-btn"><i class="fa-solid fa-code-merge" aria-hidden="true"></i> ${escapeHtml(t('mpResolveNow'))}</button>` : ''}
                 <button type="button" class="settings-btn" id="mp-open-folder"><i class="fa-solid fa-folder-open" aria-hidden="true"></i> ${escapeHtml(t('mpOpenFolder'))}</button>
                 <button type="button" class="settings-btn mp-btn-quiet" id="mp-guide-btn"><i class="fa-solid fa-circle-question" aria-hidden="true"></i> ${escapeHtml(t('mpGuideBtn'))}</button>
                 <button type="button" class="settings-btn mp-btn-quiet" id="mp-unshare-btn">${escapeHtml(t(role === 'host' ? 'mpStopSharing' : 'mpLeave'))}</button>
@@ -438,6 +547,7 @@ if (mpSettingsBox) {
         if (!farm) return;
         if (e.target.closest('#mp-share-btn')) mpStartSharing(farm);
         else if (e.target.closest('#mp-unshare-btn')) mpStopSharing(farm);
+        else if (e.target.closest('#mp-resolve-btn')) mpResolveNow(farm).then(() => mpRenderSettings(getCurrentFarm()));
         else if (e.target.closest('#mp-guide-btn')) mpShowGuide();
         else if (e.target.closest('#mp-open-folder')) require('electron').shell.openPath(farm.shareDir);
         else if (e.target.closest('#mp-ftp-test')) mpFtpTestFromForm();

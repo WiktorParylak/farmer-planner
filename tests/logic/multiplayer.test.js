@@ -188,6 +188,135 @@ test('multiplayer: two players share one plan, changes go both ways', async () =
     }
 });
 
+// Two players synced, the same field changed on both sides.
+async function mpTwoInConflict(share, A, B) {
+    mpFakeFarm(A, { shareDir: share, fields: [{ id: 1, crop: 'Wheat' }, { id: 2, crop: 'Barley' }] });
+    mpFakeFarm(B, { shareDir: share, saveSource: 'shared', saveGamePath: mpCore.sharedSavePath(share) });
+    await mpSyncPlan(mpFarm(A), { ask: false });
+    mpWriteState(mpFarm(B), { ...mpReadState(mpFarm(B)), pendingJoin: 'pull' });
+    assert.strictEqual(await mpSyncPlan(mpFarm(B), { ask: false }), 'pull');
+    mpEdit(A, f => { f.fields[0].crop = 'Corn'; });
+    mpEdit(B, f => { f.fields[0].crop = 'Soybean'; });
+    assert.strictEqual(await mpSyncPlan(mpFarm(A), { ask: false }), 'push');
+}
+
+test('multiplayer: a conflict put off with "Later" is not asked again on every tick', async () => {
+    const share = mpFreshDir('share');
+    const A = '7100000000011', B = '7100000000012';
+    try {
+        await mpTwoInConflict(share, A, B);
+        const first = mpSyncPlan(mpFarm(B));
+        await waitFor(dialogOpen, 'the conflict dialog');
+        document.getElementById('app-dialog-cancel').click();
+        assert.strictEqual(await first, 'conflict');
+        await waitFor(() => !dialogOpen(), 'the dialog closed');
+
+        // The next ticks keep quiet, the badge says what waits.
+        assert.strictEqual(await mpSyncPlan(mpFarm(B)), 'conflict');
+        assert.ok(!dialogOpen(), 'no window on the next tick');
+        assert.strictEqual(mpStatus[B].conflict, true);
+        assert.strictEqual(mpFarm(B).fields[0].crop, 'Soybean', 'nothing decided');
+
+        // Clicking the badge asks again.
+        const again = mpResolveNow(mpFarm(B));
+        await waitFor(dialogOpen, 'the conflict dialog again');
+        document.getElementById('app-dialog-confirm').click();
+        assert.strictEqual(await again, 'conflict');
+        assert.strictEqual(mpFarm(B).fields[0].crop, 'Soybean', 'mine kept');
+        assert.strictEqual(mpStatus[B].conflict, false);
+        assert.strictEqual(await mpSyncPlan(mpFarm(A), { ask: false }), 'pull');
+        assert.strictEqual(mpFarm(A).fields[0].crop, 'Soybean');
+    } finally {
+        mpCleanup(A, B);
+    }
+});
+
+test('multiplayer: a conflict is not settled while the plan is being edited', async () => {
+    const share = mpFreshDir('share');
+    const A = '7100000000017', B = '7100000000018';
+    try {
+        await waitFor(() => !dialogOpen(), 'the last test\'s window closed');
+        await mpTwoInConflict(share, A, B);
+        assert.strictEqual(await mpSyncPlan(mpFarm(B), { ask: false }), 'conflict');
+        const revBefore = mpCore.readRev(share, '1').rev;
+        isEditMode = true;
+        try {
+            assert.strictEqual(await mpResolveNow(mpFarm(B)), null);
+        } finally {
+            isEditMode = false;
+        }
+        assert.ok(!dialogOpen(), 'no window while editing');
+        assert.strictEqual(mpCore.readRev(share, '1').rev, revBefore, 'nothing sent');
+        assert.strictEqual(mpFarm(B).fields[0].crop, 'Soybean');
+    } finally {
+        mpCleanup(A, B);
+    }
+});
+
+test('multiplayer: a conflict put off is asked again when the other player sends something new', async () => {
+    const share = mpFreshDir('share');
+    const A = '7100000000013', B = '7100000000014';
+    try {
+        await mpTwoInConflict(share, A, B);
+        const first = mpSyncPlan(mpFarm(B));
+        await waitFor(dialogOpen, 'the conflict dialog');
+        document.getElementById('app-dialog-cancel').click();
+        assert.strictEqual(await first, 'conflict');
+        await waitFor(() => !dialogOpen(), 'the dialog closed');
+
+        mpEdit(A, f => { f.fields[0].crop = 'Potato'; });
+        assert.strictEqual(await mpSyncPlan(mpFarm(A), { ask: false }), 'push');
+        const again = mpSyncPlan(mpFarm(B));
+        await waitFor(dialogOpen, 'the conflict dialog for the new version');
+        document.getElementById('app-dialog-extra').click();
+        assert.strictEqual(await again, 'conflict');
+        assert.strictEqual(mpFarm(B).fields[0].crop, 'Potato');
+    } finally {
+        mpCleanup(A, B);
+    }
+});
+
+test('multiplayer: two players sending at the same moment lose nothing and don\'t get stuck', async () => {
+    const share = mpFreshDir('share');
+    const A = '7100000000015', B = '7100000000016';
+    const plans = path.join(share, 'plans', '1');
+    try {
+        mpFakeFarm(A, { shareDir: share, fields: [{ id: 1, crop: 'Wheat' }, { id: 2, crop: 'Barley' }] });
+        mpFakeFarm(B, { shareDir: share, saveSource: 'shared', saveGamePath: mpCore.sharedSavePath(share) });
+        await mpSyncPlan(mpFarm(A), { ask: false });
+        mpWriteState(mpFarm(B), { ...mpReadState(mpFarm(B)), pendingJoin: 'pull' });
+        assert.strictEqual(await mpSyncPlan(mpFarm(B), { ask: false }), 'pull');
+        assert.strictEqual(await mpSyncPlan(mpFarm(A), { ask: false }), 'same');
+
+        // Both change a different field and push within the same few seconds. The
+        // cloud keeps B's rev.json, A's data.json and both history files.
+        mpEdit(A, f => { f.fields[0].crop = 'Canola'; });
+        mpEdit(B, f => { f.fields[1].crop = 'Oat'; });
+        const before = path.join(MP_ROOT(), 'plans-before');
+        fs.cpSync(plans, before, { recursive: true });
+        assert.strictEqual(await mpSyncPlan(mpFarm(A), { ask: false }), 'push');
+        const aPlans = path.join(MP_ROOT(), 'plans-a');
+        fs.cpSync(plans, aPlans, { recursive: true });
+        fs.rmSync(plans, { recursive: true, force: true });
+        fs.cpSync(before, plans, { recursive: true });
+        assert.strictEqual(await mpSyncPlan(mpFarm(B), { ask: false }), 'push');
+        fs.copyFileSync(path.join(aPlans, 'files', 'data.json'), path.join(plans, 'files', 'data.json'));
+        fs.cpSync(path.join(aPlans, 'history'), path.join(plans, 'history'), { recursive: true, force: false });
+        assert.ok(!mpCore.readSharedPlan(share, '1', { strict: true }).ok, 'files/ is a mix');
+
+        // A's push was lost in the share: A reads B's version from history and
+        // merges its own change in instead of dropping it (or waiting).
+        assert.strictEqual(await mpSyncPlan(mpFarm(A), { ask: false }), 'merge');
+        assert.ok(mpCore.readSharedPlan(share, '1', { strict: true }).ok, 'files/ whole again');
+        assert.strictEqual(await mpSyncPlan(mpFarm(B), { ask: false }), 'pull');
+        [A, B].forEach(id => assert.deepStrictEqual(mpFarm(id).fields.map(f => f.crop), ['Canola', 'Oat'], id));
+        assert.strictEqual(await mpSyncPlan(mpFarm(A), { ask: false }), 'same');
+        assert.strictEqual(await mpSyncPlan(mpFarm(B), { ask: false }), 'same');
+    } finally {
+        mpCleanup(A, B);
+    }
+});
+
 test('multiplayer: separate farms of the game have separate plans', async () => {
     const share = mpFreshDir('share');
     const A = '7100000000003', B = '7100000000004';

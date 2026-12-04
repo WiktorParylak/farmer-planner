@@ -6,9 +6,9 @@
 //   <share>/save/<file>            copy of the save files the app reads
 //   <share>/save/manifest.json     size + sha1 of every file, written LAST
 //   <share>/plans/<gameFarmId>/    the plan of one farm of the game:
-//       rev.json                   { rev, hash, files: { rel: sha1 }, by, at }, written LAST
+//       rev.json                   { rev, hash, prev, ancestors, files: { rel: sha1 }, by, at }, written LAST
 //       files/<rel>                data.json (shared keys only), notes, configs, seasons
-//       history/<rev>.json         the last pushes, whole, to go back to by hand
+//       history/<rev>-<hash>.json  the last pushes, whole: read when files/ is a mix, and to go back to by hand
 //       conflicts/<time>-<by>.json the side that lost a conflict
 //
 // A cloud folder brings files over one by one, so a reader may see half of a
@@ -26,6 +26,7 @@ const SAVE_DIR = 'save';
 const MANIFEST = 'manifest.json';
 const PLANS_DIR = 'plans';
 const HISTORY_KEEP = 20;
+const ANCESTORS_KEEP = 200;     // hashes of earlier versions carried in rev.json
 
 // Every file of a save the app reads. A file the save doesn't have (no Precision
 // Farming, no ELS) is left out of the manifest.
@@ -228,48 +229,86 @@ function readRev(shareDir, gameFarmId) {
     return readJson(path.join(planDir(shareDir, gameFarmId), 'rev.json'));
 }
 
-// The plan in the share, when all its files have come over. { ok, rev, files }
-// or { ok: false, reason: 'none' | 'incomplete' }.
-function readSharedPlan(shareDir, gameFarmId) {
+// The files a rev.json lists, each with its hash, or null.
+function filesOfRev(dir, rev) {
+    const files = {};
+    for (const [rel, want] of Object.entries(rev.files || {})) {
+        if (!safeRel(rel) || !isPlanFile(rel)) continue;
+        const v = readJson(path.join(dir, rel));
+        if (v === null || hashJson(v) !== want) return null;
+        files[rel] = v;
+    }
+    return files;
+}
+
+// A version of the plan kept whole in history/, by its hash: { rev, files } or null.
+function historyEntry(shareDir, gameFarmId, hash) {
+    if (!/^[0-9a-f]{40}$/.test(String(hash))) return null;
+    const hist = path.join(planDir(shareDir, gameFarmId), 'history');
+    let name;
+    try { name = fs.readdirSync(hist).find(f => f.endsWith('-' + hash + '.json')); } catch (e) { return null; }
+    const h = name && readJson(path.join(hist, name));
+    if (!h || !h.rev || h.rev.hash !== hash || !h.files || hashPlan(h.files).hash !== hash) return null;
+    return h;
+}
+
+// The plan in the share: { ok, rev, files, fromHistory } or { ok: false, reason:
+// 'none' | 'incomplete' }. When files/ doesn't match rev.json yet (the cloud is
+// still bringing them, or two pushes at once left a mix), the same version is
+// taken whole from history/ if it is there. strict: files/ only.
+function readSharedPlan(shareDir, gameFarmId, { strict = false } = {}) {
     const dir = planDir(shareDir, gameFarmId);
     const rev = readRev(shareDir, gameFarmId);
     if (!rev || !rev.files) return { ok: false, reason: 'none' };
-    const files = {};
-    for (const [rel, want] of Object.entries(rev.files)) {
-        if (!safeRel(rel) || !isPlanFile(rel)) continue;
-        const v = readJson(path.join(dir, 'files', rel));
-        if (v === null || hashJson(v) !== want) return { ok: false, reason: 'incomplete', rev, file: rel };
-        files[rel] = v;
-    }
-    return { ok: true, rev, files };
+    const files = filesOfRev(path.join(dir, 'files'), rev);
+    if (files) return { ok: true, rev, files };
+    const h = strict ? null : historyEntry(shareDir, gameFarmId, rev.hash);
+    if (h) return { ok: true, rev, files: h.files, fromHistory: true };
+    return { ok: false, reason: 'incomplete', rev };
 }
 
-// Puts the plan in the share as the next revision.
-function writeSharedPlan(shareDir, gameFarmId, files, { by = '', now = Date.now() } = {}) {
+// A revision's hash and the hashes of the versions it was built on, newest first.
+function revLine(rev) {
+    if (!rev || !rev.hash) return [];
+    return [rev.hash, ...(Array.isArray(rev.ancestors) ? rev.ancestors : rev.prev ? [rev.prev] : [])];
+}
+
+// Puts the plan in the share as the next revision. `on` is the revision in the
+// share this plan was built on (it holds all of it); its line goes into the new
+// rev.json, so the others can tell whether their own versions are in it. A file
+// is skipped only when the one in the share already holds the same content: two
+// players writing at once can leave rev.json from one and a file from the other.
+function writeSharedPlan(shareDir, gameFarmId, files, { by = '', now = Date.now(), on } = {}) {
     const dir = planDir(shareDir, gameFarmId);
     const old = readRev(shareDir, gameFarmId);
+    const base = on === undefined ? old : on;
     const { hash, files: hashes } = hashPlan(files);
     Object.entries(files).forEach(([rel, v]) => {
         if (!safeRel(rel) || !isPlanFile(rel)) return;
         const target = path.join(dir, 'files', rel);
-        const prev = old && old.files && old.files[rel];
-        if (prev === hashes[rel] && fs.existsSync(target)) return;
+        const onDisk = readJson(target);
+        if (onDisk !== null && hashJson(onDisk) === hashes[rel]) return;
         writeJsonAtomic(target, v);
     });
     // Season files taken away (a season deleted) go from the share too.
     Object.keys((old && old.files) || {}).filter(rel => !hashes[rel] && safeRel(rel) && isPlanFile(rel))
         .forEach(rel => { try { fs.unlinkSync(path.join(dir, 'files', rel)); } catch (e) { /* gone */ } });
-    const rev = { format: SHARE_FORMAT, rev: ((old && old.rev) || 0) + 1, hash, files: hashes, by, at: new Date(now).toISOString() };
+    const ancestors = [...new Set(revLine(base))].filter(h => h !== hash).slice(0, ANCESTORS_KEEP);
+    const rev = {
+        format: SHARE_FORMAT, rev: Math.max((old && old.rev) || 0, (base && base.rev) || 0) + 1, hash,
+        prev: (base && base.hash) || null, ancestors, files: hashes, by, at: new Date(now).toISOString()
+    };
     writeHistory(dir, rev, files);
     writeJsonAtomic(path.join(dir, 'rev.json'), rev);
     return rev;
 }
 
+// history/<rev>-<hash>.json: two pushes of the same revision number keep a file each.
 function writeHistory(dir, rev, files) {
     const hist = path.join(dir, 'history');
     try {
-        writeJsonAtomic(path.join(hist, String(rev.rev).padStart(6, '0') + '.json'), { rev, files });
-        const all = fs.readdirSync(hist).filter(f => /^\d+\.json$/.test(f)).sort();
+        writeJsonAtomic(path.join(hist, String(rev.rev).padStart(6, '0') + '-' + rev.hash + '.json'), { rev, files });
+        const all = fs.readdirSync(hist).filter(f => /^\d+(-[0-9a-f]{40})?\.json$/.test(f)).sort();
         all.slice(0, Math.max(0, all.length - HISTORY_KEEP)).forEach(f => fs.unlinkSync(path.join(hist, f)));
     } catch (e) { /* history is a convenience */ }
 }
@@ -365,6 +404,6 @@ module.exports = {
     SHARE_FORMAT, SHARED_SAVE_FILES, LOCAL_FARM_KEYS, SAVE_DIR,
     isPlanFile, canonical, hashJson, sha1, safeRel, safeGameFarmId,
     readShare, createShare, sharedSavePath, copySaveToShare, checkSharedSave,
-    planDir, sharedPart, withLocalKeys, collectPlan, hashPlan, readRev, readSharedPlan, writeSharedPlan, writeConflictCopy,
+    planDir, sharedPart, withLocalKeys, collectPlan, hashPlan, readRev, readSharedPlan, historyEntry, revLine, writeSharedPlan, writeConflictCopy,
     merge3, mergePlans, syncAction
 };
