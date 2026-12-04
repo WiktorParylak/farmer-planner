@@ -92,7 +92,7 @@ function mpRoomClient(farm, sec) {
 function mpRoomErrorText(code, detail) {
     const keys = {
         password: 'mpRoomErrPassword', noroom: 'mpRoomErrNoRoom', badroom: 'mpRoomErrBadRoom', full: 'mpRoomErrFull',
-        limit: 'mpRoomErrLimit', size: 'mpRoomErrSize', keys: 'mpRoomErrKeys', shortpassword: 'mpRoomPasswordShort'
+        limit: 'mpRoomErrLimit', size: 'mpRoomErrSize', keys: 'mpRoomErrKeys', shortpassword: 'mpRoomPasswordShort', unavailable: 'mpRoomErrUnavailable'
     };
     if (code === 'disabled') return t('mpRoomErrDisabled') + (detail ? ' ' + detail : '');
     if (keys[code]) return t(keys[code]).replace('{n}', mpRooms.ROOM_PASSWORD_MIN);

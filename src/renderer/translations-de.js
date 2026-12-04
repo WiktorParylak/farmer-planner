@@ -2679,6 +2679,7 @@ const UI = {
     mpRoomErrDisabled: "Räume auf farmerplanner.pl sind gerade pausiert.",
     mpRoomErrKeys: "Dieser Computer kann die Schlüssel des Raums nicht lesen. Verlass den Raum und tritt erneut bei.",
     mpRoomErrNetwork: "farmerplanner.pl nicht erreichbar: {error}",
+    mpRoomErrUnavailable: "Der Raum-Server auf farmerplanner.pl ist gerade nicht erreichbar. Versuch es später erneut.",
     mpGuideRoomTab: "Raum auf dem Server",
     mpGuideRoom1: "Host: Einstellungen → Mehrspieler → Raum erstellen. Wähle einen Namen und ein Passwort.",
     mpGuideRoom2: "Schick den Mitspielern die Einladung (Raumnummer und Passwort), z. B. auf Discord.",

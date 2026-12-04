@@ -232,6 +232,9 @@ test('rooms: room numbers, a blob for another path, and a full room', async () =
     assert.strictEqual(rooms.normalizeRoom(' k7m-2qx '), 'K7M2QX');
     assert.strictEqual(rooms.normalizeRoom('K7M-2Q0'), null, 'no zero in room numbers');
     assert.strictEqual(rooms.formatRoom('K7M2QX'), 'K7M-2QX');
+    await assert.rejects(rooms.checkAnswer({ status: 404, data: null }), e => e.code === 'unavailable', 'a 404 page: no rooms server there');
+    await assert.rejects(rooms.checkAnswer({ status: 404, data: { error: 'noroom' } }, { auth: false }), e => e.code === 'noroom');
+    assert.ok(!mpRoomErrorText('unavailable').includes('404'));
     assert.ok(rooms.isMirrorRel('plans/1/files/seasons/season_3.json'));
     assert.ok(!rooms.isMirrorRel('plans/1/files/../../x.json'));
     assert.ok(!rooms.isMirrorRel('save/dataS.gar'));

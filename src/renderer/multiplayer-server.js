@@ -64,7 +64,9 @@ function checkAnswer(res, { auth = true } = {}) {
     const err = res && res.data && !Buffer.isBuffer(res.data) ? res.data : {};
     const status = res ? res.status : 0;
     let code = typeof err.error === 'string' ? err.error : 'http';
-    if (status === 401 || (auth && (code === 'noroom' || status === 410))) code = 'removed';
+    // Not our API answering at all (a 404 page, a proxy error): the rooms server isn't there.
+    if (code === 'http' && (status === 404 || status >= 500) && status !== 503) code = 'unavailable';
+    else if (status === 401 || (auth && (code === 'noroom' || status === 410))) code = 'removed';
     else if (status === 409) code = 'conflict';
     else if (status === 429) code = 'limit';
     else if (status === 413 || status === 507) code = 'size';
