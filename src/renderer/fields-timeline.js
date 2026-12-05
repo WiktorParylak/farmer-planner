@@ -1,8 +1,9 @@
 // The plan as a timeline: one row per field, the seasons (July to June, see
 // SEASON_MONTHS) across, a bar from the sowing month to the harvest month, this season's plan
-// and then what the field's rotation brings, catch crops too. It only shows the
-// plan: the table stays the place to edit it, so edit mode and the tutorial
-// always use the table. A click on a bar opens the field, like its number does.
+// and then what the field's rotation brings, catch crops too. The crops still to
+// be sown can be moved and set here (fields-timeline-edit.js); a crop growing or
+// harvested opens the field, like its number does. Edit mode and the tutorial
+// always use the table.
 
 let fieldsViewMode = null;     // 'table' | 'timeline', remembered in settings
 const TIMELINE_DEFAULT_AHEAD = 2, TIMELINE_MAX_AHEAD = 4;   // seasons shown after this one
@@ -116,12 +117,13 @@ function timelinePlanBars(farm, field, months, nowPos, currentMonth, isPastSeaso
         const start = timelineStart(field, timelineMonthPos(field.sowingMonth), nowPos, currentMonth);
         if (isCutCrop(field.crop)) {
             const hasNext = !isPastSeason && (fieldRotationInfo(farm, field) || field.nextCrop || field.planAhead);
-            last = { crop: field.crop, sowingMonth: field.sowingMonth, from: start, to: hasNext ? (Math.floor(start / 12) + 1) * 12 : months, harvest: '', harvestAt: null, grass: true };
+            last = { crop: field.crop, sowingMonth: field.sowingMonth, from: start, to: hasNext ? (Math.floor(start / 12) + 1) * 12 : months, harvest: '', harvestAt: null, grass: true, step: 0 };
             bars.push(last);
             cursor = Math.max(cursor, last.to);
         } else {
             const done = last;
             last = timelineCropBar(field.crop, field.sowingMonth, start, dayStep);
+            last.step = 0;
             // Sown in the month the finished crop came off: a day after it, as below.
             if (done && done.harvestAt === start) {
                 last.from = start + (dayStep < 1 ? dayStep : 0.5);
@@ -131,7 +133,7 @@ function timelinePlanBars(farm, field, months, nowPos, currentMonth, isPastSeaso
             const off = last.harvestAt !== null ? last.harvestAt : last.to;
             cursor = Math.max(cursor, off);
             const catchBar = timelineCatchBar(last, field.catchCrop, field.catchSowingMonth, off, dayStep);
-            if (catchBar) bars.push(catchBar);
+            if (catchBar) { catchBar.step = 0; bars.push(catchBar); }
         }
     } else if (field.crop && isCutCrop(field.crop)) {
         return bars;
@@ -142,17 +144,28 @@ function timelinePlanBars(farm, field, months, nowPos, currentMonth, isPastSeaso
     for (const e of ahead) {
         if (cursor >= months) break;
         const crop = e.crops[0];
-        if (!crop) continue;
-        const source = { generated: !!e.generated };
+        const source = { generated: !!e.generated, manual: !!e.manual, season: (farm.currentSeason || 1) + Math.floor(cursor / 12) };
+        // A fallow year: the field stands empty until the season ends.
+        if (!crop) {
+            const to = (Math.floor(cursor / 12) + 1) * 12;
+            bars.push({ crop: '', fallow: true, step: e.step, sowingMonth: '', from: cursor, to, harvest: '', harvestAt: null, source });
+            bars.forEach(b => {
+                if (b.lane !== 1 || b.step == null) return;
+                if (b.to > to) b.to = to;
+            });
+            last = null;
+            cursor = to;
+            continue;
+        }
         // Grassland that stays on simply goes on for another season.
         if (last && isPerennialCrop(crop) && cropOrderKey(last.crop) === cropOrderKey(crop)) {
             last.to += 12;
             cursor = Math.max(cursor, last.to);
             continue;
         }
-        const wanted = e.generated ? (e.sowingMonth || rotationDefaultSowMonth(crop)) : rotationSowMonth(e.slot);
+        const wanted = e.planned ? (e.sowingMonth || rotationDefaultSowMonth(crop)) : rotationSowMonth(e.slot);
         const cursorMonth = SEASON_MONTHS[Math.floor(cursor) % 12];
-        const month = rotationSowMonthAfter(crop, wanted, cursorMonth, !e.generated && rotationSlotChoosesMonth(e.slot));
+        const month = rotationSowMonthAfter(crop, wanted, cursorMonth, e.manual || (!e.planned && rotationSlotChoosesMonth(e.slot)));
         const pos = timelineMonthPos(month);
         if (pos < 0) continue;
         const from = timelineNextMonth(pos, cursor);
@@ -160,6 +173,7 @@ function timelinePlanBars(farm, field, months, nowPos, currentMonth, isPastSeaso
             ? { crop, sowingMonth: month, from, to: from + 12, harvest: '', harvestAt: null, grass: true }
             : timelineCropBar(crop, month, from, dayStep);
         bar.source = source;
+        bar.step = e.step;
         // Sown in the month the crop before comes off: a day after its harvest,
         // or half a month each where a month is a single day.
         const start = last && last.harvestAt === from ? from + (dayStep < 1 ? dayStep : 0.5) : from;
@@ -177,14 +191,16 @@ function timelinePlanBars(farm, field, months, nowPos, currentMonth, isPastSeaso
         const off = bar.harvestAt !== null ? bar.harvestAt : bar.to;
         cursor = off;
         if (e.catchCrop && !bar.grass) {
-            const catchBar = timelineCatchBar(bar, e.catchCrop, rotationCatchSowMonth(crop, month, e.catchCrop), off, dayStep);
-            if (catchBar) { catchBar.source = source; bars.push(catchBar); }
+            const catchMonth = e.catchSowingMonth && cropSownIn(e.catchCrop, e.catchSowingMonth) ? e.catchSowingMonth : rotationCatchSowMonth(crop, month, e.catchCrop);
+            const catchBar = timelineCatchBar(bar, e.catchCrop, catchMonth, off, dayStep);
+            if (catchBar) { catchBar.source = source; catchBar.step = e.step; bars.push(catchBar); }
         }
     }
     return bars.filter(b => b.to > b.from && b.from < months);
 }
 
-function timelineBarHtml(bar, cls, label, title, idx, clickable, months) {
+// kind: 'edit' (moved and set here), 'open' (opens the field) or 'static'.
+function timelineBarHtml(bar, cls, label, title, idx, kind, months) {
     const from = Math.max(bar.from, 0), to = Math.min(bar.to, months);
     if (to <= from) return '';
     const classes = ['timeline-bar', cls, `timeline-bar--lane${bar.lane || 0}`];
@@ -192,14 +208,21 @@ function timelineBarHtml(bar, cls, label, title, idx, clickable, months) {
     if (bar.from < 0) classes.push('cont-left');
     if (bar.to > months) classes.push('cont-right');
     if (bar.source) classes.push('is-projected');
+    if (bar.source && bar.source.manual) classes.push('is-manual');
+    if (kind === 'edit') classes.push('is-editable');
     const style = `left:${from / months * 100}%;width:${(to - from) / months * 100}%`;
-    const inner = `<span class="timeline-bar-label">${escapeHtml(label)}</span>`;
+    const hand = bar.source && bar.source.manual ? '<i class="fa-solid fa-hand timeline-bar-manual" aria-hidden="true"></i>' : '';
+    const inner = `${hand}<span class="timeline-bar-label">${escapeHtml(label)}</span>`;
     // The rest of the harvest window, dashed, past the bar.
     const until = Math.min(bar.until || 0, months);
     const windowHtml = until > to
         ? `<span class="timeline-bar-window timeline-bar--lane${bar.lane || 0}" style="left:${to / months * 100}%;width:${(until - to) / months * 100}%"></span>`
         : '';
-    return windowHtml + (clickable
+    if (kind === 'edit') {
+        const drag = bar.lane !== 1 && !bar.fallow && !bar.grass ? ' data-draggable="1"' : '';
+        return windowHtml + `<button type="button" class="${classes.join(' ')}" data-idx="${idx}" data-step="${bar.step}" data-lane="${bar.lane || 0}"${drag} style="${style}" title="${escapeHtml(title + ' · ' + t('timelineEditHint'))}">${inner}</button>`;
+    }
+    return windowHtml + (kind === 'open'
         ? `<button type="button" class="${classes.join(' ')} field-open" data-idx="${idx}" style="${style}" title="${escapeHtml(title)}">${inner}</button>`
         : `<span class="${classes.join(' ')}" style="${style}" title="${escapeHtml(title)}">${inner}</span>`);
 }
@@ -242,18 +265,26 @@ function timelineCutsHtml(field, months) {
     }).join('');
 }
 
+// Which bars are set on the timeline: the crops still to come (not grown or
+// harvested, not grassland this season), their catch crops and fallow years.
+function timelineBarKind(bar, field, isPastSeason) {
+    if (isPastSeason) return 'static';
+    if (field.finishedMonth) return bar.source ? 'static' : 'open';
+    if (bar.done || bar.step == null) return bar.source ? 'static' : 'open';
+    if (bar.step === 0 && (field.state === 'Planted' || bar.grass) && bar.lane !== 1) return 'open';
+    return 'edit';
+}
+
 function timelineTrackHtml(bars, field, idx, currentMonth, isPastSeason, months) {
-    const clickable = !isPastSeason;
     let html = '';
     bars.forEach(bar => {
-        const name = translateCropName(bar.crop);
+        const name = bar.fallow ? t('rotFallow') : translateCropName(bar.crop);
         const planned = !bar.source && !bar.lane && !bar.grass;
-        const cls = bar.done ? 'is-sown' : (bar.lane === 1 ? 'is-catch' : (bar.grass ? 'is-grass' : (planned ? timelineMainClass(field, currentMonth, isPastSeason) : 'is-planned')));
-        let title = timelineCropTitle(bar);
+        const cls = bar.fallow ? 'is-fallow' : (bar.done ? 'is-sown' : (bar.lane === 1 ? 'is-catch' : (bar.grass ? 'is-grass' : (planned ? timelineMainClass(field, currentMonth, isPastSeason) : 'is-planned'))));
+        let title = bar.fallow ? t('rotFallow') : timelineCropTitle(bar);
         if (bar.lane === 1) title = t('catchCropShort') + ' · ' + title;
-        if (bar.source) title = `${t('season')} ${bar.source.season} · ${t(bar.source.generated ? 'rotByGenerator' : 'rotProjected')} · ${title}`;
-        // The field window is about this season's plan: a projected bar doesn't open it.
-        html += timelineBarHtml(bar, cls, name, title, idx, clickable && !bar.source, months);
+        if (bar.source) title = `${t('season')} ${bar.source.season} · ${t(bar.source.manual ? 'timelineManual' : (bar.source.generated ? 'rotByGenerator' : 'rotProjected'))} · ${title}`;
+        html += timelineBarHtml(bar, cls, name, title, idx, timelineBarKind(bar, field, isPastSeason), months);
     });
     if (field.crop && isCutCrop(field.crop)) html += timelineCutsHtml(field, months);
     return html;
@@ -290,6 +321,8 @@ function renderFieldsTimeline(fields) {
     updateFieldsViewUi();
     const box = document.getElementById('fields-timeline');
     if (!box || !timelineIsShown()) return;
+    // Not under a bar being dragged or the edit window (fields-timeline-edit.js).
+    if (typeof timelineEditBusy === 'function' && timelineEditBusy()) { timelineRenderWaiting = true; return; }
 
     const farm = getAllFarms().find(f => f.id === currentFarmId);
     const currentMonth = farm && farm.month ? farm.month.toUpperCase() : '';
@@ -321,10 +354,11 @@ function renderFieldsTimeline(fields) {
             const label = `<span class="field-number-chips">${chips}</span>${fieldName ? `<span class="field-name">${escapeHtml(fieldName)}</span>` : ''}`;
             const bars = timelinePlanBars(farm, field, months, nowPos, currentMonth, isPastSeason);
             const hasCatch = bars.some(b => b.lane === 1);
+            const editable = !isPastSeason && !field.finishedMonth && idx < ((farm && farm.fields) || []).length;
             return `<tr>
                 <th scope="row" class="timeline-field">${isPastSeason ? label : `<button type="button" class="field-open timeline-field-open" data-idx="${idx}" title="${escapeHtml(t('fieldViewOpenHint'))}">${label}</button>`}
-                    <span class="ha-caption">${(parseFloat(field.area) || 0).toFixed(2)} ha</span></th>
-                <td colspan="${months}" class="timeline-track${hasCatch ? ' has-catch' : ''}">${nowBand}${timelineTrackHtml(bars, field, idx, currentMonth, isPastSeason, months)}</td>
+                    <span class="ha-caption">${(parseFloat(field.area) || 0).toFixed(2)} ha</span>${!editable ? '' : `<button type="button" class="timeline-add" data-idx="${idx}" aria-label="${escapeHtml(t('timelineAddTo').replace('{n}', field.number || ''))}" title="${escapeHtml(t('timelineAddTo').replace('{n}', field.number || ''))}"><i class="fa-solid fa-plus" aria-hidden="true"></i></button>`}</th>
+                <td colspan="${months}" class="timeline-track${hasCatch ? ' has-catch' : ''}${editable ? ' is-editable' : ''}" data-idx="${idx}">${nowBand}${timelineTrackHtml(bars, field, idx, currentMonth, isPastSeason, months)}</td>
             </tr>`;
         }).join('');
 
@@ -344,14 +378,64 @@ function renderFieldsTimeline(fields) {
             <span class="timeline-legend-item"><span class="timeline-cut is-done timeline-cut--legend"></span>${escapeHtml(t('timelineLegendCut'))}</span>
             <span class="timeline-legend-item"><span class="timeline-swatch is-harvest"></span>${escapeHtml(t('timelineLegendHarvest'))}</span>
             ${isPastSeason ? '' : swatch('is-planned is-projected', 'rotProjected')}
-        </div>`;
+            ${isPastSeason ? '' : swatch('is-planned is-projected is-manual', 'timelineManual')}
+            ${isPastSeason ? '' : swatch('is-fallow', 'rotFallow')}
+        </div>
+        ${isPastSeason ? '' : `<p class="timeline-edit-hint">${escapeHtml(t('timelineEditIntro'))}</p>`}
+        <p class="timeline-drag-hint" aria-live="polite"></p>`;
     box.querySelector('.timeline-scroll').scrollLeft = scrollLeft;
+}
+
+// Where a crop sown in `month` of season index `season` (0 = this one) lands in
+// a field's plan, from the field's bars (timelinePlanBars). A step is "the k-th
+// crop after the one on the field", so the season is turned into a step through
+// the chain of crops:
+//   a step already in that season -> { step } (it takes its place, or, being the
+//     moved crop itself, only its month changes),
+//   none, no cycle -> { insertAfter, fallows } (after the last crop before, with
+//     fallow years so it lands in that season),
+// else { ok: false, reason } (a translation key; reasonCrop/reasonMonth fill it).
+// moving: the step dragged (null when adding).
+function timelinePlaceCrop(bars, { crop, month, season: s, moving = null, nowPos = 0, hasCycle = false, planted = false }) {
+    const fail = (reason, extra) => ({ ok: false, reason, ...(extra || {}) });
+    const mpos = timelineMonthPos(month);
+    if (!crop || mpos < 0 || !cropSownIn(crop, month)) return fail('timelineBadMonth');
+    const target = mpos + 12 * s;
+    if (s === 0 && target < nowPos) return fail('timelineMonthPast');
+    const chain = bars.filter(b => b.lane !== 1 && b.step != null && !b.done).map(b => ({
+        step: b.step, crop: b.crop, fallow: !!b.fallow, harvest: b.harvest,
+        off: b.harvestAt != null ? b.harvestAt : b.to, season: Math.floor(Math.max(b.from, 0) / 12)
+    }));
+    // This season's crop stays in this season.
+    if (moving === 0 && s !== 0) return fail('timelineCurrentStays');
+    const others = chain.filter(c => c.step !== moving);
+    const before = step => others.filter(c => c.step < step).pop() || null;
+    const tooEarly = p => fail('timelineTooEarly', { reasonCrop: p.crop, reasonMonth: p.harvest });
+    const fits = step => { const p = before(step); return !p || p.fallow || target >= p.off ? null : tooEarly(p); };
+    const self = chain.find(c => c.step === moving);
+    if (self && self.season === s && !others.some(c => c.season === s)) return fits(moving) || { ok: true, step: moving };
+    const here = others.find(c => c.season === s);
+    if (here) {
+        if (here.step === 0 && planted) return fail('timelinePlanted');
+        return fits(here.step) || { ok: true, step: here.step, replaces: here.fallow ? '' : here.crop };
+    }
+    // Nothing on the field this season (an empty field): this season's crop.
+    if (s === 0 && !chain.some(c => c.step === 0)) return { ok: true, step: 0 };
+    if (hasCycle) return fail('timelineNoSlotCycle');
+    const p = others.filter(c => c.season < s).pop() || { step: 0, off: Math.max(nowPos, 0), season: 0 };
+    const start = timelineNextMonth(mpos, p.off);
+    const startSeason = Math.floor(start / 12);
+    if (startSeason > s) return tooEarly(p);
+    const fallows = startSeason === s ? 0 : s - Math.floor(p.off / 12);
+    return { ok: true, insertAfter: p.step, fallows, step: p.step + 1 + fallows };
 }
 
 const fieldsTimelineEl = document.getElementById('fields-timeline');
 if (fieldsTimelineEl) fieldsTimelineEl.addEventListener('click', e => {
+    if (isEditMode) return;
+    if (typeof timelineEditClick === 'function' && timelineEditClick(e)) return;
     const btn = e.target.closest('.field-open');
-    if (btn && !isEditMode) openFieldModal(parseInt(btn.dataset.idx, 10));
+    if (btn) openFieldModal(parseInt(btn.dataset.idx, 10));
 });
 
 // Switching what the fields area shows slides the old view out and the new one

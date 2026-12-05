@@ -288,14 +288,16 @@ function rotationTimeline(farm, field, history, back, ahead) {
     (farm.finishedCrops || []).filter(r => (r.number || '').toString().trim() === (field.number || '').toString().trim())
         .forEach(r => out.push({ season, crops: r.crop ? [r.crop] : [], catchCrop: r.catchCrop || '', projected: false }));
     out.push({ season, crops: field.crop ? [field.crop] : [], catchCrop: field.catchCrop || '', projected: false, current: true, slot: info ? info.slot : null });
-    // The crop generator's plan wins over the cycle, season by season.
+    // A planned crop (the crop generator's, or one set by hand on the timeline:
+    // manual) wins over the cycle, step by step.
     for (let k = 1; k <= ahead; k++) {
         const planned = k === 1 ? field.nextCrop : (field.planAhead || []).find(e => planAheadStep(e, season) === k);
         if (planned) {
-            out.push({ season: season + k, crops: planned.crop ? [planned.crop] : [], catchCrop: '', projected: true, generated: true, sowingMonth: planned.sowingMonth || '' });
+            out.push({ season: season + k, step: k, crops: planned.crop ? [planned.crop] : [], catchCrop: planned.catchCrop || '', catchSowingMonth: planned.catchSowingMonth || '',
+                projected: true, planned: true, generated: !planned.manual, manual: !!planned.manual, sowingMonth: planned.sowingMonth || '' });
         } else if (info) {
             const slot = rotationSlotAt(info.rot, info.index + k);
-            out.push({ season: season + k, crops: slot.crop ? [slot.crop] : [], catchCrop: slot.catchCrop, projected: true, slot });
+            out.push({ season: season + k, step: k, crops: slot.crop ? [slot.crop] : [], catchCrop: slot.catchCrop, projected: true, slot });
         }
     }
     return out;
@@ -394,11 +396,15 @@ function advanceFieldPlan(farm, field, fill, afterMonth) {
     const info = fieldRotationInfo(farm, field);
     normalizePlanAhead(field, season);
     const planned = field.nextCrop;
-    if (planned) applyRotationSlot(field, { crop: planned.crop || '', catchCrop: '', sowingMonth: planned.sowingMonth || '', generated: true }, afterMonth);
+    if (planned) {
+        // A month set by hand stays (unless its window already runs at the harvest).
+        applyRotationSlot(field, { crop: planned.crop || '', catchCrop: planned.catchCrop || '', sowingMonth: planned.sowingMonth || '', generated: !planned.manual }, afterMonth);
+        if (field.catchCrop && planned.catchSowingMonth && cropSownIn(field.catchCrop, planned.catchSowingMonth)) field.catchSowingMonth = planned.catchSowingMonth;
+    }
     delete field.nextCrop;
     if (field.planAhead) {
         const following = field.planAhead.find(e => e.step === 2);
-        if (following) field.nextCrop = { crop: following.crop, sowingMonth: following.sowingMonth, reason: following.reason };
+        if (following) { const { step: _step, ...rest } = following; field.nextCrop = rest; }
         field.planAhead = field.planAhead.filter(e => e.step > 2).map(e => ({ ...e, step: e.step - 1 }));
         if (!field.planAhead.length) delete field.planAhead;
     }
@@ -407,6 +413,75 @@ function advanceFieldPlan(farm, field, fill, afterMonth) {
     if (!info || !fill) return false;
     applyRotationSlot(field, rotationSlotAt(info.rot, info.index + 1), afterMonth);
     return true;
+}
+
+// ---------- the plan set by hand (timeline) ----------
+// A field's planned crops after the one on it, by step: plan[k] = { crop,
+// sowingMonth, catchCrop?, catchSowingMonth?, manual?, reason? } (plan[0] unused;
+// a hole = nothing planned, the cycle decides).
+const PLAN_FALLOW = { crop: '', sowingMonth: '', manual: true };
+
+function fieldPlanEntries(farm, field) {
+    normalizePlanAhead(field, farm.currentSeason || 1);
+    const plan = [];
+    if (field.nextCrop) plan[1] = { ...field.nextCrop };
+    (field.planAhead || []).forEach(e => { const { step, ...rest } = e; if (step >= 2) plan[step] = rest; });
+    return plan;
+}
+
+// Without a cycle a hole is a fallow year and fallow at the end means nothing.
+function planFillHoles(plan, hasCycle) {
+    if (hasCycle) return plan;
+    for (let k = 1; k < plan.length; k++) if (!plan[k]) plan[k] = { ...PLAN_FALLOW };
+    while (plan.length > 1 && (!plan[plan.length - 1] || !plan[plan.length - 1].crop)) plan.length--;
+    return plan;
+}
+
+function writeFieldPlanEntries(field, plan, hasCycle) {
+    planFillHoles(plan, hasCycle);
+    const clean = e => {
+        const out = { ...e };
+        if (!out.catchCrop) { delete out.catchCrop; delete out.catchSowingMonth; }
+        return out;
+    };
+    delete field.nextCrop;
+    delete field.planAhead;
+    if (plan[1]) field.nextCrop = clean(plan[1]);
+    const ahead = [];
+    for (let k = 2; k < plan.length; k++) if (plan[k]) ahead.push({ step: k, ...clean(plan[k]) });
+    if (ahead.length) field.planAhead = ahead;
+}
+
+// Removes the crop of step k: back to the cycle ('cycle'), a fallow year
+// ('fallow'), or gone with the later crops a step earlier ('collapse', no cycle).
+function planClearStep(plan, k, hasCycle, mode) {
+    if (mode === 'cycle' && hasCycle) delete plan[k];
+    else if (mode === 'collapse' && !hasCycle) plan.splice(k, 1);
+    else plan[k] = { ...PLAN_FALLOW };
+    return plan;
+}
+
+// Puts a crop on the plan where timelinePlaceCrop placed it: in place of step
+// `place.step`, or (place.insertAfter) after that step with `place.fallows`
+// fallow years before it. moving: the step it came from, which becomes fallow
+// (or, inserted on a field without a cycle, leaves the line).
+function planPutCrop(plan, place, entry, moving, hasCycle) {
+    planFillHoles(plan, hasCycle);
+    const crop = { ...entry, manual: true };
+    if (place.insertAfter == null) {
+        if (moving > 0 && moving !== place.step) plan[moving] = { ...PLAN_FALLOW };
+        if (place.step > 0) plan[place.step] = crop;
+        return plan;
+    }
+    let after = place.insertAfter;
+    if (moving > 0) {
+        plan.splice(moving, 1);
+        if (moving <= after) after--;
+    }
+    const fallows = Array.from({ length: place.fallows || 0 }, () => ({ ...PLAN_FALLOW }));
+    while (plan.length < after + 1) plan.push({ ...PLAN_FALLOW });
+    plan.splice(after + 1, 0, ...fallows, crop);
+    return plan;
 }
 
 // The crop of this field comes off and its plan moves on, whatever the other
@@ -664,11 +739,21 @@ function rotationFieldViewHtml(farm, field) {
 // Picking a cycle or a step by hand wins over the crop generator's plan for the
 // field: the plan would otherwise keep the seasons it covers looking unchanged.
 // Undo the generator goes back to how the fields were before the plan.
+// Crops set by hand on the timeline (manual) stay.
 function dropGeneratorPlan(field) {
-    if (!field.nextCrop && !field.planAhead) return;
-    delete field.nextCrop;
-    delete field.planAhead;
-    showAutoSyncToast(t('rotPlanDropped').replace('{n}', field.number), 4000);
+    if (dropGeneratedEntries(field)) showAutoSyncToast(t('rotPlanDropped').replace('{n}', field.number), 4000);
+}
+
+// Removes the generator's planned crops, keeps the ones set by hand. True if any went.
+function dropGeneratedEntries(field) {
+    let dropped = false;
+    if (field.nextCrop && !field.nextCrop.manual) { delete field.nextCrop; dropped = true; }
+    if (field.planAhead) {
+        const kept = field.planAhead.filter(e => e.manual);
+        if (kept.length < field.planAhead.length) dropped = true;
+        if (kept.length) field.planAhead = kept; else delete field.planAhead;
+    }
+    return dropped;
 }
 
 // A field with another crop planned (not sown yet) is asked about first: put
@@ -794,8 +879,7 @@ function applyRotationAssign(farm, changes) {
         const field = farm.fields[c.idx];
         const rot = rotationById(farm, c.rotId);
         if (!field || !rot) return;
-        delete field.nextCrop;
-        delete field.planAhead;
+        dropGeneratedEntries(field);
         setFieldRotationSlot(field, rot, c.index);
     });
 }
@@ -881,8 +965,8 @@ function rotationCellHtml(e) {
     const crop = e.crops[0] || '';
     const text = e.crops.length ? e.crops.map(translateCropName).join(' / ') : (e.projected ? t('rotFallow') : '–');
     const cls = ['rotation-cell', e.projected ? 'is-projected' : '', e.generated ? 'is-generated' : '', e.current ? 'is-current' : '', crop ? '' : 'is-empty'].filter(Boolean).join(' ');
-    const tip = `${t('season')} ${e.season}${e.generated ? ' · ' + t('rotByGenerator') : (e.projected ? ' · ' + t('rotProjected') : '')}${e.catchCrop ? ' · ' + t('catchCropShort') + ': ' + translateCropName(e.catchCrop) : ''}`;
-    return `<span class="${cls}" style="--crop-color:${rotationCropColor(crop)}" title="${escapeHtml(tip)}">${e.generated ? '<i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> ' : ''}${escapeHtml(text)}${e.catchCrop ? '<span class="rotation-catch" aria-hidden="true"></span>' : ''}</span>`;
+    const tip = `${t('season')} ${e.season}${e.generated ? ' · ' + t('rotByGenerator') : (e.manual ? ' · ' + t('timelineManual') : (e.projected ? ' · ' + t('rotProjected') : ''))}${e.catchCrop ? ' · ' + t('catchCropShort') + ': ' + translateCropName(e.catchCrop) : ''}`;
+    return `<span class="${cls}" style="--crop-color:${rotationCropColor(crop)}" title="${escapeHtml(tip)}">${e.generated ? '<i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> ' : (e.manual ? '<i class="fa-solid fa-hand" aria-hidden="true"></i> ' : '')}${escapeHtml(text)}${e.catchCrop ? '<span class="rotation-catch" aria-hidden="true"></span>' : ''}</span>`;
 }
 
 // The Crop rotation view in the planner sidebar (rendered by openHubPanel).

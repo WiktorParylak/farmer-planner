@@ -223,6 +223,8 @@ function buildCropGeneratorPlan(farm, ahead) {
         for (let i = earlier.length - 1; i >= 0 && cropOrderKey(earlier[i]) === cropOrderKey(prevCrop); i--) grassRun++;
         if (grassRun === earlier.length && cropOrderKey(f.crop) === cropOrderKey(prevCrop)) grassRun += grasslandSeasonCount(f, history, season);
         if (mode === 'this' && f.state === 'Planted') { status = 'growing'; keepCrop = f.crop; }
+        // A crop set by hand on the timeline stays.
+        else if (mode === 'next' && planned && planned.manual) { status = 'locked'; keepCrop = planned.crop || ''; }
         else if (mode === 'next' && isPerennialCrop(prevCrop) && grassRun < grassLimit && !settings.excluded.includes(prevCrop)) { status = 'perennial'; keepCrop = prevCrop; }
         else if (k === 1 && settings.manual[key] !== undefined) { status = 'manual'; keepCrop = settings.manual[key]; }
         else if (settings.locks[key]) { status = 'locked'; keepCrop = mode === 'next' ? genCycleCrop(info, mode, k) ?? current : current; }
@@ -894,10 +896,17 @@ async function undoCropGenerator(farm) {
     undo.fields.forEach(u => {
         const field = farm.fields[u.idx];
         if (!field || String(field.number) !== String(u.number)) return;
+        // Crops set by hand on the timeline since then stay.
+        const manual = fieldPlanEntries(farm, field).map(e => (e && e.manual ? e : null));
         GEN_UNDO_PROPS.forEach(k => {
             if (u.before[k] === null) delete field[k];
             else field[k] = u.before[k];
         });
+        if (manual.some(Boolean)) {
+            const plan = fieldPlanEntries(farm, field);
+            manual.forEach((e, k) => { if (e) plan[k] = e; });
+            writeFieldPlanEntries(field, plan, !!fieldRotationInfo(farm, field));
+        }
     });
     const feedPlan = getFeedPlan(farm);
     feedPlan.fieldUse = undo.fieldUse || {};

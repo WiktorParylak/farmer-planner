@@ -11,6 +11,8 @@ const VIEWS = {
     'start-screen': `exitBtn.click()`,
     'plan': ``,
     'plan-timeline': `document.querySelector('#fields-view-switch [data-view="timeline"]').click()`,
+    'plan-timeline-edit': `(() => { fieldsViewMode = 'timeline'; renderSeasonView(); const b = document.querySelector('#fields-timeline .timeline-bar.is-editable[data-step="1"][data-lane="0"]'); b.scrollIntoView({ block: 'center', inline: 'center' }); b.click(); timelinePop.othersOpen = true; renderTimelinePop(); })()`,
+    'plan-timeline-drag': `(() => { fieldsViewMode = 'timeline'; renderSeasonView(); const farm = getCurrentFarm(); const bar = [...document.querySelectorAll('#fields-timeline .timeline-bar.is-editable[data-draggable][data-step="1"]')].find(b => (farm.fields[+b.dataset.idx] || {}).state === 'Planted'); bar.scrollIntoView({ block: 'center' }); document.querySelector('#fields-timeline .timeline-scroll').scrollLeft = 0; const tr = bar.closest('.timeline-track').getBoundingClientRect(), br = bar.getBoundingClientRect(), y = br.top + br.height / 2; const ev = (t, x) => new PointerEvent(t, { bubbles: true, clientX: x, clientY: y, button: 0, pointerId: 3 }); bar.dispatchEvent(ev('pointerdown', br.left + 4)); bar.dispatchEvent(ev('pointermove', br.left + 10)); bar.dispatchEvent(ev('pointermove', br.left + 4 - tr.width / 3)); })()`,
     'plan-edit': `document.getElementById('edit-season-btn').click()`,
     'plan-crops-list': `document.getElementById('crops-toggle').click()`,
     'field-crop': `openFieldModal(0, 'crop')`,

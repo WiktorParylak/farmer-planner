@@ -155,6 +155,8 @@ window.FT = (() => {
         fireworksStop();
         fireworks.sessionYear = null;
         fireworksRenderCountdown(null);
+        timelineEndDrag(false);
+        closeTimelinePop(false);
         if (isEditMode) {
             document.getElementById('cancel-edit-btn').click();
             await wait(150);
