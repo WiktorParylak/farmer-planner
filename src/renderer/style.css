@@ -8648,7 +8648,8 @@ button.table-chip-toggle:hover {
 .breed-plan-alts { margin-top: 12px; }
 .breed-plan-alts h5,
 .breed-plan-money h5,
-.breed-plan-herd h5 {
+.breed-plan-herd h5,
+.breed-plan-batches h5 {
   margin: 0 0 6px;
   font-size: var(--fs-2xs);
   letter-spacing: 0.06em;
@@ -8718,6 +8719,21 @@ button.table-chip-toggle:hover {
 .breed-plan-herd dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 6px 14px; margin: 0; }
 .breed-plan-herd dt { font-size: var(--fs-2xs); color: var(--color-ink-soft); }
 .breed-plan-herd dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
+.breed-plan-batches { margin-top: 14px; }
+.breed-plan-batches p.breed-plan-batches-note { margin: 0 0 6px; font-size: var(--fs-sm); color: var(--color-ink-soft); }
+.breed-plan-batches ul { list-style: none; margin: 0; padding: 0; }
+.breed-plan-batches li {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+  padding: 4px 0;
+  font-size: var(--fs-sm);
+  border-bottom: 1px dashed var(--color-border);
+}
+.breed-plan-batches li small { display: block; font-size: var(--fs-2xs); color: var(--color-ink-faint); }
+.breed-plan-batches b { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.breed-plan-batches b.is-negative { color: var(--color-danger); }
 .breed-plan-actions {
   display: flex;
   flex-wrap: wrap;

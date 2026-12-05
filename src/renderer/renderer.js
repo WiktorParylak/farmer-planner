@@ -4794,7 +4794,7 @@ function resolveGameFarmId(farm) {
 }
 
 function readGameSave(pathToFile) {
-    const result = { balance: null, month: null, loan: null, equipment: null, animals: null, animalBreakdown: null, animalProduction: null, animalBuildings: null, feedStock: null, feedBales: null, mixerWagons: null, gameRules: null, forecast: null, financeDays: null, dayMinutes: null, daysPerPeriod: null, playTime: null, gameDay: null, dayInPeriod: null, gamePeriod: null, gameYear: null };
+    const result = { balance: null, month: null, loan: null, equipment: null, animals: null, animalBreakdown: null, animalProduction: null, animalBuildings: null, emptyAnimalBuildings: null, feedStock: null, feedBales: null, mixerWagons: null, gameRules: null, forecast: null, financeDays: null, dayMinutes: null, daysPerPeriod: null, playTime: null, gameDay: null, dayInPeriod: null, gamePeriod: null, gameYear: null };
     if (!pathToFile || !fs.existsSync(pathToFile)) return result;
 
     const saveFolder = path.dirname(pathToFile);
@@ -4984,6 +4984,9 @@ function readGameSave(pathToFile) {
             const bySpecies = {};
             const production = {};
             const buildings = [];
+            // Barns without animals: only the breeding planner offers them
+            // (everything else reading animalBuildings expects a herd).
+            const emptyBuildings = [];
             const playerPlaceables = placeablesDoc.querySelectorAll(`placeable[farmId="${SAVE_FARM_ID}"]`);
 
             playerPlaceables.forEach(placeable => {
@@ -5026,7 +5029,12 @@ function readGameSave(pathToFile) {
                     buildingHasAnimals = true;
                 });
 
-                if (!buildingHasAnimals) return;
+                if (!buildingHasAnimals) {
+                    delete building.food;
+                    delete building.production;
+                    emptyBuildings.push(building);
+                    return;
+                }
 
                 // What's currently in the feed trough — this is what runs out
                 // and needs restocking, so it's the thing worth a warning bar.
@@ -5062,6 +5070,7 @@ function readGameSave(pathToFile) {
             result.animalBreakdown = bySpecies;
             result.animalProduction = production;
             result.animalBuildings = buildings;
+            result.emptyAnimalBuildings = emptyBuildings;
         }
 
         try { result.feedStock = readFeedStockFromSave(saveFolder); }
@@ -5368,7 +5377,7 @@ function applyGameSaveToFarm(farm) {
         farm[key] = gameData[key];
         changed = true;
     };
-    ['animalBreakdown', 'animalProduction', 'animalBuildings', 'feedStock', 'feedBales', 'mixerWagons', 'gameRules', 'forecast', 'storage'].forEach(setIfMoved);
+    ['animalBreakdown', 'animalProduction', 'animalBuildings', 'emptyAnimalBuildings', 'feedStock', 'feedBales', 'mixerWagons', 'gameRules', 'forecast', 'storage'].forEach(setIfMoved);
     if (gameData.feedMixers !== undefined && JSON.stringify(gameData.feedMixers) !== JSON.stringify(farm.feedMixers || [])) { farm.feedMixers = gameData.feedMixers; changed = true; }
     if (gameData.productions !== undefined && JSON.stringify(gameData.productions) !== JSON.stringify(farm.productions || [])) { farm.productions = gameData.productions; changed = true; }
     if (gameData.daysPerPeriod !== null && gameData.daysPerPeriod !== farm.daysPerPeriod) { farm.daysPerPeriod = gameData.daysPerPeriod; changed = true; }

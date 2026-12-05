@@ -503,6 +503,11 @@ function buildDevFarm({ pl }) {
         animalBreakdown: totals.breakdown,
         animalProduction: totals.production,
         animalBuildings: buildings,
+        // A barn with no animals yet: only the breeding planner offers it.
+        emptyAnimalBuildings: [{
+            id: "dev-cowbarn-empty", name: "data/placeables/cowBarnMedium/cowBarnMedium.xml", clusters: [], productivity: 1,
+            placeable: typeof barnPlaceableInfo === 'function' ? barnPlaceableInfo('$data/placeables/rudolfHormann/cowBarnMedium/cowBarnMedium.xml', null) : null
+        }],
         animalBuildingNames: { "dev-cowbarn": pl ? "Obora" : "Cow barn" },
         // Breeding plans: the cows in the barn (the oldest due soon), and
         // pigs for a barn not built yet (they add to the feed demand).
