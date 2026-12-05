@@ -136,3 +136,11 @@ test('crop rotation mod: warnings, field window and fertilization plan on the te
     assert.ok(body.includes(t('rcrFieldHead').replace('{id}', '4')), 'a combined row lists each field');
     document.getElementById('field-modal').style.display = 'none';
 });
+
+test('crop rotation mod: only game tokens are read from the save files', () => {
+    const { parseRcrHistory, parseRcrDisease } = require('./crop-rotation-mod');
+    const r = parseRcrHistory('<realisticCropRotation><farmland id="5" lastKnownActiveCrop="&lt;img src=x&gt;"><entry crop="WHEAT"/><entry crop="&lt;b&gt;x"/></farmland></realisticCropRotation>');
+    assert.deepStrictEqual(r['5'], { history: ['WHEAT'], active: null, growth: null });
+    const d = parseRcrDisease('<x><farmland id="5"><group name="RUST" severity="0.5"/><group name="a b" severity="0.5"/></farmland></x>');
+    assert.deepStrictEqual(d['5'].infections, [{ name: 'RUST', severity: 0.5 }]);
+});

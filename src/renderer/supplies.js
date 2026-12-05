@@ -385,7 +385,7 @@ function fertOrgVolHtml(d, num) {
 function fertLegumeHtml(d, num) {
     if (!d.legumeCrop) return '';
     const value = d.legumeRate > 0 ? `${num(d.legumeRate)} ${t('suppliesNRateUnit')}` : t('fertPlanLegumeInGame');
-    return `<p class="details-category fertplan-legume" title="${escapeHtml(t('fertPlanLegumeHint'))}"><span>${t('fertPlanLegume').replace('{crop}', rcrCropName(d.legumeCrop))}</span><span class="details-category-value">${value}</span></p>`;
+    return `<p class="details-category fertplan-legume" title="${escapeHtml(t('fertPlanLegumeHint'))}"><span>${escapeHtml(t('fertPlanLegume').replace('{crop}', rcrCropName(d.legumeCrop)))}</span><span class="details-category-value">${value}</span></p>`;
 }
 
 function renderFieldFertPlan(titleEl, bodyEl, planKey, soilKey, displayNumber, cropKey, area) {

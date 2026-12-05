@@ -30,6 +30,8 @@ const RCR_FALLOW = '__FALLOW';
 const RCR_FAMILY_INTERVAL = { CEREAL: 2, OILSEED: 3, LEGUME: 3, VEGETABLE: 3, ROOT: 4, AROMATIC: 5 };
 const RCR_N_PER_STEP = 5;   // kg N/ha in one Precision Farming nitrogen step
 
+const RCR_TOKEN = /^[A-Z0-9_]+$/;
+
 function rcrAttr(tag, name) {
     const m = tag.match(new RegExp('\\b' + name + '\\s*=\\s*"([^"]*)"'));
     return m ? m[1] : null;
@@ -74,10 +76,10 @@ function parseRcrHistory(xml) {
     rcrFarmlands(xml).forEach(f => {
         const id = rcrAttr(f.tag, 'id');
         if (!id) return;
-        const history = [...f.body.matchAll(/<entry\b[^>]*>/g)].map(e => (rcrAttr(e[0], 'crop') || '').toUpperCase()).filter(Boolean);
-        const active = (rcrAttr(f.tag, 'lastKnownActiveCrop') || '').toUpperCase() || null;
+        const history = [...f.body.matchAll(/<entry\b[^>]*>/g)].map(e => (rcrAttr(e[0], 'crop') || '').toUpperCase()).filter(c => RCR_TOKEN.test(c));
+        const active = (rcrAttr(f.tag, 'lastKnownActiveCrop') || '').toUpperCase();
         const growth = parseInt(rcrAttr(f.tag, 'lastKnownGrowthState'), 10);
-        out[id] = { history, active, growth: isNaN(growth) ? null : growth };
+        out[id] = { history, active: RCR_TOKEN.test(active) ? active : null, growth: isNaN(growth) ? null : growth };
     });
     return out;
 }
@@ -90,7 +92,7 @@ function parseRcrDisease(xml) {
         if (!id) return;
         const list = (tag, value) => [...f.body.matchAll(new RegExp('<' + tag + '\\b[^>]*>', 'g'))]
             .map(e => ({ name: (rcrAttr(e[0], 'name') || '').toUpperCase(), [value]: parseFloat(rcrAttr(e[0], value)) || 0 }))
-            .filter(e => e.name && e[value] > 0);
+            .filter(e => RCR_TOKEN.test(e.name) && e[value] > 0);
         out[id] = { infections: list('group', 'severity'), reservoir: list('reservoir', 'load') };
     });
     return out;
