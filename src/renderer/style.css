@@ -14279,3 +14279,91 @@ button.mm-badge {
 .mp-guide-faq { border-top: 1px solid var(--color-border); padding: 6px 0; }
 .mp-guide-faq > summary { cursor: pointer; font-weight: 600; }
 .mp-guide-faq > p { margin: 6px 0 2px; line-height: 1.45; }
+
+/* Realistic Crop Rotation: the "In the game" tab of Crop rotation. */
+.rcr-intro { margin: 0 0 10px; max-width: 70ch; text-align: left; }
+
+.rcr-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.rcr-stat {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: var(--radius-small);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  background-color: var(--color-surface-alt);
+  color: var(--color-ink);
+}
+
+.rcr-stat.is-red { background-color: var(--color-rust-soft); color: var(--color-rust); }
+.rcr-stat.is-yellow { background-color: color-mix(in srgb, #d9a520 18%, var(--color-surface)); color: #a87a10; }
+.rcr-stat.is-sick { background-color: color-mix(in srgb, var(--color-rust) 10%, var(--color-surface)); }
+.rcr-stat.is-n { background-color: var(--color-primary-soft); color: var(--color-primary-dark); }
+.rcr-stat.is-zero { background-color: var(--color-surface-alt); color: var(--color-ink-soft); font-weight: 400; }
+
+.rcr-grid th,
+.rcr-grid td { vertical-align: top; text-align: left; }
+
+.rcr-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.rcr-grid .rotation-warnings { padding-left: 16px; }
+.hub-view .rcr-grid p.rotation-ok { white-space: nowrap; font-size: var(--fs-sm); }
+
+.rcr-crops {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.rcr-crops + .rcr-crops { margin-top: 6px; }
+
+.rcr-arrow {
+  font-size: var(--fs-xs);
+  color: var(--color-ink-faint);
+}
+
+.rcr-farmland {
+  min-width: 52px;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--color-ink-soft);
+}
+
+.rcr-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.rcr-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-left: 4px solid var(--color-border-strong);
+  border-radius: var(--radius-small);
+  font-size: var(--fs-xs);
+  white-space: nowrap;
+  background-color: var(--color-surface-alt);
+}
+
+.rcr-chip.is-red { border-left-color: var(--color-rust); background-color: var(--color-rust-soft); }
+.rcr-chip.is-yellow { border-left-color: #d9a520; background-color: color-mix(in srgb, #d9a520 16%, var(--color-surface)); }
+.rcr-chip.is-soil { border-left-color: var(--color-ink-faint); }
+
+.rotation-legend .rcr-chip { margin-right: 4px; }
+
+.rcr-n-cell { min-width: 120px; }
+.rcr-n-cell small { display: block; }
+.rcr-n { display: block; font-weight: 600; }

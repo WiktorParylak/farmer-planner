@@ -3646,8 +3646,9 @@ function rcrDiseaseName(group) {
     return text === key ? group : text;
 }
 
-// The mod's rotation warnings for a crop on a field ({ level, text }): the worst
-// reason per farmland it comes back too soon — red right after, yellow later.
+// The mod's rotation warnings for a crop on a field ({ level, text, short }):
+// the worst reason per farmland it comes back too soon — red right after,
+// yellow later. short: the reason without the mod's name and the crop.
 function rcrRotationWarnings(field, crop) {
     if (!RCR_DATA || !crop) return [];
     const key = cropOrderKey(crop);
@@ -3659,10 +3660,10 @@ function rcrRotationWarnings(field, crop) {
         const why = c.kind === 'family'
             ? t('rcrWarnFamily').replace('{family}', t('rcrFamily_' + c.family) === 'rcrFamily_' + c.family ? c.family : t('rcrFamily_' + c.family))
             : t('rcrWarnDisease').replace('{disease}', rcrDiseaseName(c.group));
-        let text = t('rcrWarn').replace('{crop}', translateCropName(crop)).replace('{years}', c.years).replace('{prev}', rcrCropName(c.crop))
-            .replace('{why}', why).replace('{interval}', c.interval);
-        if (data.length > 1) text += t('rcrWarnField').replace('{id}', d.id);
-        if (!out.some(w => w.text === text)) out.push({ level: c.years === 1 ? 'red' : 'yellow', text });
+        const fill = s => s.replace('{crop}', translateCropName(crop)).replace('{years}', c.years).replace('{prev}', rcrCropName(c.crop))
+            .replace('{why}', why).replace('{interval}', c.interval) + (data.length > 1 ? t('rcrWarnField').replace('{id}', d.id) : '');
+        const text = fill(t('rcrWarn'));
+        if (!out.some(w => w.text === text)) out.push({ level: c.years === 1 ? 'red' : 'yellow', text, short: fill(t('rcrWarnShort')) });
     });
     return out;
 }

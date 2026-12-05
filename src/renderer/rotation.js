@@ -895,11 +895,16 @@ function renderRotationPanel(titleEl, bodyEl) {
     titleEl.textContent = t('rotTitle');
     const farm = getCurrentFarm();
     if (!farm) { bodyEl.innerHTML = ''; return; }
-    const tabs = [['plan', 'fa-table-cells', 'rotTabPlan'], ['cycles', 'fa-arrows-spin', 'rotTabCycles'], ['generator', 'fa-wand-magic-sparkles', 'rotTabGenerator']].map(([k, icon, key]) =>
-        `<button type="button" class="view-tab rotation-tab${k === rotationTab ? ' is-active' : ''}" role="tab" aria-selected="${k === rotationTab}" data-rtab="${k}"><i class="fa-solid ${icon}" aria-hidden="true"></i> ${t(key)}</button>`).join('');
+    // "In the game" only while the farm's save has Realistic Crop Rotation.
+    const list = [['plan', 'fa-table-cells', 'rotTabPlan'], ['cycles', 'fa-arrows-spin', 'rotTabCycles'], ['generator', 'fa-wand-magic-sparkles', 'rotTabGenerator']];
+    if (RCR_DATA) list.push(['game', 'fa-gamepad', 'rcrTab']);
+    else if (rotationTab === 'game') rotationTab = 'plan';
+    const tabs = list.map(([k, icon, key]) =>
+        `<button type="button" class="view-tab rotation-tab${k === rotationTab ? ' is-active' : ''}" role="tab" aria-selected="${k === rotationTab}" data-rtab="${k}"${k === 'game' ? ' title="Realistic Crop Rotation"' : ''}><i class="fa-solid ${icon}" aria-hidden="true"></i> ${t(key)}</button>`).join('');
+    const views = { cycles: rotationCyclesHtml, generator: cropGeneratorHtml, game: rcrOverviewHtml };
     bodyEl.innerHTML = `<div class="rotation-panel">
         <div class="view-tabs rotation-tabs" role="tablist">${tabs}</div>
-        <div class="rotation-body">${rotationTab === 'cycles' ? rotationCyclesHtml(farm) : (rotationTab === 'generator' ? cropGeneratorHtml(farm) : rotationPlanHtml(farm))}</div>
+        <div class="rotation-body">${(views[rotationTab] || rotationPlanHtml)(farm)}</div>
     </div>`;
 }
 
@@ -976,6 +981,89 @@ function rotationPlanHtml(farm) {
             <span><span class="rotation-dot is-green"></span><span class="rotation-dot is-yellow"></span><span class="rotation-dot is-red"></span>${t('rotLegendScore')}</span>
         </div>
         ${areaList ? `<div class="rotation-next-area"><strong>${t('rotNextArea').replace('{n}', season + 1)}</strong> ${areaList}</div>` : ''}`;
+}
+
+// "In the game" tab (Realistic Crop Rotation): every field with what the mod
+// keeps for it — the crops in the game, the verdict on the planned crop, the
+// diseases and the legumes' nitrogen — from the last game save.
+function rcrOverviewHtml(farm) {
+    const fields = sortFieldsForDisplay((farm.fields || []).filter(f => (f.number || '').toString().trim()), '');
+    const pct = v => Math.round(v * 100) + ' %';
+    const cropCell = (key, cls = '') => {
+        const crop = key === RCR_FALLOW ? '' : (saveFruitToCropKey(key) || '');
+        return `<span class="rotation-cell${cls}${crop ? '' : ' is-empty'}" style="--crop-color:${rotationCropColor(crop)}"${cls ? ` title="${escapeHtml(t('rcrLegendStanding'))}"` : ''}>${escapeHtml(rcrCropName(key))}</span>`;
+    };
+    const count = { red: 0, yellow: 0, sick: 0, n: 0 };
+    const rows = fields.map(field => {
+        const idx = farm.fields.indexOf(field);
+        const data = rcrFieldData(field);
+        const multi = data.length > 1;
+        const game = data.map(d => {
+            const head = multi ? `<span class="rcr-farmland">${escapeHtml(t('rcrFieldHead').replace('{id}', d.id))}</span>` : '';
+            if (!d.rot) return `<div class="rcr-crops">${head}<span class="settings-hint">${t('rcrNoHistory')}</span></div>`;
+            const cells = [...d.rot.history].reverse().map(k => cropCell(k));
+            if (d.rot.active) cells.push(cropCell(d.rot.active, ' is-current'));
+            // An arrow stays with the crop after it, so a line never ends on one.
+            const steps = cells.map((c, i) => i ? `<span class="rcr-step"><i class="fa-solid fa-angle-right rcr-arrow" aria-hidden="true"></i>${c}</span>` : c);
+            return `<div class="rcr-crops">${head}${steps.join('') || '–'}</div>`;
+        }).join('');
+
+        const warns = rcrRotationWarnings(field, field.crop);
+        const level = !field.crop ? 'none' : (warns.some(w => w.level === 'red') ? 'red' : (warns.length ? 'yellow' : 'green'));
+        if (level === 'red' || level === 'yellow') count[level]++;
+        const verdict = !field.crop ? `<span class="settings-hint">${t('rcrNoCrop')}</span>`
+            : (warns.length ? `<ul class="rotation-warnings">${warns.map(w => `<li class="is-${w.level}">${escapeHtml(w.short)}</li>`).join('')}</ul>`
+                : `<p class="rotation-ok"><span class="rotation-dot is-green"></span>${t('rcrOk')}</p>`);
+
+        const chips = [];
+        let sick = false;
+        data.forEach(d => {
+            const vis = rcrVisibleDisease(RCR_DATA.config, d.disease);
+            const where = multi ? ` (${d.id})` : '';
+            vis.infections.forEach(i => {
+                sick = true;
+                chips.push(`<span class="rcr-chip is-${i.severity >= 0.6 ? 'red' : 'yellow'}" title="${escapeHtml(t('rcrChipNow'))}"><i class="fa-solid fa-bug" aria-hidden="true"></i> ${escapeHtml(rcrDiseaseName(i.name))} ${pct(i.severity)}${where}</span>`);
+            });
+            vis.reservoir.forEach(r => chips.push(`<span class="rcr-chip is-soil" title="${escapeHtml(t('rcrSoilRisk'))}"><i class="fa-solid fa-mound" aria-hidden="true"></i> ${escapeHtml(rcrDiseaseName(r.name))} ${pct(r.load)}${where}</span>`));
+        });
+        if (sick) count.sick++;
+
+        const n = rcrFieldNitrogen(field, field.crop);
+        if (n) count.n++;
+        const nCell = n ? `<span class="rcr-n">${n.kg} ${t('suppliesNRateUnit')}</span><small class="settings-hint">${escapeHtml(rcrCropName(n.crop))} · ${t(n.pendingKg > 0 ? 'rcrNStanding' : 'rcrNInSoil')}</small>` : '<span class="settings-hint">–</span>';
+
+        const name = fieldNameOf(farm, field.number);
+        return `<tr>
+            <th scope="row" class="rotation-field-cell"><div class="rotation-field"><span class="rotation-dot is-${level}"></span><button type="button" class="field-open rotation-open-field" data-idx="${idx}" title="${escapeHtml(t('rotOpenField'))}"><span class="field-number-chip">${escapeHtml(String(field.number))}</span></button>
+                <span class="rotation-field-meta">${name ? `<span class="rotation-field-name" title="${escapeHtml(name)}">${escapeHtml(name)}</span>` : ''}<span class="rotation-field-ha">${(parseFloat(field.area) || 0).toFixed(2)} ha</span></span></div></th>
+            <td class="rcr-game-cell">${game}</td>
+            <td class="rotation-open-cell" data-idx="${idx}">${field.crop ? `<span class="rotation-cell" style="--crop-color:${rotationCropColor(field.crop)}">${escapeHtml(translateCropName(field.crop))}</span>` : '<span class="rotation-cell is-empty">–</span>'}</td>
+            <td class="rcr-verdict-cell">${verdict}</td>
+            <td><div class="rcr-chips">${chips.join('') || `<span class="settings-hint">${t('rcrNoDisease')}</span>`}</div></td>
+            <td class="rcr-n-cell">${nCell}</td>
+        </tr>`;
+    }).join('');
+    const stat = (cls, icon, key, n) => `<span class="rcr-stat is-${cls}${n ? '' : ' is-zero'}"><i class="fa-solid ${icon}" aria-hidden="true"></i> ${t(key).replace('{n}', n)}</span>`;
+    return `<p class="settings-hint rcr-intro">${t('rcrIntro')}</p>
+        <div class="rcr-summary">
+            ${stat('red', 'fa-circle-exclamation', 'rcrStatRed', count.red)}
+            ${stat('yellow', 'fa-triangle-exclamation', 'rcrStatYellow', count.yellow)}
+            ${stat('sick', 'fa-bug', 'rcrStatSick', count.sick)}
+            ${stat('n', 'fa-leaf', 'rcrStatN', count.n)}
+        </div>
+        ${fields.length ? `<div class="rotation-grid-wrap"><table class="rotation-grid rcr-grid">
+            <thead><tr><th class="rotation-field-cell">${t('thFieldNo')}</th><th>${t('rcrColGame')}</th><th>${t('rcrColCrop')}</th><th>${t('rcrColVerdict')}</th><th>${t('rcrColDisease')}</th><th>${t('rcrColN')}</th></tr></thead>
+            <tbody>${rows}</tbody>
+        </table></div>` : `<p class="settings-hint">${t('rotNoFields')}</p>`}
+        <div class="rotation-legend">
+            <span><span class="rotation-legend-cell is-current"></span>${t('rcrLegendStanding')}</span>
+            <span><span class="rotation-dot is-green"></span>${t('rcrLegendGreen')}</span>
+            <span><span class="rotation-dot is-yellow"></span>${t('rcrLegendYellow')}</span>
+            <span><span class="rotation-dot is-red"></span>${t('rcrLegendRed')}</span>
+            <span><span class="rcr-chip is-yellow"><i class="fa-solid fa-bug" aria-hidden="true"></i></span>${t('rcrLegendNow')}</span>
+            <span><span class="rcr-chip is-soil"><i class="fa-solid fa-mound" aria-hidden="true"></i></span>${t('rcrLegendSoil')}</span>
+        </div>
+        <p class="settings-hint">${t('rcrHint')}</p>`;
 }
 
 function rotationCyclesHtml(farm) {

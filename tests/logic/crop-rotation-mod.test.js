@@ -156,6 +156,27 @@ test('crop rotation mod: the test farm shows every case on its fields', async ()
     assert.strictEqual(rcrFieldNitrogen({ number: '15' }, 'Wheat').kg, 50, 'clover before the wheat');
 });
 
+test('crop rotation mod: the In the game tab lists every field, only with the mod', async () => {
+    const farm = await freshFarm();
+    openRotationView('game');
+    await wait(150);
+    const body = document.getElementById('hub-panel-body');
+    assert.ok(body.querySelector('.rotation-tab[data-rtab="game"].is-active'), 'the tab is open');
+    const rows = body.querySelectorAll('.rcr-grid tbody tr');
+    assert.strictEqual(rows.length, farm.fields.filter(f => (f.number || '').toString().trim()).length);
+    assert.strictEqual(body.querySelectorAll('.rcr-grid .rotation-dot.is-red').length, 7);
+    assert.ok(body.querySelector('.rcr-stat.is-red').textContent.includes('7'));
+    assert.ok(body.querySelectorAll('.rcr-chip.is-soil').length >= 7);
+    const saved = RCR_DATA;
+    try {
+        RCR_DATA = null;
+        renderRotationModal();
+        await wait(100);
+        assert.strictEqual(body.querySelector('.rotation-tab[data-rtab="game"]'), null, 'no tab without the mod');
+        assert.ok(body.querySelector('.rotation-tab[data-rtab="plan"].is-active'));
+    } finally { RCR_DATA = saved; }
+});
+
 test('crop rotation mod: only game tokens are read from the save files', () => {
     const { parseRcrHistory, parseRcrDisease } = require('./crop-rotation-mod');
     const r = parseRcrHistory('<realisticCropRotation><farmland id="5" lastKnownActiveCrop="&lt;img src=x&gt;"><entry crop="WHEAT"/><entry crop="&lt;b&gt;x"/></farmland></realisticCropRotation>');
