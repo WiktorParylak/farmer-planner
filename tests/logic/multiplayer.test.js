@@ -436,3 +436,42 @@ test('multiplayer: the settings tab and the guide explain it in every language',
         currentLang = was;
     }
 });
+
+test('multiplayer: the tab acts at once, says what is missing first, and the header says whose save it reads', async () => {
+    const farm = await freshFarm();
+    const id = farm.id;
+    try {
+        // No save linked: what's missing comes before the buttons, with the way to it.
+        const bare = { ...farm, saveGamePath: '' };
+        mpRenderSettings(bare);
+        const box = document.getElementById('mp-settings');
+        const need = box.querySelector('.mp-needs-save');
+        assert.ok(need && need.compareDocumentPosition(box.querySelector('#mp-room-create-btn')) & Node.DOCUMENT_POSITION_FOLLOWING, 'the note is above the buttons');
+        assert.ok(box.querySelector('#mp-room-create-btn').disabled);
+        // The Multiplayer tab has no Save & import, only Close.
+        showSettingsTab('multiplayer');
+        assert.strictEqual(document.getElementById('save-settings-btn').hidden, true);
+        assert.strictEqual(document.getElementById('cancel-settings-btn').textContent, t('close'));
+        showSettingsTab('save');
+        assert.strictEqual(document.getElementById('save-settings-btn').hidden, false);
+        assert.strictEqual(document.getElementById('cancel-settings-btn').textContent, t('cancel'));
+        // A shared farm: leaving sits apart, in rust; the badge names whose save and its day.
+        const shared = getCurrentFarm();
+        shared.shareDir = require('path').join(require('os').tmpdir(), 'fp-mp-ui-' + Date.now());
+        shared.saveSource = 'shared';
+        mpRenderSettings(shared);
+        const leave = box.querySelector('.mp-actions-end #mp-unshare-btn');
+        assert.ok(leave && leave.classList.contains('reset-btn'));
+        mpStatus[id] = { saveAt: Date.now() - 60000, saveBy: 'Anna', saveDay: 41 };
+        saveFarmData(shared, { touch: false, undo: false });
+        mpRenderBadge();
+        const badge = document.getElementById('mp-badge').textContent;
+        assert.ok(badge.includes(t('mpBadgeSaveOf').replace('{name}', 'Anna')) && badge.includes(t('mpSaveDay').replace('{n}', 41)), badge);
+    } finally {
+        delete mpStatus[id];
+        const f = getCurrentFarm();
+        delete f.shareDir; delete f.saveSource;
+        saveFarmData(f, { touch: false, undo: false });
+        mpRenderBadge();
+    }
+});

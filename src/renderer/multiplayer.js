@@ -195,7 +195,7 @@ async function mpPickOwnSave(farm, share) {
         const html = `<p>${escapeHtml(t('mpTakeOverBody'))}</p>
             <div class="new-farm-saves mp-takeover-saves">${saves.map(item).join('')}</div>
             ${saves.length ? '' : `<p class="settings-hint">${escapeHtml(t('mpTakeOverNone'))}</p>`}`;
-        const done = showDialog({ title: t('mpTakeOverTitle'), bodyHtml: html, confirmText: t('mpTakeOverConfirm'), cancelText: t('cancel'), extraText: t('mpTakeOverBrowse'), icon: 'fa-right-left' });
+        const done = showDialog({ title: t('mpTakeOverTitle'), bodyHtml: html, confirmText: t('mpTakeOverConfirm'), cancelText: t('cancel'), extraText: t('mpTakeOverBrowse'), extraQuiet: true, icon: 'fa-right-left' });
         const box = document.getElementById('app-dialog-html');
         if (box) box.querySelectorAll('.save-choice').forEach(b => b.addEventListener('click', () => {
             picked = b.dataset.path;
@@ -566,6 +566,8 @@ function mpRenderBadge() {
     else {
         text = role ? t(role === 'host' ? 'mpBadgeHost' : 'mpBadgeShared') : t('mpBadgeFtp');
         if (farm.room) text = t('mpBadgeRoom').replace('{room}', mpRooms.formatRoom(farm.room.room)) + (s.roomOnline ? ' · ' + t('mpBadgeOnline').replace('{n}', s.roomOnline) : '');
+        // Whose save the planner reads, and its game day: taking turns, it changes hands.
+        if (role && s.saveAt && s.saveBy) text += ' · ' + t('mpBadgeSaveOf').replace('{name}', s.saveBy) + (s.saveDay != null ? ', ' + t('mpSaveDay').replace('{n}', s.saveDay) : '');
         else if (s.saveAt) text += ' · ' + t('mpBadgeSaveAgo').replace('{ago}', mpAgo(s.saveAt));
         hint = [s.saveAt ? t('mpHintSave').replace('{name}', s.saveBy || '?').replace('{ago}', mpAgo(s.saveAt)) : '',
             s.planRev ? t('mpHintPlan').replace('{name}', s.planBy || '?').replace('{ago}', mpAgo(s.planAt)) : '',
@@ -600,11 +602,12 @@ function mpRenderSettings(farm) {
     let share;
     if (!role) {
         share = `<p class="settings-hint">${escapeHtml(t('mpIntro'))}</p>
+            ${farm && farm.saveGamePath ? '' : `<p class="settings-hint mp-needs-save"><i class="fa-solid fa-circle-info" aria-hidden="true"></i> ${escapeHtml(t('mpShareNeedsSave'))}
+                <button type="button" class="gen-link-btn" id="mp-goto-save">${escapeHtml(t('mpGotoSaveTab'))}</button></p>`}
             <div class="mp-actions">
                 <button type="button" class="settings-btn" id="mp-room-create-btn" ${farm && farm.saveGamePath ? '' : 'disabled'}><i class="fa-solid fa-door-open" aria-hidden="true"></i> ${escapeHtml(t('mpRoomCreateBtn'))}</button>
                 <button type="button" class="settings-btn mp-btn-quiet" id="mp-guide-btn"><i class="fa-solid fa-circle-question" aria-hidden="true"></i> ${escapeHtml(t('mpGuideBtn'))}</button>
             </div>
-            ${farm && farm.saveGamePath ? '' : `<p class="settings-hint">${escapeHtml(t('mpShareNeedsSave'))}</p>`}
             <p class="settings-hint mp-folder-alt">${escapeHtml(t('mpFolderIntro'))}</p>
             <div class="mp-actions">
                 <button type="button" class="settings-btn mp-btn-quiet" id="mp-share-btn" ${farm && farm.saveGamePath ? '' : 'disabled'}><i class="fa-solid fa-folder-open" aria-hidden="true"></i> ${escapeHtml(t('mpShareBtn'))}</button>
@@ -627,7 +630,9 @@ function mpRenderSettings(farm) {
                 ${pending ? `<button type="button" class="settings-btn" id="mp-resolve-btn"><i class="fa-solid fa-code-merge" aria-hidden="true"></i> ${escapeHtml(t('mpResolveNow'))}</button>` : ''}
                 <button type="button" class="settings-btn" id="mp-open-folder"><i class="fa-solid fa-folder-open" aria-hidden="true"></i> ${escapeHtml(t('mpOpenFolder'))}</button>
                 <button type="button" class="settings-btn mp-btn-quiet" id="mp-guide-btn"><i class="fa-solid fa-circle-question" aria-hidden="true"></i> ${escapeHtml(t('mpGuideBtn'))}</button>
-                <button type="button" class="settings-btn mp-btn-quiet" id="mp-unshare-btn">${escapeHtml(t(role === 'host' ? 'mpStopSharing' : 'mpLeave'))}</button>
+            </div>
+            <div class="mp-actions mp-actions-end">
+                <button type="button" class="settings-btn reset-btn" id="mp-unshare-btn"><i class="fa-solid fa-right-from-bracket" aria-hidden="true"></i> ${escapeHtml(t(role === 'host' ? 'mpStopSharing' : 'mpLeave'))}</button>
             </div>`;
     }
     box.innerHTML = `${share}${nameRow}${mpFtpSettingsHtml(farm)}`;
@@ -748,6 +753,7 @@ if (mpSettingsBox) {
         else if (e.target.closest('#mp-unshare-btn')) mpStopSharing(farm);
         else if (e.target.closest('#mp-resolve-btn')) mpResolveNow(farm).then(() => mpRenderSettings(getCurrentFarm()));
         else if (e.target.closest('#mp-guide-btn')) mpShowGuide();
+        else if (e.target.closest('#mp-goto-save')) showSettingsTab('save');
         else if (e.target.closest('#mp-open-folder')) require('electron').shell.openPath(farm.shareDir);
         else if (e.target.closest('#mp-ftp-test')) mpFtpTestFromForm();
         else if (e.target.closest('#mp-ftp-save')) mpFtpSaveFromForm();

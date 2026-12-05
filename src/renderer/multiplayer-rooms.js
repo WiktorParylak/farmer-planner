@@ -174,7 +174,7 @@ function mpRoomSettingsHtml(farm, role, s) {
             ${m.host ? `<span class="mp-room-tag">${escapeHtml(t('mpRoomHostTag'))}</span>` : ''}
             ${m.me ? `<span class="mp-room-tag">${escapeHtml(t('mpRoomYouTag'))}</span>` : ''}
             <span class="mp-room-member-seen">${escapeHtml(m.online ? t('mpRoomOnline') : m.seen ? t('mpRoomSeen').replace('{ago}', mpAgo(m.seen)) : '')}</span>
-            ${r.host && !m.me ? `<button type="button" class="settings-btn mp-btn-quiet mp-room-kick" data-member="${escapeHtml(m.id)}" data-name="${escapeHtml(m.name || '?')}" aria-label="${escapeHtml(t('mpRoomKickTitle').replace('{name}', m.name || '?'))}">${escapeHtml(t('mpRoomKick'))}</button>` : ''}
+            ${r.host && !m.me ? `<button type="button" class="mp-room-kick" data-member="${escapeHtml(m.id)}" data-name="${escapeHtml(m.name || '?')}" aria-label="${escapeHtml(t('mpRoomKickTitle').replace('{name}', m.name || '?'))}" title="${escapeHtml(t('mpRoomKickTitle').replace('{name}', m.name || '?'))}"><i class="fa-solid fa-user-xmark" aria-hidden="true"></i></button>` : ''}
         </li>`;
     return `<dl class="mp-status">${lines.map(([k, v]) => `<dt>${escapeHtml(k)}</dt><dd>${escapeHtml(v)}</dd>`).join('')}</dl>
         ${s.roomError ? `<p class="settings-hint is-error">${escapeHtml(mpRoomErrorText(s.roomError, s.roomErrorText))}</p>` : ''}
@@ -188,7 +188,9 @@ function mpRoomSettingsHtml(farm, role, s) {
             <button type="button" class="settings-btn" id="mp-room-invite-btn"><i class="fa-solid fa-copy" aria-hidden="true"></i> ${escapeHtml(t('mpRoomCopyInvite'))}</button>
             ${r.host ? `<button type="button" class="settings-btn mp-btn-quiet" id="mp-room-password-btn"><i class="fa-solid fa-key" aria-hidden="true"></i> ${escapeHtml(t('mpRoomChangePassword'))}</button>` : ''}
             <button type="button" class="settings-btn mp-btn-quiet" id="mp-guide-btn"><i class="fa-solid fa-circle-question" aria-hidden="true"></i> ${escapeHtml(t('mpGuideBtn'))}</button>
-            <button type="button" class="settings-btn mp-btn-quiet" id="mp-unshare-btn">${escapeHtml(t(r.host ? 'mpRoomClose' : 'mpRoomLeave'))}</button>
+        </div>
+        <div class="mp-actions mp-actions-end">
+            <button type="button" class="settings-btn reset-btn" id="mp-unshare-btn"><i class="fa-solid ${r.host ? 'fa-door-closed' : 'fa-right-from-bracket'}" aria-hidden="true"></i> ${escapeHtml(t(r.host ? 'mpRoomClose' : 'mpRoomLeave'))}</button>
         </div>`;
 }
 

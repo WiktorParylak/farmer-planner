@@ -129,9 +129,42 @@ test('timeline edit: moving a planned crop a season on leaves a fallow year, bac
     tlPut(farm, f, 'Barley', 'OCTOBER', 1, { moving: 2 });
     assert.strictEqual(f.nextCrop.crop, 'Barley');
     assert.strictEqual(f.planAhead, undefined, 'the fallow year goes');
-    // This season's crop stays in this season.
-    assert.strictEqual(tlPlace(farm, f, 'Wheat', 'OCTOBER', 1, { moving: 0 }).reason, 'timelineCurrentStays');
+    // This season's crop, not sown yet, can go on to a later season: the field stands empty this season.
+    const onto = tlPlace(farm, f, 'Wheat', 'OCTOBER', 1, { moving: 0 });
+    assert.deepStrictEqual([onto.ok, onto.replaces, onto.empties], [true, 'Barley', true]);
+    tlPut(farm, f, 'Wheat', 'OCTOBER', 2, { moving: 0 });
+    assert.deepStrictEqual([f.crop, f.sowingMonth], ['', '']);
+    assert.deepStrictEqual(tlLine(farm, f), [['fallow', 1], ['Barley', 15], ['Wheat', 27]]);
+    // Not once it's sown.
+    assert.strictEqual(tlPlace(farm, tlWheatField({ state: 'Planted' }), 'Wheat', 'OCTOBER', 1, { moving: 0 }).reason, 'timelinePlanted');
 }));
+
+test('timeline edit: a field taken off its cycle keeps the cycle\'s crops as set by hand', async () => {
+    const farm = await tlScreenFarm();
+    try {
+        await withCalendar(TL_CAL, async () => {
+            const f = farm.fields[0];
+            farm.rotations = [tlRot];
+            Object.assign(f, { crop: 'Canola', sowingMonth: 'AUGUST', rotation: { id: 'tl', step: 0 } });
+            delete f.nextCrop;
+            saveFarmData(farm);
+            renderSeasonView();
+            // In a cycle this season's crop stays.
+            const ctx = timelineFieldCtx(getCurrentFarm(), 0);
+            assert.strictEqual(timelinePlaceFor(ctx, 'Canola', 'AUGUST', 1, 0).reason, 'timelineCurrentStays');
+            const before = tlBars(getCurrentFarm(), getCurrentFarm().fields[0]).filter(b => b.step > 0 && !b.lane).map(b => [b.crop, b.from]);
+            tlBarEl(0, 1).click();
+            assert.ok(document.querySelector('#timeline-pop .timeline-pop-cycle'), 'the window says the field is in a cycle');
+            document.querySelector('#timeline-pop .timeline-pop-unpin').click();
+            await wait(30);
+            const after = getCurrentFarm().fields[0];
+            assert.strictEqual(after.rotation, undefined);
+            assert.strictEqual(after.nextCrop.manual, true);
+            assert.deepStrictEqual(tlBars(getCurrentFarm(), after).filter(b => b.step > 0 && !b.lane).map(b => [b.crop, b.from]), before, 'the plan looks the same');
+            assert.ok(document.getElementById('timeline-pop') && !document.querySelector('#timeline-pop .timeline-pop-cycle'), 'the window stays open, now without the cycle');
+        });
+    } finally { tlLeaveTimeline(); }
+});
 
 test('timeline edit: on a field with a cycle a crop takes the cycle\'s place in its season only', () => withCalendar(TL_CAL, () => {
     const farm = { currentSeason: 2, month: 'AUGUST', rotations: [tlRot], fields: [] };
@@ -183,6 +216,77 @@ test('timeline edit: undoing the crop generator keeps the crops set by hand sinc
     assert.strictEqual(after.nextCrop && after.nextCrop.crop, '', 'the generator\'s crop before it is gone, a fallow year holds its place');
 });
 
+test('timeline edit: the rotation view puts each planned crop in the season it is sown in', () => withCalendar({ ...TL_CAL, Buckwheat: { JULY: 'SEPTEMBER' } }, () => {
+    const farm = { currentSeason: 2, month: 'AUGUST', fields: [] };
+    // Barley off in July, buckwheat after it, wheat in October of the same season, a fallow year, canola.
+    const f = field({ crop: 'Barley', sowingMonth: 'OCTOBER', nextCrop: { crop: 'Buckwheat', sowingMonth: 'JULY', manual: true },
+        planAhead: [{ step: 2, crop: 'Wheat', sowingMonth: 'OCTOBER', manual: true }, { step: 3, crop: '', sowingMonth: '', manual: true }, { step: 4, crop: 'Canola', sowingMonth: 'AUGUST', manual: true }] });
+    assert.deepStrictEqual(fieldPlanSeasons(farm, f, 4), [2, 3, 3, 4, 5]);
+    const line = rotationTimeline(farm, f, {}, 0, 3).filter(e => e.projected).map(e => [e.season, e.crops[0] || '']);
+    assert.deepStrictEqual(line, [[3, 'Buckwheat'], [3, 'Wheat'], [4, ''], [5, 'Canola']]);
+    // The same seasons as on the timeline.
+    const onAxis = tlBars(farm, f, 60).filter(b => b.source && !b.lane).map(b => [b.source.season, b.fallow ? '' : b.crop]);
+    assert.deepStrictEqual(onAxis, line);
+    // Only as far as asked: two seasons on stop before the canola.
+    assert.deepStrictEqual(rotationTimeline(farm, f, {}, 0, 2).filter(e => e.projected).map(e => e.season), [3, 3, 4]);
+}));
+
+test('timeline edit: a break crop counts its break in seasons, not in crops', () => {
+    // Canola, then two crops in one season, then canola: only two seasons apart.
+    const seq = [{ season: 1, crops: ['Canola'] }, { season: 2, crops: ['Buckwheat'] }, { season: 2, crops: ['Wheat'] }, { season: 3, crops: ['Canola'] }];
+    const min = ROTATION_BREAK_CROPS.Canola || ROTATION_BREAK_CROPS[Object.keys(ROTATION_BREAK_CROPS).find(k => cropOrderKey(k) === cropOrderKey('Canola'))];
+    const warned = rotationSequenceWarnings(seq, 0, 99).some(w => w.text.includes(translateCropName('Canola')) && w.level === 'red');
+    assert.strictEqual(warned, min > 2, 'canola two seasons apart is too soon when its break is longer');
+});
+
+test('timeline edit: a crop set by hand stays in its season when the crops before it change', () => withCalendar({ ...TL_CAL, Soybean: { APRIL: 'NOVEMBER' } }, () => {
+    const farm = { currentSeason: 2, month: 'AUGUST', fields: [] };
+    // Soybean off in November: barley in October of season 4.
+    const f = field({ crop: 'Soybean', sowingMonth: 'APRIL', nextCrop: { crop: 'Barley', sowingMonth: 'OCTOBER', manual: true } });
+    farm.fields.push(f);
+    stampPlanSeasons(farm, f);
+    assert.strictEqual(f.nextCrop.planSeason, 4);
+    // Wheat instead, off in September: barley would come a season earlier, a fallow year keeps it in season 4.
+    Object.assign(f, { crop: 'Wheat', sowingMonth: 'OCTOBER' });
+    assert.strictEqual(realignFieldPlan(farm, f), true);
+    assert.deepStrictEqual([f.nextCrop.crop, f.planAhead.map(e => [e.step, e.crop, e.planSeason])], ['', [[2, 'Barley', 4]]]);
+    assert.deepStrictEqual(tlLine(farm, f), [['Wheat', 3], ['fallow', 14], ['Barley', 27]]);
+    // Soybean again, off in November: the fallow year still ends with season 3, barley stays in season 4.
+    Object.assign(f, { crop: 'Soybean', sowingMonth: 'APRIL' });
+    assert.strictEqual(realignFieldPlan(farm, f), false);
+    assert.deepStrictEqual(fieldPlanSeasons(farm, f, 2), [2, 3, 4]);
+    // Set for season 3 behind wheat with a fallow year before it: the fallow year goes.
+    Object.assign(f, { crop: 'Wheat', sowingMonth: 'OCTOBER' });
+    f.planAhead[0].planSeason = 3;
+    assert.strictEqual(realignFieldPlan(farm, f), true);
+    assert.deepStrictEqual([f.nextCrop.crop, f.planAhead], ['Barley', undefined]);
+    Object.assign(f, { crop: 'Soybean', sowingMonth: 'APRIL' });
+    // Set for season 3 behind a soybean: it can't get there, the timeline marks it.
+    f.nextCrop = { crop: 'Barley', sowingMonth: 'OCTOBER', manual: true, planSeason: 3 };
+    delete f.planAhead;
+    assert.strictEqual(realignFieldPlan(farm, f), false);
+    const barley = tlBars(farm, f).find(b => b.crop === 'Barley');
+    assert.deepStrictEqual([barley.source.season, barley.source.planSeason], [4, 3]);
+    assert.ok(timelineTrackHtml([barley], f, 0, 'AUGUST', false, 36).includes('is-drifted'));
+}));
+
+test('timeline edit: the crop generator leaves a field planned by hand alone, season by season', async () => withCalendar({ ...TL_CAL, Buckwheat: { JULY: 'SEPTEMBER' } }, async () => {
+    const farm = await freshFarm();
+    farm.month = 'AUGUST';
+    const f = farm.fields[0];
+    delete f.rotation;
+    Object.assign(f, { crop: 'Barley', sowingMonth: 'OCTOBER', state: 'To Plant' });
+    // Two crops next season, then a fallow year, then canola.
+    f.nextCrop = { crop: 'Buckwheat', sowingMonth: 'JULY', manual: true };
+    f.planAhead = [{ step: 2, crop: 'Wheat', sowingMonth: 'OCTOBER', manual: true }, { step: 3, crop: '', sowingMonth: '', manual: true }, { step: 4, crop: 'Canola', sowingMonth: 'AUGUST', manual: true }];
+    const row = (k, chosen) => buildCropGeneratorPlan(farm, { k, chosen: chosen || {} }).proposals.find(p => p.idx === 0);
+    const next = row(1);
+    assert.deepStrictEqual([next.status, next.to, next.changed], ['handPlan', 'Wheat', false], 'the last crop of the season');
+    assert.deepStrictEqual([row(2).status, row(2).to, row(2).changed], ['handPlan', '', false], 'the fallow year');
+    assert.deepStrictEqual([row(3).to, row(3).changed], ['Canola', false]);
+    assert.strictEqual(t('genFor_handPlan') !== 'genFor_handPlan', true);
+}));
+
 // ---------- on screen ----------
 
 // The test farm on the timeline, field 1 (index 0) as wheat in October with barley after it.
@@ -205,6 +309,7 @@ async function tlScreenFarm() {
 
 function tlLeaveTimeline() {
     timelineEndDrag(false);
+    timelineDragHint('');
     closeTimelinePop(false);
     setSetting('fieldsView', 'table');
     fieldsViewMode = null;
@@ -236,6 +341,9 @@ test('timeline edit: a crop dragged a season on lands there with a fallow year b
         assert.ok(zones.filter(p => p < 12).every(p => replacing.includes(p)), 'this season only in the place of the wheat: ' + zones + ' / ' + replacing);
         assert.ok(!replacing.some(p => p >= 12), 'later on nothing is replaced: ' + replacing);
         assert.ok(document.querySelector('#fields-timeline .timeline-drag-hint').textContent.length > 0, 'the hint says where it lands');
+        const tip = document.getElementById('timeline-drag-tip');
+        assert.ok(tip && tip.textContent.length > 0, 'and a tip by the bar says it too');
+        assert.ok(Math.abs(tip.getBoundingClientRect().bottom - document.querySelector('#fields-timeline .timeline-bar.is-ghost').getBoundingClientRect().top) < 20, 'right over it');
         bar.dispatchEvent(ev('pointerup', x0 + 12 * perMonth));
         await wait(30);
         const f = getCurrentFarm().fields[0];
@@ -244,6 +352,7 @@ test('timeline edit: a crop dragged a season on lands there with a fallow year b
         assert.ok(document.querySelector('#fields-timeline .timeline-bar.is-fallow'), 'the fallow year shows');
         assert.ok(!document.querySelector('#fields-timeline .timeline-bar.is-ghost'));
         assert.ok(!document.querySelector('#fields-timeline .timeline-drop-zone'), 'the lit months go once it is dropped');
+        assert.ok(!document.getElementById('timeline-drag-tip'), 'and the tip');
     } finally { tlLeaveTimeline(); }
 });
 
@@ -321,4 +430,37 @@ test('timeline edit: an arrow key moves a crop to its next sowing month', async 
             assert.strictEqual(document.activeElement && document.activeElement.dataset.step, '1', 'the bar keeps the focus');
         } finally { tlLeaveTimeline(); }
     });
+});
+
+test('timeline edit: a click on an empty month offers the crops sown then, and the window names the fields', async () => {
+    const farm = await tlScreenFarm();
+    try {
+        // Two fields with the same number tell apart by their hectares.
+        const dup = farm.fields[2];
+        dup.number = farm.fields[1].number;
+        saveFarmData(farm);
+        renderSeasonView();
+        // The + is there without hovering.
+        assert.ok(parseFloat(getComputedStyle(document.querySelector('#fields-timeline .timeline-add')).opacity) > 0.3);
+        openTimelinePop(0, document.querySelector('#fields-timeline .timeline-add[data-idx="0"]'), { season: 1, month: 'OCTOBER' });
+        const chips = [...document.querySelectorAll('#timeline-pop .sow-pick-chip')];
+        assert.ok(chips.length && chips.every(c => cropSownIn(c.dataset.crop, 'OCTOBER')), 'only crops sown in October');
+        assert.ok(document.querySelector('#timeline-pop .timeline-pop-actions-left'), 'removing sits apart');
+        const pick = chips.find(c => c.dataset.crop !== 'Barley') || chips[0];
+        pick.click();
+        assert.strictEqual(document.querySelector('#timeline-pop .timeline-pop-crop').value, pick.dataset.crop);
+        assert.strictEqual(document.querySelector('#timeline-pop .timeline-pop-month').value, 'OCTOBER');
+        assert.ok(!document.querySelector('#timeline-pop .sow-pick-chip'), 'the chips go once a crop is picked');
+        // A crop not sown in October: the window says so.
+        const notOct = AVAILABLE_CROPS.find(c => !cropSownIn(c, 'OCTOBER') && SEASON_MONTHS.some(m => cropSownIn(c, m)));
+        await setInput('#timeline-pop .timeline-pop-crop', notOct);
+        const msg = document.querySelector('#timeline-pop .timeline-pop-msg').textContent;
+        assert.ok(msg.startsWith(t('timelineMonthMoved').replace('{crop}', translateCropName(notOct)).replace('{month}', timelineMonthName('OCTOBER'))), msg);
+        // Field chips: number, and hectares where the number is twice.
+        await setInput('#timeline-pop .timeline-pop-crop', 'Barley');
+        await setInput('#timeline-pop .timeline-pop-month', 'OCTOBER');
+        const twin = document.querySelector('#timeline-pop .timeline-pop-chip[data-other="2"]');
+        assert.ok(twin && twin.textContent.includes(`${(parseFloat(dup.area) || 0).toFixed(2)} ha`), twin && twin.textContent);
+        assert.ok(twin.title.includes(t('thFieldNo')), 'the tip names the field');
+    } finally { tlLeaveTimeline(); }
 });

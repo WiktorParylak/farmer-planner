@@ -1170,6 +1170,15 @@ body {
   background-color: rgba(166, 69, 43, 0.08);
 }
 
+.modal-buttons .app-dialog-extra.is-quiet {
+  color: var(--color-ink);
+  border-color: var(--color-border-strong);
+}
+
+.modal-buttons .app-dialog-extra.is-quiet:hover {
+  background-color: var(--color-surface-soft);
+}
+
 /* Danger Button (Delete Confirmation) */
 .modal-buttons .danger-btn {
   background-color: var(--color-rust);
@@ -9934,6 +9943,12 @@ button.field-open.has-callout .field-number-chip {
   white-space: nowrap;
 }
 
+.rotation-cell-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
 .rotation-cell.is-empty {
   background-color: transparent;
   color: var(--color-ink-faint);
@@ -14194,6 +14209,10 @@ button.mm-badge {
 
 .mp-settings { display: flex; flex-direction: column; gap: 12px; }
 .mp-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+/* Leaving or closing: apart, after the rest. */
+.mp-actions-end { margin-top: 4px; padding-top: 10px; border-top: 1px solid var(--color-border); }
+.mp-needs-save .fa-circle-info { margin-right: 4px; color: var(--color-primary-dark); }
+.mp-actions .settings-btn:disabled { opacity: 0.5; cursor: not-allowed; }
 .mp-btn-quiet { background: transparent; }
 .mp-settings .mp-folder-alt { margin-top: 6px; }
 .mp-status {
@@ -14255,7 +14274,18 @@ button.mm-badge {
   text-transform: uppercase;
 }
 .mp-room-member-seen { color: var(--color-ink-soft); margin-right: auto; }
-.mp-room-kick { padding: 3px 10px; font-size: var(--fs-xs); }
+.mp-room-kick {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--color-ink-soft);
+  cursor: pointer;
+}
+.mp-room-kick:hover { border-color: var(--color-rust); color: var(--color-rust); }
+.mp-room-kick:focus-visible { outline: 2px solid var(--color-accent-dark); outline-offset: 1px; }
 .mp-room-invite { margin: 10px 0; align-items: baseline; }
 .mp-room-code {
   font-family: var(--font-mono);
@@ -14444,6 +14474,14 @@ button.mm-badge {
   border-color: var(--color-primary);
 }
 
+.timeline-track .timeline-bar.is-drifted {
+  border-color: var(--color-accent-dark);
+}
+
+.timeline-bar.is-drifted .timeline-bar-manual {
+  color: var(--color-accent-dark);
+}
+
 .timeline-bar-manual {
   flex: none;
   margin-right: 4px;
@@ -14465,13 +14503,51 @@ button.mm-badge {
   color: var(--color-ink-soft);
   font-size: var(--fs-xs);
   cursor: pointer;
-  opacity: 0;
+  opacity: 0.55;
   transition: opacity var(--motion-fast) var(--ease-out);
 }
 
 tr:hover .timeline-add,
 .timeline-add:focus-visible {
   opacity: 1;
+}
+
+/* Over an empty month: where a click adds a crop. */
+.timeline-hover-add {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px dashed var(--color-primary);
+  border-radius: 4px;
+  background-color: var(--color-primary-soft);
+  color: var(--color-primary-dark);
+  font-size: var(--fs-xs);
+  pointer-events: none;
+}
+
+/* The tip by a bar being moved. */
+.timeline-drag-tip {
+  position: fixed;
+  z-index: 1250;
+  max-width: 320px;
+  padding: 4px 9px;
+  border-radius: var(--radius-small);
+  background-color: var(--color-primary-dark);
+  color: var(--color-surface);
+  font-family: var(--font-body);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  line-height: 1.35;
+  box-shadow: var(--shadow-card);
+  pointer-events: none;
+}
+
+.timeline-drag-tip.is-invalid {
+  background-color: var(--color-rust);
 }
 
 .timeline-add:hover {
@@ -14498,8 +14574,13 @@ tr:hover .timeline-add,
 }
 
 .timeline-drag-hint {
-  font-weight: 600;
-  color: var(--color-primary-dark);
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
 }
 
 .timeline-drag-hint.is-invalid {
@@ -14529,8 +14610,62 @@ tr:hover .timeline-add,
 
 .timeline-pop-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 4px 8px;
+}
+
+.timeline-pop-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--color-ink-soft);
+  font-size: var(--fs-sm);
+}
+
+.timeline-pop-head .timeline-pop-open {
+  margin-left: auto;
+}
+
+.timeline-pop-link {
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: var(--color-primary-dark);
+  font: inherit;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.timeline-pop-link.is-danger {
+  color: var(--color-rust);
+}
+
+.timeline-pop-link:focus-visible {
+  outline: 2px solid var(--color-accent-dark);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+.timeline-pop .sow-pick {
+  margin: 0;
+}
+
+.timeline-pop-cycle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  margin: 0;
+  padding: 6px 10px;
+  border-radius: var(--radius-small);
+  background-color: var(--color-surface-soft);
+  color: var(--color-ink-soft);
+  font-size: var(--fs-sm);
 }
 
 .timeline-pop-grid {
@@ -14602,6 +14737,18 @@ tr:hover .timeline-add,
   margin: 8px 0;
 }
 
+.timeline-pop-chip-name {
+  display: inline-block;
+  max-width: 120px;
+  margin-left: 5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+  color: var(--color-ink-soft);
+  font-weight: 400;
+}
+
 .timeline-pop-chip {
   padding: 2px 9px;
   border: 1px solid var(--color-border-strong);
@@ -14633,7 +14780,15 @@ tr:hover .timeline-add,
 .timeline-pop-actions {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 6px;
+}
+
+.timeline-pop-actions-left {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-right: auto;
 }
 
 @media (prefers-reduced-motion: reduce) {

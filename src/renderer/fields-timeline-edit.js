@@ -58,6 +58,7 @@ function timelinePlaceText(place, month, season, farm) {
     if (place.replaces) parts.push(t('timelineReplaces').replace('{crop}', translateCropName(place.replaces)));
     if (place.fallows) parts.push(t('timelineFallowYears').replace('{n}', place.fallows));
     if (place.pushes) parts.push(t('timelinePushes').replace('{crop}', translateCropName(place.pushes)));
+    if (place.empties) parts.push(t('timelineLeavesEmpty'));
     return parts.join(' · ');
 }
 
@@ -85,6 +86,25 @@ function timelinePutOnField(farm, field, place, entry, moving) {
     const plan = fieldPlanEntries(farm, field);
     planPutCrop(plan, place, timelineEntry(entry), moving, hasCycle);
     writeFieldPlanEntries(field, plan, hasCycle);
+}
+
+// The field leaves its cycle: the crops the cycle has on the timeline now stay
+// on the plan, as set by hand.
+function timelineUnpinCycle(farm, idx) {
+    const ctx = timelineFieldCtx(farm, idx);
+    if (!ctx || !ctx.hasCycle) return false;
+    const plan = fieldPlanEntries(farm, ctx.field);
+    const last = Math.max(0, ...ctx.bars.filter(b => b.step > 0).map(b => b.step));
+    rotationPlanSteps(farm, ctx.field, last).forEach(e => {
+        if (plan[e.step]) return;
+        const bar = ctx.bars.find(b => b.step === e.step && b.lane !== 1);
+        const catchBar = ctx.bars.find(b => b.step === e.step && b.lane === 1);
+        plan[e.step] = timelineEntry({ crop: e.crops[0] || '', sowingMonth: bar && !bar.fallow ? bar.sowingMonth : '',
+            catchCrop: catchBar ? catchBar.crop : '', catchSowingMonth: catchBar ? catchBar.sowingMonth : '' });
+    });
+    delete ctx.field.rotation;
+    writeFieldPlanEntries(ctx.field, plan, false);
+    return true;
 }
 
 // A field without a cycle, from timelineFreePlace: this season's crop, then the
@@ -122,6 +142,9 @@ function timelineApplyEdit(change) {
     if (!farm) return;
     const before = JSON.parse(JSON.stringify(farm.fields));
     if (change(farm) === false) return;
+    // Each crop set by hand on a field changed here keeps the season it's in now.
+    const planOf = f => JSON.stringify(f ? [f.crop, f.sowingMonth, f.nextCrop, f.planAhead] : null);
+    farm.fields.forEach((f, i) => { if (planOf(f) !== planOf(before[i])) stampPlanSeasons(farm, f); });
     migrateFieldKeys(farm, before, farm.fields);
     saveFarmData(farm);
     timelineRenderWaiting = false;
@@ -173,17 +196,17 @@ function openTimelinePop(idx, anchor, { step = null, season = 0, month = '' } = 
     if (!ctx) return;
     const entry = step === null ? { crop: '', sowingMonth: month, catchCrop: '', catchSowingMonth: '' } : timelineStepEntry(ctx, step);
     if (step !== null) season = timelineSeasonOf(ctx, step);
-    timelinePop = { idx, step, anchor, crop: entry.crop, month: entry.sowingMonth || month, season, catchCrop: entry.catchCrop, catchMonth: entry.catchSowingMonth, others: new Set(), entry };
+    timelinePop = { idx, step, anchor, crop: entry.crop, month: entry.sowingMonth || month, season, catchCrop: entry.catchCrop, catchMonth: entry.catchSowingMonth, others: new Set(), entry,
+        clickedMonth: step === null ? month : '' };
     const pop = document.createElement('div');
     pop.id = 'timeline-pop';
     pop.className = 'timeline-pop';
     pop.setAttribute('role', 'dialog');
-    const title = step === null ? t('timelinePopAdd') : t('timelinePopEdit');
-    pop.setAttribute('aria-label', `${title} · ${ctx.field.number}`);
+    pop.setAttribute('aria-labelledby', 'timeline-pop-title');
     document.body.appendChild(pop);
     renderTimelinePop();
     timelinePositionPop(pop, anchor);
-    const first = pop.querySelector('select');
+    const first = pop.querySelector('.sow-pick-chip, select');
     if (first) first.focus();
 }
 
@@ -213,8 +236,11 @@ function renderTimelinePop() {
     const season0 = farm.currentSeason || 1;
     const seasons = Array.from({ length: timelineAheadYears() + 1 }, (_, i) => `<option value="${i}"${i === s.season ? ' selected' : ''}>${escapeHtml(`${t('season')} ${season0 + i}`)}</option>`).join('');
     const sel = (cls, label, options, disabled) => `<label class="timeline-pop-field"><span>${escapeHtml(label)}</span><select class="${cls}"${disabled ? ' disabled' : ''}>${options}</select></label>`;
-    const growing = s.step === 0;
-    const msg = place ? timelinePlaceText(place, s.month, s.season, farm) : '';
+    let msg = place ? timelinePlaceText(place, s.month, s.season, farm) : '';
+    // Clicked on a month the crop isn't sown in: say where it went instead.
+    if (s.crop && s.clickedMonth && s.month && s.month !== s.clickedMonth) {
+        msg = t('timelineMonthMoved').replace('{crop}', translateCropName(s.crop)).replace('{month}', timelineMonthName(s.clickedMonth)) + (msg ? ' · ' + msg : '');
+    }
 
     // The same crop on other fields: each checked on its own.
     const others = (farm.fields || []).map((f, i) => ({ f, i })).filter(o => o.i !== s.idx && String(o.f.number || '').trim() && !o.f.finishedMonth);
@@ -224,39 +250,52 @@ function renderTimelinePop() {
         otherPlaces.set(o.i, octx ? timelinePlaceFor(octx, s.crop, s.month, s.season, null) : { ok: false, reason: 'timelineBadMonth' });
     });
     [...s.others].forEach(i => { if (!otherPlaces.get(i) || !otherPlaces.get(i).ok) s.others.delete(i); });
+    // Each chip: the number and name, with the hectares where two fields share a number;
+    // the tip says what grows there now and where the crop would go.
+    const numberCount = {};
+    (farm.fields || []).forEach(f => { const n = String(f.number || '').trim(); numberCount[n] = (numberCount[n] || 0) + 1; });
     const chips = others.map(o => {
         const p = otherPlaces.get(o.i);
         const ok = p && p.ok;
         const on = s.others.has(o.i);
-        const tip = ok ? timelinePlaceText(p, s.month, s.season, farm) : (p ? timelineReasonText(p) : '');
-        return `<button type="button" class="timeline-pop-chip${on ? ' is-active' : ''}" data-other="${o.i}" aria-pressed="${on}"${ok ? '' : ' disabled'} title="${escapeHtml(tip)}">${on ? '<i class="fa-solid fa-check" aria-hidden="true"></i> ' : ''}${escapeHtml(String(o.f.number))}</button>`;
+        const num = String(o.f.number).trim();
+        const name = fieldNameOf(farm, num);
+        const ha = numberCount[num] > 1 ? `${(parseFloat(o.f.area) || 0).toFixed(2)} ha` : '';
+        const now = o.f.crop ? `${t('thCrop')}: ${translateCropName(o.f.crop)}` : '';
+        const tip = [`${t('thFieldNo')} ${num}${name ? ' · ' + name : ''}${ha ? ' · ' + ha : ''}`, now, ok ? timelinePlaceText(p, s.month, s.season, farm) : (p ? timelineReasonText(p) : '')].filter(Boolean).join('\n');
+        const sub = [name, ha].filter(Boolean).join(' · ');
+        return `<button type="button" class="timeline-pop-chip${on ? ' is-active' : ''}" data-other="${o.i}" aria-pressed="${on}"${ok ? '' : ' disabled'} title="${escapeHtml(tip)}">${on ? '<i class="fa-solid fa-check" aria-hidden="true"></i> ' : ''}<strong>${escapeHtml(num)}</strong>${sub ? `<span class="timeline-pop-chip-name">${escapeHtml(sub)}</span>` : ''}</button>`;
     }).join('');
     const fitting = [...otherPlaces.values()].filter(p => p.ok).length;
 
     const e = s.entry || {};
-    const actions = [];
-    actions.push(`<button type="button" class="btn btn--primary btn--sm timeline-pop-save"${place && place.ok ? '' : ' disabled'}>${escapeHtml(t('timelineSave'))}</button>`);
+    // Left: taking the crop out (in rust) and back to the cycle; right: Cancel, Save.
+    const remove = [];
     if (s.step !== null) {
         if (e.fallow) {
-            if (!ctx.hasCycle) actions.push(`<button type="button" class="btn btn--secondary btn--sm timeline-pop-clear" data-mode="collapse">${escapeHtml(t('timelineRemoveFallow'))}</button>`);
+            if (!ctx.hasCycle) remove.push(`<button type="button" class="timeline-pop-link is-danger timeline-pop-clear" data-mode="collapse">${escapeHtml(t('timelineRemoveFallow'))}</button>`);
         } else if (e.crop) {
-            actions.push(`<button type="button" class="btn btn--secondary btn--sm timeline-pop-clear" data-mode="${s.step === 0 ? 'empty' : 'fallow'}">${escapeHtml(t(ctx.hasCycle && s.step > 0 ? 'timelineLeaveFallow' : 'timelineRemove'))}</button>`);
+            remove.push(`<button type="button" class="timeline-pop-link is-danger timeline-pop-clear" data-mode="${s.step === 0 ? 'empty' : 'fallow'}">${escapeHtml(t(ctx.hasCycle && s.step > 0 ? 'timelineLeaveFallow' : 'timelineRemove'))}</button>`);
         }
-        if (ctx.hasCycle && e.planned) actions.push(`<button type="button" class="btn btn--secondary btn--sm timeline-pop-clear" data-mode="cycle">${escapeHtml(t('timelineBackToCycle'))}</button>`);
+        if (ctx.hasCycle && e.planned) remove.push(`<button type="button" class="timeline-pop-link timeline-pop-clear" data-mode="cycle">${escapeHtml(t('timelineBackToCycle'))}</button>`);
     }
-    actions.push(`<button type="button" class="btn btn--secondary btn--sm timeline-pop-open">${escapeHtml(t('timelineOpenField'))}</button>`);
-    actions.push(`<button type="button" class="btn btn--sm timeline-pop-cancel">${escapeHtml(t('cancel'))}</button>`);
+    const name = fieldNameOf(farm, String(ctx.field.number || '').trim());
 
     pop.innerHTML = `<div class="timeline-pop-head">
             <span class="field-number-chip">${escapeHtml(String(ctx.field.number))}</span>
-            <strong>${escapeHtml(s.step === null ? t('timelinePopAdd') : t('timelinePopEdit'))}</strong>
+            <strong id="timeline-pop-title">${escapeHtml(s.step === null ? t('timelinePopAdd') : t('timelinePopEdit'))}</strong>
+            ${name ? `<span class="timeline-pop-name">${escapeHtml(name)}</span>` : ''}
+            <button type="button" class="timeline-pop-link timeline-pop-open"><i class="fa-solid fa-up-right-from-square" aria-hidden="true"></i> ${escapeHtml(t('timelineOpenField'))}</button>
         </div>
+        ${ctx.hasCycle ? `<p class="timeline-pop-cycle"><span><i class="fa-solid fa-arrows-spin" aria-hidden="true"></i> ${escapeHtml(t('timelineCycleNote').replace('{name}', fieldRotationInfo(farm, ctx.field).rot.name))}</span>
+            <button type="button" class="timeline-pop-link timeline-pop-unpin" title="${escapeHtml(t('timelineUnpinHint'))}">${escapeHtml(t('timelineUnpin'))}</button></p>` : ''}
+        ${s.step === null ? sowPickChipsHtml(s.clickedMonth, s.crop) : ''}
         <div class="timeline-pop-grid">
             ${sel('timeline-pop-crop', t('thCrop'), cropOptionsHtml(s.crop, t('selectPlaceholder')))}
-            ${sel('timeline-pop-month', t('thSowingMth'), timelineMonthSelectHtml(s.crop, s.month), !s.crop)}
-            ${sel('timeline-pop-season', t('season'), seasons, growing)}
+            ${sel('timeline-pop-month', t('timelinePopMonth'), timelineMonthSelectHtml(s.crop, s.month), !s.crop)}
+            ${sel('timeline-pop-season', t('season'), seasons, false)}
             ${sel('timeline-pop-catch', t('thCatchCrop'), cropOptionsHtml(s.catchCrop, t('catchCropNone'), true))}
-            ${s.catchCrop ? sel('timeline-pop-catch-month', t('thSowingMth'), timelineMonthSelectHtml(s.catchCrop, s.catchMonth)) : ''}
+            ${s.catchCrop ? sel('timeline-pop-catch-month', t('timelinePopMonth'), timelineMonthSelectHtml(s.catchCrop, s.catchMonth)) : ''}
         </div>
         <p class="timeline-pop-msg${place && !place.ok ? ' is-invalid' : ''}" aria-live="polite">${escapeHtml(msg)}</p>
         ${others.length && place && place.ok ? `<details class="timeline-pop-others"${s.others.size || s.othersOpen ? ' open' : ''}>
@@ -264,7 +303,11 @@ function renderTimelinePop() {
             <div class="timeline-pop-chips">${chips}</div>
             ${fitting ? `<button type="button" class="btn btn--dashed btn--sm timeline-pop-all">${escapeHtml(t('timelineSelectFitting').replace('{n}', fitting))}</button>` : ''}
         </details>` : ''}
-        <div class="timeline-pop-actions">${actions.join('')}</div>`;
+        <div class="timeline-pop-actions">
+            <div class="timeline-pop-actions-left">${remove.join('')}</div>
+            <button type="button" class="btn btn--secondary btn--sm timeline-pop-cancel">${escapeHtml(t('cancel'))}</button>
+            <button type="button" class="btn btn--primary btn--sm timeline-pop-save"${place && place.ok ? '' : ' disabled'}>${escapeHtml(t('timelineSave'))}</button>
+        </div>`;
 }
 
 function closeTimelinePop(render = true) {
@@ -354,6 +397,15 @@ document.addEventListener('click', e => {
         return;
     }
     const s = timelinePop;
+    const pick = e.target.closest('.sow-pick-chip');
+    if (pick) {
+        s.crop = pick.dataset.crop;
+        s.month = s.clickedMonth;
+        renderTimelinePop();
+        const save = pop.querySelector('.timeline-pop-save:not([disabled])') || pop.querySelector('.timeline-pop-crop');
+        if (save) save.focus();
+        return;
+    }
     const chip = e.target.closest('.timeline-pop-chip');
     if (chip) {
         const i = parseInt(chip.dataset.other, 10);
@@ -368,11 +420,33 @@ document.addEventListener('click', e => {
         s.othersOpen = !pop.querySelector('.timeline-pop-others').open;
     } else if (e.target.closest('.timeline-pop-save')) timelinePopSave();
     else if (e.target.closest('.timeline-pop-clear')) timelinePopClear(e.target.closest('.timeline-pop-clear').dataset.mode);
+    else if (e.target.closest('.timeline-pop-unpin')) {
+        // Stays open on the same crop, now on a field without a cycle.
+        const { idx, step, anchor } = s;
+        timelinePop = null;
+        pop.remove();
+        timelineApplyEdit(farm => timelineUnpinCycle(farm, idx));
+        const bar = step === null ? null : document.querySelector(`#fields-timeline .timeline-bar.is-editable[data-idx="${idx}"][data-lane="0"][data-step="${step}"]`);
+        openTimelinePop(idx, bar || anchor, step === null ? { season: s.season, month: s.clickedMonth } : { step });
+    }
     else if (e.target.closest('.timeline-pop-open')) {
         const idx = s.idx;
         closeTimelinePop();
         openFieldModal(idx);
     } else if (e.target.closest('.timeline-pop-cancel')) closeTimelinePop();
+});
+
+// Tab goes round the window while it's open.
+document.addEventListener('keydown', e => {
+    if (e.key !== 'Tab' || !timelinePop) return;
+    const pop = document.getElementById('timeline-pop');
+    if (!pop) return;
+    const items = [...pop.querySelectorAll('button:not([disabled]), select:not([disabled]), summary')].filter(el => el.offsetParent !== null);
+    if (!items.length) return;
+    const first = items[0], last = items[items.length - 1];
+    if (!pop.contains(document.activeElement)) { e.preventDefault(); first.focus(); }
+    else if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
 });
 
 document.addEventListener('keydown', e => {
@@ -437,11 +511,30 @@ function timelineSnapPos(crop, pos, months) {
     return best;
 }
 
-function timelineDragHint(text, invalid) {
+// What a move does: read out (aria-live under the timeline) and shown in a tip
+// over the bar (`at`: the element it sits over; none = only read out).
+function timelineDragHint(text, invalid, at) {
     const hint = document.querySelector('#fields-timeline .timeline-drag-hint');
-    if (!hint) return;
-    hint.textContent = text || '';
-    hint.classList.toggle('is-invalid', !!invalid);
+    if (hint) {
+        hint.textContent = text || '';
+        hint.classList.toggle('is-invalid', !!invalid);
+    }
+    let tip = document.getElementById('timeline-drag-tip');
+    if (!text || !at || !at.isConnected) { if (tip) tip.remove(); return; }
+    if (!tip) {
+        tip = document.createElement('div');
+        tip.id = 'timeline-drag-tip';
+        tip.className = 'timeline-drag-tip';
+        tip.setAttribute('aria-hidden', 'true');
+        document.body.appendChild(tip);
+    }
+    tip.textContent = text;
+    tip.classList.toggle('is-invalid', !!invalid);
+    const r = at.getBoundingClientRect();
+    const left = Math.min(Math.max(8, r.left), window.innerWidth - tip.offsetWidth - 8);
+    const top = r.top - tip.offsetHeight - 6;
+    tip.style.left = `${left}px`;
+    tip.style.top = `${top < 8 ? r.bottom + 6 : top}px`;
 }
 
 function timelineStartDrag(bar, e) {
@@ -507,7 +600,7 @@ function timelineMoveDrag(e) {
     d.place = pos === d.from ? null : timelinePlaceFor(d.ctx, d.crop, month, season, d.step);
     const invalid = d.place && !d.place.ok;
     d.ghost.classList.toggle('is-invalid', !!invalid);
-    timelineDragHint(d.place ? timelinePlaceText(d.place, month, season, d.ctx.farm) : '', invalid);
+    timelineDragHint(d.place ? timelinePlaceText(d.place, month, season, d.ctx.farm) : '', invalid, d.ghost);
 }
 
 function timelineEndDrag(drop) {
@@ -550,7 +643,7 @@ function timelineKeyMove(bar, dir, bySeason) {
     if (pos === null || pos < 0 || pos >= ctx.months) return;
     const month = SEASON_MONTHS[pos % 12], season = Math.floor(pos / 12);
     const place = timelinePlaceFor(ctx, own.crop, month, season, step);
-    if (!place.ok) { timelineDragHint(timelineReasonText(place), true); return; }
+    if (!place.ok) { timelineDragHint(timelineReasonText(place), true, bar); timelineHintLater(); return; }
     timelineApplyEdit(farm => {
         const c = timelineFieldCtx(farm, idx);
         const entry = timelineStepEntry(c, step);
@@ -559,7 +652,35 @@ function timelineKeyMove(bar, dir, bySeason) {
     // The bar moved keeps the focus.
     const again = document.querySelector(`#fields-timeline .timeline-bar.is-editable[data-idx="${idx}"][data-lane="0"][data-step="${place.step}"]`);
     if (again) again.focus();
-    timelineDragHint(timelinePlaceText(place, month, season, timelineCurrentFarm()), false);
+    timelineDragHint(timelinePlaceText(place, month, season, timelineCurrentFarm()), false, again);
+    timelineHintLater();
+}
+
+// The tip from a key press goes after a while (the next one moves it on).
+let timelineHintTimer = null;
+function timelineHintLater() {
+    clearTimeout(timelineHintTimer);
+    timelineHintTimer = setTimeout(() => { if (!timelineDrag) timelineDragHint(''); }, 2500);
+}
+
+// Over an empty month of a field's row: a dashed "+" where a click adds a crop.
+function timelineHoverAdd(e) {
+    let mark = document.getElementById('timeline-hover-add');
+    const track = !timelineDrag && !timelinePop && !isEditMode ? e.target.closest('.timeline-track.is-editable') : null;
+    if (!track || e.target.closest('.timeline-bar')) { if (mark) mark.remove(); return; }
+    const months = parseInt(getComputedStyle(track.closest('.timeline-table')).getPropertyValue('--timeline-months'), 10) || 36;
+    const pos = timelineTrackPos(track, e.clientX, months);
+    if (!mark || mark.parentNode !== track) {
+        if (mark) mark.remove();
+        mark = document.createElement('span');
+        mark.id = 'timeline-hover-add';
+        mark.className = 'timeline-hover-add';
+        mark.setAttribute('aria-hidden', 'true');
+        mark.innerHTML = '<i class="fa-solid fa-plus"></i>';
+        track.appendChild(mark);
+    }
+    mark.style.left = `${pos / months * 100}%`;
+    mark.style.width = `${100 / months}%`;
 }
 
 const fieldsTimelineEditEl = document.getElementById('fields-timeline');
@@ -569,7 +690,16 @@ if (fieldsTimelineEditEl) {
         const bar = e.target.closest('.timeline-bar.is-editable[data-draggable]');
         if (bar) timelineStartDrag(bar, e);
     });
-    fieldsTimelineEditEl.addEventListener('pointermove', timelineMoveDrag);
+    fieldsTimelineEditEl.addEventListener('pointermove', e => { timelineMoveDrag(e); timelineHoverAdd(e); });
+    fieldsTimelineEditEl.addEventListener('pointerleave', () => { const m = document.getElementById('timeline-hover-add'); if (m) m.remove(); });
+    // A double click on a crop opens its field, as a click did before the timeline could be edited.
+    fieldsTimelineEditEl.addEventListener('dblclick', e => {
+        const bar = e.target.closest('.timeline-bar.is-editable');
+        if (!bar || isEditMode) return;
+        closeTimelinePop(false);
+        timelineEditDone();
+        openFieldModal(parseInt(bar.dataset.idx, 10));
+    });
     fieldsTimelineEditEl.addEventListener('pointerup', () => timelineEndDrag(true));
     fieldsTimelineEditEl.addEventListener('pointercancel', () => timelineEndDrag(false));
     fieldsTimelineEditEl.addEventListener('keydown', e => {

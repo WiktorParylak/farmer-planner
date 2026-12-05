@@ -3971,6 +3971,8 @@ function saveFarmData(farmData, { touch = true, undo = true, restoring = false, 
 
     if (touch) farmData.lastEdited = new Date().toISOString();
     stampFieldWorkCrops(farmData);
+    // Crops set by hand on the timeline stay in their season (rotation.js).
+    if (!restoring && typeof realignFieldPlans === 'function') realignFieldPlans(farmData);
 
     const cached = FARM_FILE_CACHE.get(filePath);
     const before = cached ? cached.data : null;
@@ -5816,7 +5818,7 @@ document.querySelectorAll('#crops-table [data-sort]').forEach(th => {
 // (left, e.g. "Undo liming"), false on Cancel, a click on the backdrop or
 // Escape. Without cancelText it's a one-button notice.
 // bodyHtml: markup built by the app (escaped) in place of the plain text body.
-function showDialog({ title, body, bodyHtml = null, confirmText, cancelText = null, extraText = null, danger = false, icon = 'fa-seedling' }) {
+function showDialog({ title, body, bodyHtml = null, confirmText, cancelText = null, extraText = null, extraQuiet = false, danger = false, icon = 'fa-seedling' }) {
     const modal = document.getElementById('app-dialog');
     if (!modal) return Promise.resolve(window.confirm(body));
     const content = modal.querySelector('.app-dialog-content');
@@ -5842,6 +5844,8 @@ function showDialog({ title, body, bodyHtml = null, confirmText, cancelText = nu
     cancelBtn.style.display = cancelText ? '' : 'none';
     extraBtn.textContent = extraText || '';
     extraBtn.hidden = !extraText;
+    // A third action that changes nothing on its own (picks a file, opens a folder): not in rust.
+    extraBtn.classList.toggle('is-quiet', !!extraQuiet);
 
     return new Promise(resolve => {
         const finish = result => {
@@ -6297,6 +6301,10 @@ function showSettingsTab(name) {
     if (!modal) return;
     modal.querySelectorAll('.settings-tab').forEach(b => b.classList.toggle('is-active', b.dataset.tab === name));
     modal.querySelectorAll('[data-settings-tab]').forEach(el => el.classList.toggle('is-active-tab', el.dataset.settingsTab === name));
+    const instant = name === 'multiplayer';
+    const saveBtn = document.getElementById('save-settings-btn'), cancelBtn = document.getElementById('cancel-settings-btn');
+    if (saveBtn) saveBtn.hidden = instant;
+    if (cancelBtn) cancelBtn.textContent = t(instant ? 'close' : 'cancel');
     if (name === 'rates') {
         const d = modal.querySelector('#settings-supply-adjust details');
         if (d) d.open = true;

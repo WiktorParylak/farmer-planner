@@ -215,7 +215,10 @@ function buildCropGeneratorPlan(farm, ahead) {
         let status = 'free', keepCrop = null;
         // What is planned already: this season's crop, or that season's plan / cycle step.
         const planned = k > 1 ? (f.planAhead || []).find(e => planAheadStep(e, season) === k) : f.nextCrop;
-        const current = mode === 'next' ? (planned ? planned.crop : genCycleCrop(info, mode, k)) || null : f.crop || null;
+        // A plan set by hand on the timeline: its steps needn't be seasons (two
+        // crops in one, fallow years), so the field is read season by season and left alone.
+        const handCrop = mode === 'next' ? genHandPlanCrop(farm, f, season + k) : null;
+        const current = mode === 'next' ? (handCrop !== null ? handCrop : (planned ? planned.crop : genCycleCrop(info, mode, k))) || null : f.crop || null;
         // Grassland stays on until its limit, counting the seasons planned before this one.
         const earlier = before(idx);
         const prevCrop = k > 1 ? earlier[k - 2] : f.crop;
@@ -224,7 +227,7 @@ function buildCropGeneratorPlan(farm, ahead) {
         if (grassRun === earlier.length && cropOrderKey(f.crop) === cropOrderKey(prevCrop)) grassRun += grasslandSeasonCount(f, history, season);
         if (mode === 'this' && f.state === 'Planted') { status = 'growing'; keepCrop = f.crop; }
         // A crop set by hand on the timeline stays.
-        else if (mode === 'next' && planned && planned.manual) { status = 'locked'; keepCrop = planned.crop || ''; }
+        else if (handCrop !== null) { status = 'handPlan'; keepCrop = handCrop; }
         else if (mode === 'next' && isPerennialCrop(prevCrop) && grassRun < grassLimit && !settings.excluded.includes(prevCrop)) { status = 'perennial'; keepCrop = prevCrop; }
         else if (k === 1 && settings.manual[key] !== undefined) { status = 'manual'; keepCrop = settings.manual[key]; }
         else if (settings.locks[key]) { status = 'locked'; keepCrop = mode === 'next' ? genCycleCrop(info, mode, k) ?? current : current; }
@@ -800,6 +803,14 @@ async function applyCropGeneratorYears(farm) {
     renderSeasonView();
     renderRotationModal();
     showAutoSyncToast(t('genAppliedToast').replace('{n}', remembered.size), 3000);
+}
+
+// A field with crops set by hand on the timeline: its crop sown in `season`
+// (the last, if two; '' for none), else null (no plan by hand).
+function genHandPlanCrop(farm, field, season) {
+    if (![field.nextCrop, ...(field.planAhead || [])].some(e => e && e.manual)) return null;
+    const seq = rotationTimeline(farm, field, {}, 0, season - (farm.currentSeason || 1)).filter(e => e.projected && e.season === season && e.crops.length);
+    return seq.length ? seq[seq.length - 1].crops[0] : '';
 }
 
 // --- Applying and undoing ---------------------------------------------------------

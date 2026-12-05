@@ -140,7 +140,7 @@ function timelinePlanBars(farm, field, months, nowPos, currentMonth, isPastSeaso
     }
     if (isPastSeason) return bars;
 
-    const ahead = rotationTimeline(farm, field, {}, 0, 2 * Math.ceil(months / 12) + 2).filter(e => e.projected);
+    const ahead = rotationPlanSteps(farm, field, 2 * Math.ceil(months / 12) + 2);
     for (const e of ahead) {
         if (cursor >= months) break;
         const crop = e.crops[0];
@@ -181,6 +181,8 @@ function timelinePlanBars(farm, field, months, nowPos, currentMonth, isPastSeaso
         if (last && last.until > start) last.until = start;
         bar.from = start;
         bar.source.season = (farm.currentSeason || 1) + Math.floor(start / 12);
+        // Set by hand for another season, and it couldn't stay there (realignFieldPlan).
+        if (e.manual && e.planSeason && e.planSeason !== bar.source.season) bar.source.planSeason = e.planSeason;
         bars.forEach(b => {
             if (b.lane !== 1) return;
             if (b.to > start) b.to = start;
@@ -209,9 +211,11 @@ function timelineBarHtml(bar, cls, label, title, idx, kind, months) {
     if (bar.to > months) classes.push('cont-right');
     if (bar.source) classes.push('is-projected');
     if (bar.source && bar.source.manual) classes.push('is-manual');
+    if (bar.source && bar.source.planSeason) classes.push('is-drifted');
     if (kind === 'edit') classes.push('is-editable');
     const style = `left:${from / months * 100}%;width:${(to - from) / months * 100}%`;
-    const hand = bar.source && bar.source.manual ? '<i class="fa-solid fa-hand timeline-bar-manual" aria-hidden="true"></i>' : '';
+    const hand = bar.source && bar.source.planSeason ? '<i class="fa-solid fa-triangle-exclamation timeline-bar-manual" aria-hidden="true"></i>'
+        : (bar.source && bar.source.manual ? '<i class="fa-solid fa-hand timeline-bar-manual" aria-hidden="true"></i>' : '');
     const inner = `${hand}<span class="timeline-bar-label">${escapeHtml(label)}</span>`;
     // The rest of the harvest window, dashed, past the bar.
     const until = Math.min(bar.until || 0, months);
@@ -284,6 +288,7 @@ function timelineTrackHtml(bars, field, idx, currentMonth, isPastSeason, months)
         let title = bar.fallow ? t('rotFallow') : timelineCropTitle(bar);
         if (bar.lane === 1) title = t('catchCropShort') + ' · ' + title;
         if (bar.source) title = `${t('season')} ${bar.source.season} · ${t(bar.source.manual ? 'timelineManual' : (bar.source.generated ? 'rotByGenerator' : 'rotProjected'))} · ${title}`;
+        if (bar.source && bar.source.planSeason) title += ' · ' + t('timelineDrifted').replace('{a}', bar.source.planSeason).replace('{b}', bar.source.season);
         html += timelineBarHtml(bar, cls, name, title, idx, timelineBarKind(bar, field, isPastSeason), months);
     });
     if (field.crop && isCutCrop(field.crop)) html += timelineCutsHtml(field, months);
@@ -399,7 +404,9 @@ function renderFieldsTimeline(fields) {
 //     moved crop itself, only its month changes),
 //   an empty field this season -> { step: 0 },
 // else { ok: false, reason } (a translation key; reasonCrop/reasonMonth fill it).
-// moving: the step dragged (null when adding).
+// moving: the step dragged (null when adding). This season's crop (moving 0),
+// not sown yet, can go to a later season on a field without a cycle: the field
+// then stands empty this season ({ empties }), unless a crop planned after it comes first.
 function timelinePlaceCrop(bars, { crop, month, season: s, moving = null, nowPos = 0, hasCycle = false, planted = false }) {
     const fail = (reason, extra) => ({ ok: false, reason, ...(extra || {}) });
     const mpos = timelineMonthPos(month);
@@ -410,8 +417,8 @@ function timelinePlaceCrop(bars, { crop, month, season: s, moving = null, nowPos
         step: b.step, crop: b.crop, month: b.sowingMonth, fallow: !!b.fallow, grass: !!b.grass, harvest: b.harvest, from: b.from,
         off: b.harvestAt != null ? b.harvestAt : b.to, season: Math.floor(Math.max(b.from, 0) / 12)
     }));
-    // This season's crop stays in this season.
-    if (moving === 0 && s !== 0) return fail('timelineCurrentStays');
+    // This season's crop stays in this season once it's sown.
+    if (moving === 0 && s !== 0 && planted) return fail('timelinePlanted');
     if (!hasCycle) return timelineFreePlace(chain, { crop, month, target, season: s, moving, nowPos, planted });
     const others = chain.filter(c => c.step !== moving);
     const before = step => others.filter(c => c.step < step).pop() || null;
@@ -420,6 +427,8 @@ function timelinePlaceCrop(bars, { crop, month, season: s, moving = null, nowPos
         return !p || p.fallow || target >= p.off ? null : fail('timelineTooEarly', { reasonCrop: p.crop, reasonMonth: p.harvest });
     };
     const self = chain.find(c => c.step === moving);
+    // One crop a season in a cycle: this season's stays (take the field off its cycle to move it).
+    if (moving === 0 && s !== 0) return fail('timelineCurrentStays');
     if (self && self.season === s && !others.some(c => c.season === s)) return fits(moving) || { ok: true, step: moving };
     const here = others.find(c => c.season === s);
     if (here) {
@@ -463,8 +472,9 @@ function timelineFreePlace(chain, { crop, month, target, season: s, moving, nowP
     const own = kept.find(c => c.step === 0);
     let current = null, pushes = '';
     if (moving === 0) {
-        if (list[0] !== mine) return fail('timelineCurrentStays');
-        current = mine;
+        // Moved later: the first crop in this season (if any) is this season's.
+        const first = list[0];
+        current = (first === mine ? s : first.season) === 0 ? first : null;
     } else if (own && list[0] === own) current = own;
     else if (list[0] === mine && s === 0) {
         current = mine;
@@ -484,7 +494,7 @@ function timelineFreePlace(chain, { crop, month, target, season: s, moving, nowP
         if (c === mine) { step = steps.length; fallows = f; }
         cursor = c.off;
     }
-    return { ok: true, free: true, current, steps, step, replaces, pushes, fallows };
+    return { ok: true, free: true, current, steps, step, replaces, pushes, fallows, empties: moving === 0 && !current };
 }
 
 const fieldsTimelineEl = document.getElementById('fields-timeline');

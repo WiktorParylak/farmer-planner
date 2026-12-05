@@ -273,8 +273,53 @@ function detectRotationSlot(rot, field, history, season) {
     return best;
 }
 
+// The field's crops after the one on it, step by step (the k-th crop on, not
+// the k-th season): a planned crop (the crop generator's, or one set by hand on
+// the timeline: manual) wins over the cycle. `season` is only a guess here;
+// fieldPlanSeasons says where each step really lands.
+function rotationPlanSteps(farm, field, count) {
+    const season = farm.currentSeason || 1;
+    const info = fieldRotationInfo(farm, field);
+    const out = [];
+    for (let k = 1; k <= count; k++) {
+        const planned = k === 1 ? field.nextCrop : (field.planAhead || []).find(e => planAheadStep(e, season) === k);
+        if (planned) {
+            out.push({ season: season + k, step: k, crops: planned.crop ? [planned.crop] : [], catchCrop: planned.catchCrop || '', catchSowingMonth: planned.catchSowingMonth || '',
+                projected: true, planned: true, generated: !planned.manual, manual: !!planned.manual, sowingMonth: planned.sowingMonth || '', planSeason: planned.planSeason || null });
+        } else if (info) {
+            const slot = rotationSlotAt(info.rot, info.index + k);
+            out.push({ season: season + k, step: k, crops: slot.crop ? [slot.crop] : [], catchCrop: slot.catchCrop, projected: true, slot });
+        }
+    }
+    return out;
+}
+
+// The season each step of the field's plan is sown in (seasonOf[k], k = 0 the
+// crop on the field), the way the timeline lays them out: a crop goes in once
+// the one before is off, so two can share a season and a fallow year takes one.
+// A step the timeline doesn't draw comes a season after the one before.
+function fieldPlanSeasons(farm, field, count) {
+    const season = farm.currentSeason || 1;
+    const month = String(farm.month || '').toUpperCase();
+    const bars = typeof timelinePlanBars === 'function'
+        ? timelinePlanBars(farm, field, 12 * (count + 2), timelineMonthPos(month), month, false) : [];
+    const drawn = {};
+    bars.forEach(b => {
+        if (b.lane === 1 || !(b.step > 0) || b.step in drawn) return;
+        drawn[b.step] = season + Math.floor(Math.max(b.from, 0) / 12);
+    });
+    const currentDrawn = bars.some(b => b.step === 0 && b.lane !== 1);
+    const out = [season];
+    for (let k = 1; k <= count; k++) {
+        const min = k === 1 && field.crop && !currentDrawn ? out[0] + 1 : out[k - 1];
+        out[k] = k in drawn ? Math.max(drawn[k], min) : out[k - 1] + 1;
+    }
+    return out;
+}
+
 // Seasons around the current one for a field: up to `back` archived seasons,
-// this one, and `ahead` projected from the cycle. [{ season, crops, catchCrop, projected, current, slot }]
+// this one, and the plan's crops up to `ahead` seasons on, each in the season it
+// is sown in (two in a season are two entries). [{ season, crops, catchCrop, projected, current, slot, step }]
 function rotationTimeline(farm, field, history, back, ahead) {
     const season = farm.currentSeason || 1;
     const past = fieldPastCrops(history, field.number);
@@ -288,17 +333,13 @@ function rotationTimeline(farm, field, history, back, ahead) {
     (farm.finishedCrops || []).filter(r => (r.number || '').toString().trim() === (field.number || '').toString().trim())
         .forEach(r => out.push({ season, crops: r.crop ? [r.crop] : [], catchCrop: r.catchCrop || '', projected: false }));
     out.push({ season, crops: field.crop ? [field.crop] : [], catchCrop: field.catchCrop || '', projected: false, current: true, slot: info ? info.slot : null });
-    // A planned crop (the crop generator's, or one set by hand on the timeline:
-    // manual) wins over the cycle, step by step.
-    for (let k = 1; k <= ahead; k++) {
-        const planned = k === 1 ? field.nextCrop : (field.planAhead || []).find(e => planAheadStep(e, season) === k);
-        if (planned) {
-            out.push({ season: season + k, step: k, crops: planned.crop ? [planned.crop] : [], catchCrop: planned.catchCrop || '', catchSowingMonth: planned.catchSowingMonth || '',
-                projected: true, planned: true, generated: !planned.manual, manual: !!planned.manual, sowingMonth: planned.sowingMonth || '' });
-        } else if (info) {
-            const slot = rotationSlotAt(info.rot, info.index + k);
-            out.push({ season: season + k, step: k, crops: slot.crop ? [slot.crop] : [], catchCrop: slot.catchCrop, projected: true, slot });
-        }
+    if (ahead > 0) {
+        const steps = rotationPlanSteps(farm, field, 2 * ahead + 2);
+        const seasons = fieldPlanSeasons(farm, field, steps.length ? steps[steps.length - 1].step : 0);
+        steps.forEach(e => {
+            e.season = seasons[e.step];
+            if (e.season <= season + ahead) out.push(e);
+        });
     }
     return out;
 }
@@ -327,7 +368,7 @@ function rotationSequenceWarnings(seq, fromIdx, grassLimit) {
         const at = seq.map((e, i) => (e.crops.some(c => cropOrderKey(c) === cropOrderKey(bc)) ? i : -1)).filter(i => i >= 0);
         for (let j = 1; j < at.length; j++) {
             if (at[j] < fromIdx) continue;
-            const gap = at[j] - at[j - 1];
+            const gap = seq[at[j]].season - seq[at[j - 1]].season;
             if (gap > 1 && gap < minGap) {
                 warn.push({ level: 'red', text: t('rotWarnBreak').replace('{crop}', translateCropName(bc)).replace('{n}', minGap).replace('{a}', label(at[j - 1])).replace('{b}', label(at[j])) });
                 break;
@@ -482,6 +523,62 @@ function planPutCrop(plan, place, entry, moving, hasCycle) {
     while (plan.length < after + 1) plan.push({ ...PLAN_FALLOW });
     plan.splice(after + 1, 0, ...fallows, crop);
     return plan;
+}
+
+// A crop set by hand keeps the season it was put in (planSeason): when the
+// crops before it come off earlier or later than they did then, fallow years
+// before it come or go. Only on a field without a cycle, where a fallow year is
+// a step of its own; where that can't help, the timeline marks the crop.
+function stampPlanSeasons(farm, field) {
+    const plan = fieldPlanEntries(farm, field);
+    if (!plan.some(e => e && e.manual)) return;
+    const seasons = fieldPlanSeasons(farm, field, plan.length - 1);
+    plan.forEach((e, k) => {
+        if (!e) return;
+        if (e.manual && e.crop) e.planSeason = seasons[k];
+        else delete e.planSeason;
+    });
+    writeFieldPlanEntries(field, plan, true);
+}
+
+function realignFieldPlan(farm, field) {
+    const marked = e => !!(e && e.manual && e.crop && e.planSeason);
+    if (![field.nextCrop, ...(field.planAhead || [])].some(marked) || fieldRotationInfo(farm, field)) return false;
+    const markedAt = plan => plan.map((e, i) => (i > 0 && marked(e) ? i : -1)).filter(i => i >= 0);
+    let changed = false;
+    // Crop by crop, the earliest first: each fix moves the ones after it too.
+    for (let n = 0; n < markedAt(fieldPlanEntries(farm, field)).length; n++) {
+        for (let tries = 0; tries < 6; tries++) {
+            const plan = fieldPlanEntries(farm, field);
+            const k = markedAt(plan)[n];
+            const seasons = fieldPlanSeasons(farm, field, plan.length - 1);
+            const diff = plan[k].planSeason - seasons[k];
+            if (!diff) break;
+            if (diff > 0) plan.splice(k, 0, ...Array.from({ length: diff }, () => ({ ...PLAN_FALLOW })));
+            else {
+                let i = k - 1, left = -diff;
+                while (left > 0 && i >= 1 && plan[i] && !plan[i].crop) { plan.splice(i, 1); i--; left--; }
+                if (left === -diff) break;
+            }
+            const kept = JSON.stringify([field.nextCrop, field.planAhead]);
+            writeFieldPlanEntries(field, plan, false);
+            const after = fieldPlanEntries(farm, field);
+            const now = fieldPlanSeasons(farm, field, after.length - 1)[markedAt(after)[n]];
+            // It didn't bring the crop nearer its season: put the plan back, leave it marked.
+            if (Math.abs(after[markedAt(after)[n]].planSeason - now) >= Math.abs(diff)) {
+                const [next, ahead] = JSON.parse(kept);
+                if (next) field.nextCrop = next; else delete field.nextCrop;
+                if (ahead) field.planAhead = ahead; else delete field.planAhead;
+                break;
+            }
+            changed = true;
+        }
+    }
+    return changed;
+}
+
+function realignFieldPlans(farm) {
+    (farm.fields || []).forEach(f => realignFieldPlan(farm, f));
 }
 
 // The crop of this field comes off and its plan moves on, whatever the other
@@ -1024,8 +1121,11 @@ function rotationPlanHtml(farm) {
         const idx = farm.fields.indexOf(field);
         const score = fieldRotationScore(farm, field, history);
         const seq = rotationTimeline(farm, field, history, season - first, ROTATION_AHEAD);
+        // A season can hold several crops: what came off already, the crop on the
+        // field, and one sown after it in the same season.
         const bySeason = {};
-        seq.forEach(e => { bySeason[e.season] = e; });
+        seq.forEach(e => { (bySeason[e.season] || (bySeason[e.season] = [])).push(e); });
+        const cellHtml = list => (list.length > 1 ? `<span class="rotation-cell-stack">${list.map(rotationCellHtml).join('')}</span>` : rotationCellHtml(list[0]));
         if (field.nextCrop || score.info) {
             const next = field.nextCrop ? field.nextCrop.crop || '' : rotationSlotAt(score.info.rot, score.info.index + 1).crop || '';
             nextArea[next] = (nextArea[next] || 0) + (parseFloat(field.area) || 0);
@@ -1038,7 +1138,7 @@ function rotationPlanHtml(farm) {
                 <span class="rotation-field-meta">${name ? `<span class="rotation-field-name" title="${escapeHtml(name)}">${escapeHtml(name)}</span>` : ''}<span class="rotation-field-ha">${(parseFloat(field.area) || 0).toFixed(2)} ha</span></span></div></th>
             <td class="rotation-assign"><div class="rotation-assign-inner">${rotationSelectHtml(farm, score.info ? score.info.rot.id : '', 'rotation-plan-cycle' + (score.info ? '' : ' is-none'), ` data-idx="${idx}" aria-label="${escapeHtml(t('rotFieldCycle'))}"`)}
                 ${score.info ? rotationStepLabelHtml(score) : '<span class="rotation-assign-step"></span>'}</div></td>
-            ${cols.map(s => `<td class="${colCls(s)}${s === season ? ' rotation-open-cell' : ''}"${s === season ? ` data-idx="${idx}"` : ''}>${bySeason[s] ? rotationCellHtml(bySeason[s]) : '<span class="rotation-cell is-empty">–</span>'}</td>`).join('')}
+            ${cols.map(s => `<td class="${colCls(s)}${s === season ? ' rotation-open-cell' : ''}"${s === season ? ` data-idx="${idx}"` : ''}>${bySeason[s] ? cellHtml(bySeason[s]) : '<span class="rotation-cell is-empty">–</span>'}</td>`).join('')}
         </tr>`;
     }).join('');
     const areaList = Object.entries(nextArea).sort((a, b) => b[1] - a[1])
