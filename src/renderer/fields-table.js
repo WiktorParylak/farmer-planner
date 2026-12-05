@@ -637,6 +637,8 @@ function renderFieldModal() {
         ${field.catchCrop ? sel('field-view-catch-sow', t('thSowingMth'), generateMonthOptionsHtml(field.catchCrop, field.catchSowingMonth)) : ''}
     </div>`);
     tabs.crop += section(t('rotTitle'), rotationFieldViewHtml(farm, field));
+    const rcr = fieldRcrHtml(field);
+    if (rcr) tabs.crop += section(t('rcrTitle'), rcr);
 
     // Soil (editable — same data as the Field soil type view).
     const mix = (rates.fieldSoil && rates.fieldSoil[soilKey]) || {};
@@ -688,6 +690,7 @@ function renderFieldModal() {
                 <span class="fertplan-input-wrap"><input type="number" min="0" step="5" class="field-view-fert" data-key="orgN" value="${d.orgRate > 0 ? d.orgRate : ''}" placeholder="0"><span class="supply-unit">${kgN}</span></span>
             </label>
             ${fertOrgVolHtml(d, fmt)}
+            ${fertLegumeHtml(d, fmt)}
             <p class="details-category field-view-fert-result"><span>${t('fertPlanColMineralN')}</span><span class="details-category-value">${status}</span></p>
             <label class="fertplan-field fertplan-checkbox-field">
                 <span>${t('fertPlanManureApplied')}</span>
@@ -745,6 +748,32 @@ function renderFieldModal() {
     body.innerHTML = identity
         + `<div class="settings-tabs field-view-tabs" role="tablist">${tabBtn('crop', 'fieldViewTabCrop')}${tabBtn('work', 'fieldViewTabWork')}${tabBtn('soil', 'fieldViewTabSoil')}${tabBtn('history', 'fieldViewTabHistory')}</div>`
         + Object.keys(tabs).map(id => `<div class="field-view-pane" data-pane="${id}" role="tabpanel"${fieldViewTab === id ? '' : ' hidden'}>${tabs[id]}</div>`).join('');
+}
+
+// Realistic Crop Rotation: what the mod knows about the field in the game — its
+// last crops, outbreaks the game shows and diseases left in the soil. '' without the mod.
+function fieldRcrHtml(field) {
+    const data = rcrFieldData(field).filter(d => d.rot || d.disease);
+    if (!data.length) return '';
+    const pct = v => Math.round(v * 100) + ' %';
+    const treat = g => {
+        const tr = (RCR_DATA.config.groups[g] || {}).treatment || 'NONE';
+        return tr === 'NONE' ? t('rcrTreatNone') : t('rcrTreat_' + tr);
+    };
+    return data.map(d => {
+        const vis = rcrVisibleDisease(RCR_DATA.config, d.disease);
+        const crops = d.rot ? [d.rot.active ? `<strong>${escapeHtml(rcrCropName(d.rot.active))}</strong> (${t('rcrNow')})` : '', ...d.rot.history.map(c => escapeHtml(rcrCropName(c)))].filter(Boolean) : [];
+        return [
+            data.length > 1 ? `<div class="hub-panel-subtitle">${escapeHtml(t('rcrFieldHead').replace('{id}', d.id))}</div>` : '',
+            `<p class="details-category"><span>${t('rcrHistory')}</span><span class="details-category-value">${crops.length ? crops.join(' ← ') : '–'}</span></p>`,
+            vis.infections.length
+                ? `<ul class="rotation-warnings">${vis.infections.map(i => `<li class="is-${i.severity >= 0.6 ? 'red' : 'yellow'}">${escapeHtml(t('rcrInfection').replace('{disease}', rcrDiseaseName(i.name)).replace('{pct}', pct(i.severity)).replace('{treat}', treat(i.name)))}</li>`).join('')}</ul>`
+                : `<p class="settings-hint">${t('rcrNoInfection')}</p>`,
+            vis.reservoir.length
+                ? `<p class="details-category"><span>${t('rcrSoilRisk')}</span><span class="details-category-value">${vis.reservoir.map(r => `${escapeHtml(rcrDiseaseName(r.name))} ${pct(r.load)}`).join(' · ')}</span></p>`
+                : ''
+        ].join('');
+    }).join('') + `<p class="settings-hint">${t('rcrHint')}</p>`;
 }
 
 // Number, name, area and lease: above the tabs, saved as soon as they change.
@@ -2011,8 +2040,11 @@ function renderFieldsTable(fields) {
             const isSplit = group && group.count > 1;
 
             const isRotationRepeat = !!(field.crop && prevCropMap[key] && prevCropMap[key].some(c => cropOrderKey(c) === cropOrderKey(field.crop)));
-            const rotationBadge = isRotationRepeat
-                ? ` <span class="badge badge--rotation-warn" title="${t('rotationWarning')}"><i class="fa-solid fa-rotate" aria-hidden="true"></i></span>`
+            // Realistic Crop Rotation: the game's own history of the field (this season only).
+            const modRotation = isPastSeason ? [] : rcrRotationWarnings(field, field.crop);
+            const rotationTitle = [isRotationRepeat ? t('rotationWarning') : '', ...modRotation.map(w => w.text)].filter(Boolean).join('\n');
+            const rotationBadge = rotationTitle
+                ? ` <span class="badge badge--rotation-warn" title="${escapeHtml(rotationTitle)}"><i class="fa-solid fa-rotate" aria-hidden="true"></i></span>`
                 : '';
             const grassAge = grasslandAge(field, seasonHistory, viewedSeason, grassLimit);
 

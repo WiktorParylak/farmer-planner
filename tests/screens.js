@@ -19,6 +19,8 @@ const VIEWS = {
     'field-soil': `openFieldModal(0, 'soil')`,
     'field-soil-nitrogen': `(() => { openFieldModal(0, 'soil'); document.querySelector('#field-modal-body .field-view-fert-target').closest('section').scrollIntoView({ block: 'start' }); })()`,
     'field-soil-live': `(() => { const f = liveLinkPfSoil, m = modEnabled; const farm = getCurrentFarm(); const ids = gameFieldIds(farm.fields[0]); liveLinkPfSoil = () => Object.fromEntries(ids.map(id => [id, parseLivePfSoil('<field id="' + id + '" pfSoil="0.000,0.422,0.578,0.000" pfHa="4" pfSampled="0.800" pfPh="5.986" pfPhOptimal="6.394" pfPhCoverage="0.800" pfLime="1.250" pfN="151.4" pfNCoverage="0.800"/>')])); modEnabled = id => id === 'precisionFarming' || m(id); openFieldModal(0, 'soil'); liveLinkPfSoil = f; modEnabled = m; })()`,
+    'field-crop-rotation-mod': `(() => { openFieldModal(getCurrentFarm().fields.findIndex(f => f.number === '3-4'), 'crop'); [...document.querySelectorAll('#field-modal-body h4')].find(h => h.textContent === t('rcrTitle')).scrollIntoView({ block: 'start' }); })()`,
+    'field-soil-legume-n': `(() => { openFieldModal(getCurrentFarm().fields.findIndex(f => f.number === '2'), 'soil'); document.querySelector('#field-modal-body .fertplan-legume').scrollIntoView({ block: 'center' }); })()`,
     'field-history': `openFieldModal(0, 'history')`,
     'field-shared-leased': `openFieldModal(getCurrentFarm().fields.findIndex(f => f.lease), 'crop')`,
     'field-work-catch': `openFieldModal(getCurrentFarm().fields.findIndex(f => f.catchCrop), 'work')`,

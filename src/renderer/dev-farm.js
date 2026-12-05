@@ -383,6 +383,43 @@ function devSaveFields() {
     ];
 }
 
+// What FS25_RealisticCropRotation would have in the save (readRealisticCropRotation
+// in crop-rotation-mod.js): wheat on 1 right after barley (red), sugar beet on 8
+// two years after canola (beet cyst nematode, yellow), peas still standing on 2
+// before the barley (40 kg N/ha), sclerotinia on 3 and rust on 14.
+function devCropRotation() {
+    const group = (interval, relevant, treatment, destroySeverity) => ({ interval, relevant, treatment, destroySeverity });
+    const crop = (family, diseases, n1 = 0, n2 = 0) => ({ family, diseases, n1, n2, cover: false });
+    return {
+        config: {
+            groups: {
+                SCLEROTINIA: group(3, true, 'FUNGICIDE', 0.25), PHOMA: group(4, true, 'FUNGICIDE', 0.3),
+                TAKEALL: group(2, true, 'NONE', 0.3), RUST: group(0, false, 'FUNGICIDE', 0.25),
+                FUSARIUM: group(2, true, 'FUNGICIDE', 0.3), BCN: group(3, true, 'NEMATICIDE', 0.3)
+            },
+            crops: {
+                WHEAT: crop('CEREAL', ['TAKEALL', 'RUST', 'FUSARIUM']), BARLEY: crop('CEREAL', ['TAKEALL', 'RUST', 'FUSARIUM']),
+                OAT: crop('CEREAL', ['RUST', 'FUSARIUM']), MAIZE: crop('CEREAL', ['FUSARIUM']),
+                CANOLA: crop('OILSEED', ['SCLEROTINIA', 'PHOMA', 'RUST', 'BCN']), SUNFLOWER: crop('OILSEED', ['SCLEROTINIA', 'RUST']),
+                PEA: crop('LEGUME', ['SCLEROTINIA'], 8, 2), SOYBEAN: crop('LEGUME', ['SCLEROTINIA'], 8, 2),
+                POTATO: crop('ROOT', ['SCLEROTINIA']), SUGARBEET: crop('ROOT', ['BCN'])
+            }
+        },
+        fields: {
+            1: { history: ['BARLEY', 'CANOLA'], active: null, growth: null },
+            2: { history: ['WHEAT', 'CANOLA'], active: 'PEA', growth: 5 },
+            3: { history: ['WHEAT', 'MAIZE'], active: 'CANOLA', growth: 4 },
+            4: { history: ['WHEAT'], active: 'CANOLA', growth: 4 },
+            8: { history: ['WHEAT', 'CANOLA'], active: null, growth: null },
+            14: { history: ['WHEAT'], active: 'OAT', growth: 4 }
+        },
+        disease: {
+            3: { infections: [{ name: 'SCLEROTINIA', severity: 0.45 }], reservoir: [{ name: 'PHOMA', load: 0.3 }] },
+            14: { infections: [{ name: 'RUST', severity: 0.7 }], reservoir: [] }
+        }
+    };
+}
+
 // Prices for "Yields and prices" (shape of readSaveMarket in market.js): a
 // seasonal curve per crop and input, high after harvest, and three great
 // demands — one running, one for a crop of the farm, one for something else.
@@ -476,6 +513,7 @@ function buildDevFarm({ pl }) {
         // "Yields and prices" and the field view).
         harvestScale: devHarvestScale(),
         devSaveFields: devSaveFields(),
+        devCropRotation: devCropRotation(),
         // Ploughing required, so field 13 (no-till) has to be ploughed first.
         gameRules: { plowingRequired: true, stones: true, weeds: true, lime: true },
         yearNumber: DEV_YEAR,

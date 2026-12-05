@@ -10,6 +10,7 @@ const modFiles = require('./mod-files');
 const { readMapCrops, readModL10n, readPfSeedRates, readMapAnimalFood } = require('./map-crops');
 const { readAnimalMods, easFoodFactor, easMilkFactor, afcShearMonths, AFC_FIRST_SHEAR_AGE, parseEasSubTypeBody } = require('./animal-mods');
 const { readMoistureSystem, moistureYieldFactor } = require('./moisture-mod');
+const { readRealisticCropRotation, rcrCropsBefore, rcrReturnConflicts, rcrResidueNitrogen, rcrVisibleDisease, RCR_FALLOW } = require('./crop-rotation-mod');
 const grassCore = require('./grassland-core');
 const { DEV_FARM_ID, DEV_MAP_CROPS, buildDevFarm } = require('./dev-farm');
 const { TRANSLATIONS, MONTH_TRANSLATIONS, CROP_NAME_TRANSLATIONS, ANIMAL_SPECIES_TRANSLATIONS, PRODUCTION_FILLTYPE_TRANSLATIONS } = require('./translations');
@@ -3615,6 +3616,71 @@ function loadMoistureData(farm) {
     MOISTURE_DATA = farm && farm.saveGamePath && modEnabled('moisture') ? readMoistureSystem(farm.saveGamePath, known) : null;
 }
 
+// FS25_RealisticCropRotation (crop-rotation-mod.js): the crops that came off
+// each farmland and its diseases, read with the farm's configs and on every
+// sync. The test farm has no save: it carries a sample in farm.devCropRotation.
+let RCR_DATA = null;
+
+function loadCropRotationData(farm) {
+    const known = RCR_DATA && RCR_DATA.config;
+    if (farm && !farm.saveGamePath) RCR_DATA = farm.devCropRotation || null;
+    else RCR_DATA = farm && modEnabled('cropRotation') ? readRealisticCropRotation(farm.saveGamePath, known) : null;
+}
+
+// The mod's data of a field row, one entry per farmland (a combined row 12-13 has two).
+function rcrFieldData(field) {
+    if (!RCR_DATA || !field) return [];
+    return gameFieldIds(field).map(id => ({ id, rot: RCR_DATA.fields[id] || null, disease: RCR_DATA.disease[id] || null }));
+}
+
+// A mod crop token ('WHEAT', '__FALLOW') as the app names it.
+function rcrCropName(key) {
+    if (key === RCR_FALLOW) return t('rotFallow');
+    const crop = saveFruitToCropKey(key);
+    return crop ? translateCropName(crop) : key;
+}
+
+function rcrDiseaseName(group) {
+    const key = 'rcrDisease_' + group;
+    const text = t(key);
+    return text === key ? group : text;
+}
+
+// The mod's rotation warnings for a crop on a field ({ level, text }): the worst
+// reason per farmland it comes back too soon — red right after, yellow later.
+function rcrRotationWarnings(field, crop) {
+    if (!RCR_DATA || !crop) return [];
+    const key = cropOrderKey(crop);
+    const data = rcrFieldData(field);
+    const out = [];
+    data.forEach(d => {
+        const c = rcrReturnConflicts(RCR_DATA.config, rcrCropsBefore(d.rot, key), key)[0];
+        if (!c) return;
+        const why = c.kind === 'family'
+            ? t('rcrWarnFamily').replace('{family}', t('rcrFamily_' + c.family) === 'rcrFamily_' + c.family ? c.family : t('rcrFamily_' + c.family))
+            : t('rcrWarnDisease').replace('{disease}', rcrDiseaseName(c.group));
+        let text = t('rcrWarn').replace('{crop}', translateCropName(crop)).replace('{years}', c.years).replace('{prev}', rcrCropName(c.crop))
+            .replace('{why}', why).replace('{interval}', c.interval);
+        if (data.length > 1) text += t('rcrWarnField').replace('{id}', d.id);
+        if (!out.some(w => w.text === text)) out.push({ level: c.years === 1 ? 'red' : 'yellow', text });
+    });
+    return out;
+}
+
+// Nitrogen the mod leaves a crop from the legume before it, kg N/ha (a combined
+// row averages its farmlands): { kg, pendingKg, crop } or null. pendingKg: the
+// part still standing on the field, not yet in the soil or the game's N map.
+function rcrFieldNitrogen(field, crop) {
+    if (!RCR_DATA || !crop) return null;
+    const key = cropOrderKey(crop);
+    const list = rcrFieldData(field).map(d => rcrResidueNitrogen(RCR_DATA.config, d.rot, key));
+    if (!list.length) return null;
+    const avg = f => Math.round(list.reduce((sum, n) => sum + f(n), 0) / list.length);
+    const kg = avg(n => n.kg);
+    if (!kg) return null;
+    return { kg, pendingKg: avg(n => n.pending ? n.kg : 0), crop: list.find(n => n.kg).crop };
+}
+
 // Moisture of a field (0..1): the farm-wide value plus the irrigation boost of
 // its farmland — a combined row (10-11) averages its fields. The mod's ±2 pp
 // for terrain height is left out (it needs the map's terrain).
@@ -4146,6 +4212,8 @@ function loadFarmConfigs(farm) {
     useSaveFarm(farm);
     MOISTURE_DATA = null;
     loadMoistureData(farm);
+    RCR_DATA = null;
+    loadCropRotationData(farm);
     ANIMAL_MODS = farm.saveGamePath ? readAnimalMods(farm.saveGamePath, disabledModsOf(farm)) : null;
     // Animal Package in the save: its breeds (chickens, Holstein…) and curves
     // are what the game runs, whatever was imported before.
@@ -4214,6 +4282,7 @@ function clearFarmConfigs() {
     ANIMAL_NEEDS_DATA = {};
     ROLLING_OVERRIDES = {};
     MOISTURE_DATA = null;
+    RCR_DATA = null;
     applyMapAnimalFood(null);
 }
 
@@ -4677,6 +4746,7 @@ const SUPPORTED_MODS = [
     { id: 'fieldLeasing', name: 'Field Leasing', modNames: ['FS25_FieldLeasing'] },
     { id: 'cropRolling', name: 'Crop Dependent Rolling', modNames: ['FS25_CropDependentRolling'] },
     { id: 'moisture', name: 'Moisture System', modNames: ['FS25_MoistureSystem'] },
+    { id: 'cropRotation', name: 'Realistic Crop Rotation', modNames: ['FS25_RealisticCropRotation'] },
     { id: 'additionalCurrencies', name: 'Additional Currencies', modNames: [ADDITIONAL_CURRENCIES_MOD] },
     { id: 'els', name: 'Enhanced Loan System', modNames: [], modPattern: /EnhancedLoan/i, saveFile: 'els_loans.xml' }
 ];
@@ -5345,6 +5415,7 @@ function applyGameSaveToFarm(farm) {
     let changed = resolveGameFarmId(farm);
     useSaveFarm(farm);
     loadMoistureData(farm);
+    loadCropRotationData(farm);
     const gameData = readGameSave(farm.saveGamePath);
 
     if (gameData.balance !== null && gameData.balance !== farm.balance) { farm.balance = gameData.balance; changed = true; }
@@ -6201,6 +6272,9 @@ function renderAnimalModsInfo(farm) {
         }
         if (def.id === 'moisture' && inSave && MOISTURE_DATA && farm.id === currentFarmId) {
             detail += ' · ' + t('moistureModLine').replace('{pct}', formatMoisturePct(MOISTURE_DATA.moisture));
+        }
+        if (def.id === 'cropRotation' && inSave && RCR_DATA && farm.id === currentFarmId) {
+            detail += ' · ' + t('rcrModLine').replace('{n}', Object.keys(RCR_DATA.fields).length);
         }
         if (def.id === 'additionalCurrencies' && inSave) {
             const mod = readAdditionalCurrencies(farm.saveGamePath);

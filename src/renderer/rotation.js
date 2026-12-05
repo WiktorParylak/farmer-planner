@@ -352,6 +352,7 @@ function fieldRotationScore(farm, field, history) {
     const cur = seq.findIndex(e => e.current);
     const warnings = rotationSequenceWarnings(seq, cur, grasslandSeasonLimit(farm));
     const offCycle = !!(info && field.crop && cropOrderKey(field.crop) !== cropOrderKey(info.slot.crop));
+    warnings.push(...rcrRotationWarnings(field, field.crop));
     if (offCycle) warnings.unshift({ level: 'yellow', text: t('rotWarnOffCycle').replace('{crop}', translateCropName(field.crop)).replace('{want}', info.slot.crop ? translateCropName(info.slot.crop) : t('rotFallow')) });
     const known = info || seq.some(e => e.crops.length && !e.current) || field.crop;
     const level = warnings.some(w => w.level === 'red') ? 'red' : (warnings.length ? 'yellow' : (known ? 'green' : ''));
