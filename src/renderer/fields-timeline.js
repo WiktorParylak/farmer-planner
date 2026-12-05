@@ -387,16 +387,17 @@ function renderFieldsTimeline(fields) {
 }
 
 // Where a crop sown in `month` of season index `season` (0 = this one) lands in
-// a field's plan, from the field's bars (timelinePlanBars). A step is "the k-th
-// crop after the one on the field", so the season is turned into a step through
-// the chain of crops:
-//   room between the crops (one comes off before it's sown, the next goes in
-//     after it's harvested; no cycle) -> { insertAfter, fallows: 0 }, a second
-//     crop in the season,
-//   else a step already in that season -> { step } (it takes its place, or,
-//     being the moved crop itself, only its month changes),
-//   none, no cycle -> { insertAfter, fallows } (after the last crop before, with
-//     fallow years so it lands in that season),
+// a field's plan, from the field's bars (timelinePlanBars).
+//
+// A field without a cycle takes a crop wherever it fits in time
+// (timelineFreePlace): the other crops stay where they are, fallow years fill
+// the seasons between, and a crop it overlaps is replaced (one only, and not
+// one already sown).
+//
+// On a field with a cycle a step is "the k-th crop of the cycle", one a season:
+//   a step already in that season -> { step } (it takes its place, or, being the
+//     moved crop itself, only its month changes),
+//   an empty field this season -> { step: 0 },
 // else { ok: false, reason } (a translation key; reasonCrop/reasonMonth fill it).
 // moving: the step dragged (null when adding).
 function timelinePlaceCrop(bars, { crop, month, season: s, moving = null, nowPos = 0, hasCycle = false, planted = false }) {
@@ -406,40 +407,84 @@ function timelinePlaceCrop(bars, { crop, month, season: s, moving = null, nowPos
     const target = mpos + 12 * s;
     if (s === 0 && target < nowPos) return fail('timelineMonthPast');
     const chain = bars.filter(b => b.lane !== 1 && b.step != null && !b.done).map(b => ({
-        step: b.step, crop: b.crop, fallow: !!b.fallow, harvest: b.harvest, from: b.from,
+        step: b.step, crop: b.crop, month: b.sowingMonth, fallow: !!b.fallow, grass: !!b.grass, harvest: b.harvest, from: b.from,
         off: b.harvestAt != null ? b.harvestAt : b.to, season: Math.floor(Math.max(b.from, 0) / 12)
     }));
     // This season's crop stays in this season.
     if (moving === 0 && s !== 0) return fail('timelineCurrentStays');
+    if (!hasCycle) return timelineFreePlace(chain, { crop, month, target, season: s, moving, nowPos, planted });
     const others = chain.filter(c => c.step !== moving);
     const before = step => others.filter(c => c.step < step).pop() || null;
-    const tooEarly = p => fail('timelineTooEarly', { reasonCrop: p.crop, reasonMonth: p.harvest });
-    const fits = step => { const p = before(step); return !p || p.fallow || target >= p.off ? null : tooEarly(p); };
+    const fits = step => {
+        const p = before(step);
+        return !p || p.fallow || target >= p.off ? null : fail('timelineTooEarly', { reasonCrop: p.crop, reasonMonth: p.harvest });
+    };
     const self = chain.find(c => c.step === moving);
     if (self && self.season === s && !others.some(c => c.season === s)) return fits(moving) || { ok: true, step: moving };
     const here = others.find(c => c.season === s);
-    // Room for it between the crops: it goes in, nothing is replaced.
-    if (here && !here.fallow && !hasCycle && !isCutCrop(crop)) {
-        const bar = timelineCropBar(crop, month, target, 0);
-        const end = bar.harvestAt !== null ? bar.harvestAt : bar.to;
-        const at = others.findIndex(c => c.off > target);
-        const p = at < 0 ? others[others.length - 1] : others[at - 1];
-        const next = at < 0 ? null : others[at];
-        if (p && target - p.off < 12 && (!next || end <= next.from)) return { ok: true, insertAfter: p.step, fallows: 0, step: p.step + 1 };
-    }
     if (here) {
         if (here.step === 0 && planted) return fail('timelinePlanted');
         return fits(here.step) || { ok: true, step: here.step, replaces: here.fallow ? '' : here.crop };
     }
     // Nothing on the field this season (an empty field): this season's crop.
     if (s === 0 && !chain.some(c => c.step === 0)) return { ok: true, step: 0 };
-    if (hasCycle) return fail('timelineNoSlotCycle');
-    const p = others.filter(c => c.season < s).pop() || { step: 0, off: Math.max(nowPos, 0), season: 0 };
-    const start = timelineNextMonth(mpos, p.off);
-    const startSeason = Math.floor(start / 12);
-    if (startSeason > s) return tooEarly(p);
-    const fallows = startSeason === s ? 0 : s - Math.floor(p.off / 12);
-    return { ok: true, insertAfter: p.step, fallows, step: p.step + 1 + fallows };
+    return fail('timelineNoSlotCycle');
+}
+
+// A field without a cycle: the crop goes in at `target` if it overlaps no other
+// crop (or replaces the one it overlaps in that season). Returns { ok, free, current, steps, step,
+// replaces, pushes, fallows }: current = this season's crop afterwards (the
+// field's own, or the new one), steps = the plan after it in order ({ fallow }
+// or a crop: { step: its step now, or isNew }), step = where the new crop lands.
+function timelineFreePlace(chain, { crop, month, target, season: s, moving, nowPos, planted }) {
+    const fail = (reason, extra) => ({ ok: false, reason, ...(extra || {}) });
+    const mine = { step: moving, crop, month, pos: target, isNew: true };
+    if (isCutCrop(crop)) mine.off = target + 12;
+    else {
+        const bar = timelineCropBar(crop, month, target, 0);
+        mine.off = bar.harvestAt !== null ? bar.harvestAt : bar.to;
+    }
+    const rest = chain.filter(c => !c.fallow && c.step !== moving).map(c => ({ ...c, pos: Math.floor(c.from) }));
+    // On the field at the same time: a crop is sown in the month the one before comes off at the earliest.
+    const hits = rest.filter(c => target < c.off && mine.off > c.pos);
+    const noRoom = c => fail('timelineNoRoom', { reasonCrop: c.crop, reasonMonth: c.harvest });
+    if (hits.length > 1) return noRoom(hits[0]);
+    let kept = rest, replaces = '';
+    if (hits.length) {
+        const h = hits[0];
+        if (h.step === 0 && planted) return fail('timelinePlanted');
+        // Only a crop dropped on in its own season is replaced, not one running into it.
+        if ((h.step === 0 && h.grass) || h.season !== s) return noRoom(h);
+        kept = rest.filter(c => c !== h);
+        replaces = h.crop;
+    }
+    const list = [...kept, mine].sort((a, b) => a.pos - b.pos);
+    // This season's crop is the first: the field's own, or the new one in this season.
+    const own = kept.find(c => c.step === 0);
+    let current = null, pushes = '';
+    if (moving === 0) {
+        if (list[0] !== mine) return fail('timelineCurrentStays');
+        current = mine;
+    } else if (own && list[0] === own) current = own;
+    else if (list[0] === mine && s === 0) {
+        current = mine;
+        if (own) pushes = own.crop;
+    } else if (own) return noRoom(own);
+    const ahead = current ? list.slice(1) : list;
+    // As timelinePlanBars: nothing goes in before now.
+    let cursor = Math.max(nowPos, 0, current ? current.off : 0);
+    const steps = [];
+    let step = current === mine ? 0 : null, fallows = 0;
+    for (const c of ahead) {
+        // Fallow years until the season it's sown in.
+        let f = 0;
+        if (timelineNextMonth(((c.pos % 12) + 12) % 12, cursor) < c.pos) f = Math.floor(c.pos / 12) - Math.floor(cursor / 12);
+        for (let i = 0; i < f; i++) steps.push({ fallow: true });
+        steps.push(c);
+        if (c === mine) { step = steps.length; fallows = f; }
+        cursor = c.off;
+    }
+    return { ok: true, free: true, current, steps, step, replaces, pushes, fallows };
 }
 
 const fieldsTimelineEl = document.getElementById('fields-timeline');

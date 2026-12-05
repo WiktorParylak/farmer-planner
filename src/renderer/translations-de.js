@@ -478,6 +478,8 @@ const UI = {
     timelineSetOn: "Auf {n} Feldern gesetzt",
     timelineLandsIn: "Saison {season} · {month}",
     timelineReplaces: "ersetzt {crop}",
+    timelineNoRoom: "Kein Platz: dann steht {crop} auf dem Feld",
+    timelinePushes: "{crop} kommt danach",
     timelineFallowYears: "{n} Brachejahr(e) davor",
     timelineBadMonth: "Diese Frucht wird in diesem Monat nicht gesät",
     timelineMonthPast: "Dieser Monat ist in dieser Saison vorbei",

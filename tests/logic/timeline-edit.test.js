@@ -48,27 +48,36 @@ test('timeline edit: the plan set by hand reads and writes back, fallow fills a 
     assert.strictEqual(f.planAhead, undefined);
 });
 
-test('timeline edit: a crop goes after the last one, with fallow years to reach its season', () => withCalendar(TL_CAL, () => {
+// Places the crop and puts it on the field; the place it got.
+function tlPut(farm, f, crop, month, season, extra = {}) {
+    const place = tlPlace(farm, f, crop, month, season, extra);
+    assert.ok(place.ok, `${crop} in ${month} of season +${season}: ${place.reason}`);
+    timelinePutOnField(farm, f, place, { crop, sowingMonth: month }, extra.moving == null ? null : extra.moving);
+    return place;
+}
+
+// The field's main lane: [crop or 'fallow', sown at].
+function tlLine(farm, f) {
+    return tlBars(farm, f).filter(b => !b.lane).map(b => [b.fallow ? 'fallow' : b.crop, Math.floor(b.from)]);
+}
+
+test('timeline edit: a crop goes in where there is room, with fallow years to reach its season', () => withCalendar(TL_CAL, () => {
     const farm = { currentSeason: 2, month: 'AUGUST', fields: [] };
     const f = tlWheatField();
-    // Wheat is off in September next season: barley in October of the next season fits.
-    assert.deepStrictEqual(tlPlace(farm, f, 'Barley', 'OCTOBER', 1), { ok: true, insertAfter: 0, fallows: 0, step: 1 });
-    assert.deepStrictEqual(tlPlace(farm, f, 'Barley', 'OCTOBER', 2), { ok: true, insertAfter: 0, fallows: 1, step: 2 });
+    // Wheat October to September: barley in October of the next season fits.
+    assert.deepStrictEqual(tlPlace(farm, f, 'Barley', 'OCTOBER', 1).step, 1);
     const early = tlPlace(farm, f, 'Canola', 'AUGUST', 1);
-    assert.strictEqual(early.ok, false);
-    assert.strictEqual(early.reason, 'timelineTooEarly');
-    assert.strictEqual(early.reasonCrop, 'Wheat');
+    assert.deepStrictEqual([early.ok, early.reason, early.reasonCrop], [false, 'timelineNoRoom', 'Wheat']);
     assert.strictEqual(tlPlace(farm, f, 'Barley', 'MAY', 1).reason, 'timelineBadMonth');
     // In this season: the crop on the field is replaced, unless it's sown or its month is gone.
-    assert.deepStrictEqual(tlPlace(farm, f, 'Barley', 'OCTOBER', 0), { ok: true, step: 0, replaces: 'Wheat' });
+    assert.strictEqual(tlPlace(farm, f, 'Barley', 'OCTOBER', 0).replaces, 'Wheat');
     assert.strictEqual(tlPlace(farm, tlWheatField({ state: 'Planted' }), 'Canola', 'AUGUST', 0).reason, 'timelinePlanted');
     assert.strictEqual(tlPlace(farm, f, 'Canola', 'JULY', 0, {}).reason, 'timelineBadMonth');
     withCalendar({ Canola: { JULY: 'JUNE' } }, () => assert.strictEqual(tlPlace(farm, f, 'Canola', 'JULY', 0).reason, 'timelineMonthPast'));
 
-    // Put on the plan: a fallow year, then barley.
-    const plan = fieldPlanEntries(farm, f);
-    planPutCrop(plan, tlPlace(farm, f, 'Barley', 'OCTOBER', 2), { crop: 'Barley', sowingMonth: 'OCTOBER' }, null, false);
-    writeFieldPlanEntries(f, plan, false);
+    // Two seasons on: a fallow year, then barley.
+    const place = tlPut(farm, f, 'Barley', 'OCTOBER', 2);
+    assert.deepStrictEqual([place.step, place.fallows], [2, 1]);
     assert.deepStrictEqual([f.nextCrop.crop, f.planAhead[0].crop, f.planAhead[0].step, f.planAhead[0].manual], ['', 'Barley', 2, true]);
     const bars = tlBars(farm, f);
     const fallow = bars.find(b => b.fallow);
@@ -77,39 +86,49 @@ test('timeline edit: a crop goes after the last one, with fallow years to reach 
     const barley = bars.find(b => b.crop === 'Barley');
     assert.strictEqual(barley.from, 27, 'barley in October two seasons on');
     assert.ok(barley.source.manual);
+    // Then one between them: the fallow year goes, barley stays where it was.
+    withCalendar({ Soybean: { NOVEMBER: 'JULY' } }, () => {
+        tlPut(farm, f, 'Soybean', 'NOVEMBER', 1);
+        assert.deepStrictEqual(tlLine(farm, f), [['Wheat', 3], ['Soybean', 16], ['Barley', 27]]);
+    });
 }));
 
 test('timeline edit: a crop that fits after another in the same season goes in as a second crop', () => withCalendar({ ...TL_CAL, Buckwheat: { JULY: 'SEPTEMBER' } }, () => {
     const farm = { currentSeason: 2, month: 'AUGUST', fields: [] };
     // Barley off in July, buckwheat in July off in September: wheat in October fits after it.
     const f = field({ crop: 'Barley', sowingMonth: 'OCTOBER', state: 'Planted', nextCrop: { crop: 'Buckwheat', sowingMonth: 'JULY', manual: true } });
-    const place = tlPlace(farm, f, 'Wheat', 'OCTOBER', 1);
-    assert.deepStrictEqual(place, { ok: true, insertAfter: 1, fallows: 0, step: 2 });
-    const plan = fieldPlanEntries(farm, f);
-    planPutCrop(plan, place, { crop: 'Wheat', sowingMonth: 'OCTOBER' }, null, false);
-    writeFieldPlanEntries(f, plan, false);
+    // Canola in August would be on the field with the buckwheat: it takes its place.
+    assert.strictEqual(tlPlace(farm, f, 'Canola', 'AUGUST', 1).replaces, 'Buckwheat');
+    assert.strictEqual(tlPut(farm, f, 'Wheat', 'OCTOBER', 1).replaces, '');
     assert.deepStrictEqual([f.nextCrop.crop, f.planAhead.map(e => [e.step, e.crop])], ['Buckwheat', [[2, 'Wheat']]]);
-    // No room (still growing then): it takes the buckwheat's place.
-    assert.deepStrictEqual(tlPlace(farm, f, 'Canola', 'AUGUST', 1), { ok: true, step: 1, replaces: 'Buckwheat' });
+    // Now it would be on the field with both: no room.
+    assert.strictEqual(tlPlace(farm, f, 'Canola', 'AUGUST', 1).reason, 'timelineNoRoom');
+}));
+
+test('timeline edit: a crop this season ahead of one whose month has gone becomes this season\'s crop', () => withCalendar({ Potato: { APRIL: 'AUGUST' }, Barley: { SEPTEMBER: 'JULY', OCTOBER: 'JULY' } }, () => {
+    const farm = { currentSeason: 2, month: 'OCTOBER', fields: [] };
+    // Barley planned for September, now October: on the timeline it waits for next September.
+    const f = field({ number: '2', crop: 'Barley', sowingMonth: 'SEPTEMBER' });
+    const now = timelineMonthPos('OCTOBER');
+    const bars = timelinePlanBars(farm, f, 36, now, 'OCTOBER', false);
+    assert.strictEqual(bars[0].from, 14);
+    const place = timelinePlaceCrop(bars, { crop: 'Potato', month: 'APRIL', season: 0, nowPos: now, hasCycle: false, planted: false });
+    assert.deepStrictEqual([place.ok, place.step, place.pushes], [true, 0, 'Barley']);
+    timelinePutOnField(farm, f, place, { crop: 'Potato', sowingMonth: 'APRIL' }, null);
+    assert.deepStrictEqual([f.crop, f.sowingMonth, f.nextCrop], ['Potato', 'APRIL', { crop: 'Barley', sowingMonth: 'SEPTEMBER', manual: true }]);
+    const after = timelinePlanBars(farm, f, 36, now, 'OCTOBER', false).filter(b => !b.lane);
+    assert.deepStrictEqual(after.map(b => [b.crop, b.from]), [['Potato', 9], ['Barley', 14]]);
 }));
 
 test('timeline edit: moving a planned crop a season on leaves a fallow year, back again takes it out', () => withCalendar(TL_CAL, () => {
     const farm = { currentSeason: 2, month: 'AUGUST', fields: [] };
     const f = tlWheatField({ nextCrop: { crop: 'Barley', sowingMonth: 'OCTOBER', manual: true } });
-    const place = tlPlace(farm, f, 'Barley', 'OCTOBER', 2, { moving: 1 });
-    assert.deepStrictEqual(place, { ok: true, insertAfter: 0, fallows: 1, step: 2 });
-    const plan = fieldPlanEntries(farm, f);
-    planPutCrop(plan, place, { crop: 'Barley', sowingMonth: 'OCTOBER' }, 1, false);
-    writeFieldPlanEntries(f, plan, false);
+    assert.strictEqual(tlPut(farm, f, 'Barley', 'OCTOBER', 2, { moving: 1 }).step, 2);
     assert.deepStrictEqual([f.nextCrop.crop, f.planAhead.map(e => e.crop)], ['', ['Barley']]);
-    // Dropped on the fallow year's season: it takes the fallow year's place.
-    const back = tlPlace(farm, f, 'Barley', 'OCTOBER', 1, { moving: 2 });
-    assert.deepStrictEqual(back, { ok: true, step: 1, replaces: '' });
-    const p2 = fieldPlanEntries(farm, f);
-    planPutCrop(p2, back, { crop: 'Barley', sowingMonth: 'OCTOBER' }, 2, false);
-    writeFieldPlanEntries(f, p2, false);
+    // Back a season: no fallow year left.
+    tlPut(farm, f, 'Barley', 'OCTOBER', 1, { moving: 2 });
     assert.strictEqual(f.nextCrop.crop, 'Barley');
-    assert.strictEqual(f.planAhead, undefined, 'the fallow year at the end goes');
+    assert.strictEqual(f.planAhead, undefined, 'the fallow year goes');
     // This season's crop stays in this season.
     assert.strictEqual(tlPlace(farm, f, 'Wheat', 'OCTOBER', 1, { moving: 0 }).reason, 'timelineCurrentStays');
 }));

@@ -57,6 +57,7 @@ function timelinePlaceText(place, month, season, farm) {
     const parts = [t('timelineLandsIn').replace('{season}', (farm.currentSeason || 1) + season).replace('{month}', timelineMonthName(month))];
     if (place.replaces) parts.push(t('timelineReplaces').replace('{crop}', translateCropName(place.replaces)));
     if (place.fallows) parts.push(t('timelineFallowYears').replace('{n}', place.fallows));
+    if (place.pushes) parts.push(t('timelinePushes').replace('{crop}', translateCropName(place.pushes)));
     return parts.join(' · ');
 }
 
@@ -65,6 +66,10 @@ function timelinePlaceText(place, month, season, farm) {
 // Puts `entry` ({ crop, sowingMonth, catchCrop, catchSowingMonth }) on one field where `place` says.
 function timelinePutOnField(farm, field, place, entry, moving) {
     const hasCycle = !!fieldRotationInfo(farm, field);
+    if (place.free) {
+        timelinePutFree(farm, field, place, entry);
+        return;
+    }
     if (place.step === 0 && place.insertAfter == null) {
         field.crop = entry.crop;
         field.sowingMonth = entry.sowingMonth;
@@ -80,6 +85,29 @@ function timelinePutOnField(farm, field, place, entry, moving) {
     const plan = fieldPlanEntries(farm, field);
     planPutCrop(plan, place, timelineEntry(entry), moving, hasCycle);
     writeFieldPlanEntries(field, plan, hasCycle);
+}
+
+// A field without a cycle, from timelineFreePlace: this season's crop, then the
+// plan rebuilt in order, the crops that stay keeping what they had.
+function timelinePutFree(farm, field, place, entry) {
+    const plan0 = fieldPlanEntries(farm, field);
+    const own = { crop: field.crop || '', sowingMonth: field.sowingMonth || '', catchCrop: field.catchCrop || '', catchSowingMonth: field.catchSowingMonth || '', manual: true };
+    const entryOf = c => {
+        if (c.isNew) return timelineEntry({ ...entry, sowingMonth: c.month });
+        if (c.step === 0) return { ...own };
+        return { ...(plan0[c.step] || { crop: c.crop, sowingMonth: c.month, manual: true }) };
+    };
+    const cur = place.current;
+    if (!cur || cur.step !== 0 || cur.isNew) {
+        const e = cur ? entryOf(cur) : { crop: '', sowingMonth: '' };
+        if (field.crop !== e.crop) field.state = 'To Plant';
+        field.crop = e.crop;
+        field.sowingMonth = e.sowingMonth;
+        field.catchCrop = e.catchCrop || '';
+        field.catchSowingMonth = e.catchCrop ? e.catchSowingMonth || '' : '';
+    }
+    const plan = [undefined, ...place.steps.map(c => (c.fallow ? { ...PLAN_FALLOW } : entryOf(c)))];
+    writeFieldPlanEntries(field, plan, false);
 }
 
 function timelineEntry(e) {
