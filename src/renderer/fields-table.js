@@ -1947,6 +1947,31 @@ function markFieldViewKnown() {
     document.querySelectorAll('.field-open.has-callout').forEach(el => el.classList.remove('has-callout'));
 }
 
+// A past season's fields that gave nothing in it and went on to the next one:
+// greyed rows under the season's crops (not in its totals). An archive from
+// before they were kept says only that they went on.
+function carriedOverRowsHtml(farm, month) {
+    const archive = loadSeasonArchive(farm, viewedSeason);
+    if (!archive) return '';
+    const next = viewedSeason + 1;
+    const head = text => `<tr class="fields-carried-head"><td colspan="7">${escapeHtml(text)}</td></tr>`;
+    if (!Array.isArray(archive.carriedOver)) return head(t('seasonCarriedOld').replace('{n}', next));
+    const rows = sortFieldsForDisplay(archive.carriedOver, month).filter(f => fieldMatchesSearch(f, farm));
+    if (!rows.length) return '';
+    return head(t('seasonCarriedHead').replace('{n}', next)) + rows.map(field => {
+        const parts = String(field.number || '').split('-').map(n => n.trim()).filter(Boolean);
+        const chips = (parts.length ? parts : [field.number || '–']).map(n => `<span class="field-number-chip">${escapeHtml(String(n))}</span>`).join('<span class="field-number-sep">–</span>');
+        const name = fieldNameOf(farm, (field.number || '').toString().trim());
+        return `<tr class="field-carried-row">
+            <td class="field-number-cell"><span class="field-number-chips">${chips}</span>${name ? `<span class="field-name">${escapeHtml(name)}</span>` : ''}</td>
+            <td>${parseFloat(field.area || 0).toFixed(2)} ha</td>
+            <td class="crop-cell">${escapeHtml(translateCropName(field.crop))}</td>
+            <td>${field.sowingMonth ? translateMonth(field.sowingMonth) : '-'}</td>
+            <td colspan="3"><span class="field-carried-note">${escapeHtml(t('seasonCarriedTo').replace('{n}', next))}</span></td>
+        </tr>`;
+    }).join('');
+}
+
 function renderFieldsTable(fields) {
     updateFieldsSortHeaders();
     if (!fieldsBody) return;
@@ -2083,6 +2108,7 @@ function renderFieldsTable(fields) {
             `;
         });
     }
+    if (isPastSeason) htmlString += carriedOverRowsHtml(farm, currentFarmMonth);
     const searching = !!fieldSearchQuery() && fields && fields.length > 0;
     if (searching && !shownCount) {
         htmlString = `<tr class="fields-search-empty"><td colspan="7">${escapeHtml(t('fieldsSearchNone'))}</td></tr>`;

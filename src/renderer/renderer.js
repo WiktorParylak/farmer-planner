@@ -5940,7 +5940,11 @@ async function runNewSeason({ intro = '' } = {}) {
             // Normalized first: a plan's steps must not depend on the season number from here on.
             farm.fields.forEach(field => normalizePlanAhead(field, currentSeasonNum));
             const rotationFilled = [];
-            seasonEndFinishIndexes(farm).forEach(i => {
+            const finishing = seasonEndFinishIndexes(farm);
+            // The fields that gave nothing this season, as they stood at its end:
+            // the archive shows them too, so the season doesn't look emptied.
+            const carriedOver = undoFields.filter((f, i) => f.crop && !finishing.includes(i));
+            finishing.forEach(i => {
                 if (finishFieldCrop(farm, i, fillFromRotation)) rotationFilled.push(farm.fields[i]);
             });
             const seasonRows = farm.finishedCrops || [];
@@ -5970,6 +5974,8 @@ async function runNewSeason({ intro = '' } = {}) {
                 dateArchived: new Date().toISOString(),
                 // The crops that came off in this season. What still grows belongs to the season it comes off in.
                 fields: JSON.parse(JSON.stringify(seasonRows)),
+                // Only for the season's table: the crops planned or growing that went on to the next season.
+                carriedOver,
                 balance: farm.balance,
                 loan: farm.loan || 0,
                 animals: farm.animals || 0,

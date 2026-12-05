@@ -200,6 +200,11 @@ function devArchivedSeasons() {
             devField("14", 3.1, "Wheat", "SEPTEMBER", "Planted", "plowed", { limeAppliedSeason: 2, limePh: 1, harvestMonth: "JULY" })
         ], 214000, 160000, 210, 91)
     ];
+    // Season 2 kept the fields that gave nothing in it and went on (season 1 is from before that).
+    seasons[1].carriedOver = [
+        devField("15", 2.6, "Oat", "MARCH", "To Plant", null, {}),
+        devField("16", 1.8, "Potato", "APRIL", "To Plant", "plowed", {})
+    ];
     // Season 2 kept the prices of the month it ended in; season 1 is from before they were kept.
     seasons[1].market = devMarketSnapshot('FEBRUARY', ['CANOLA', 'WHEAT', 'BARLEY', 'SOYBEAN', 'GRASS', 'SUGARBEET', 'SUNFLOWER']);
     return seasons;

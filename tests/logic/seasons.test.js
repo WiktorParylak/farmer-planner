@@ -89,6 +89,32 @@ test('season: a new season archives what came off and leaves what still grows', 
     assert.deepStrictEqual(now.finishedCrops, []);
 });
 
+test('season: a past season shows the fields that went on, greyed and outside its totals', async () => {
+    const farm = await freshFarm();
+    const season = farm.currentSeason;
+    const moving = seasonEndFinishIndexes(farm);
+    const staying = farm.fields.filter((f, i) => !moving.includes(i) && f.crop).map(f => f.number + f.crop).sort();
+    await newSeason();
+    const archive = JSON.parse(fs.readFileSync(archivePath(farm, season), 'utf-8'));
+    assert.deepStrictEqual(archive.carriedOver.map(f => f.number + f.crop).sort(), staying);
+    // Back one season: the harvested rows, then the ones that went on.
+    viewedSeason = season;
+    renderSeasonView();
+    const body = document.getElementById('fields-body');
+    assert.strictEqual(body.querySelectorAll('tr.field-carried-row').length, staying.length);
+    assert.ok(body.querySelector('tr.fields-carried-head').textContent.includes(String(season + 1)));
+    const harvestedHa = archive.fields.filter(f => f.crop).reduce((s, f) => s + parseFloat(f.area || 0), 0);
+    assert.strictEqual(document.getElementById('total-ha-sum').innerText, harvestedHa.toFixed(2) + ' ha', 'totals: the harvested only');
+    // An archive from before: only the note.
+    delete archive.carriedOver;
+    fs.writeFileSync(archivePath(farm, season), JSON.stringify(archive));
+    renderSeasonView();
+    assert.strictEqual(body.querySelectorAll('tr.field-carried-row').length, 0);
+    assert.ok(body.querySelector('tr.fields-carried-head'), 'says the others went on');
+    viewedSeason = getCurrentFarm().currentSeason;
+    renderSeasonView();
+});
+
 test('season: taking a new season back restores everything', async () => {
     const farm = await freshFarm();
     const before = copy(farm);

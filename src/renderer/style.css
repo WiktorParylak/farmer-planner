@@ -4243,6 +4243,19 @@ tr.field-split-row {
   box-shadow: inset 3px 0 0 var(--color-sky);
 }
 
+/* A past season's fields that went on to the next one: greyed, under its crops. */
+tr.fields-carried-head td {
+  padding-top: 14px;
+  font-size: var(--fs-2xs);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-ink-soft);
+}
+tr.field-carried-row td { color: var(--color-ink-faint); }
+tr.field-carried-row .field-number-chip { opacity: 0.6; }
+.field-carried-note { font-size: var(--fs-xs); font-style: italic; }
+
 /* Leased field — its own stripe (amber); with a split field both show. */
 tr.field-lease-row {
   box-shadow: inset 3px 0 0 var(--color-accent);
