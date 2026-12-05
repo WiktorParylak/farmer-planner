@@ -390,8 +390,11 @@ function renderFieldsTimeline(fields) {
 // a field's plan, from the field's bars (timelinePlanBars). A step is "the k-th
 // crop after the one on the field", so the season is turned into a step through
 // the chain of crops:
-//   a step already in that season -> { step } (it takes its place, or, being the
-//     moved crop itself, only its month changes),
+//   room between the crops (one comes off before it's sown, the next goes in
+//     after it's harvested; no cycle) -> { insertAfter, fallows: 0 }, a second
+//     crop in the season,
+//   else a step already in that season -> { step } (it takes its place, or,
+//     being the moved crop itself, only its month changes),
 //   none, no cycle -> { insertAfter, fallows } (after the last crop before, with
 //     fallow years so it lands in that season),
 // else { ok: false, reason } (a translation key; reasonCrop/reasonMonth fill it).
@@ -403,7 +406,7 @@ function timelinePlaceCrop(bars, { crop, month, season: s, moving = null, nowPos
     const target = mpos + 12 * s;
     if (s === 0 && target < nowPos) return fail('timelineMonthPast');
     const chain = bars.filter(b => b.lane !== 1 && b.step != null && !b.done).map(b => ({
-        step: b.step, crop: b.crop, fallow: !!b.fallow, harvest: b.harvest,
+        step: b.step, crop: b.crop, fallow: !!b.fallow, harvest: b.harvest, from: b.from,
         off: b.harvestAt != null ? b.harvestAt : b.to, season: Math.floor(Math.max(b.from, 0) / 12)
     }));
     // This season's crop stays in this season.
@@ -415,6 +418,15 @@ function timelinePlaceCrop(bars, { crop, month, season: s, moving = null, nowPos
     const self = chain.find(c => c.step === moving);
     if (self && self.season === s && !others.some(c => c.season === s)) return fits(moving) || { ok: true, step: moving };
     const here = others.find(c => c.season === s);
+    // Room for it between the crops: it goes in, nothing is replaced.
+    if (here && !here.fallow && !hasCycle && !isCutCrop(crop)) {
+        const bar = timelineCropBar(crop, month, target, 0);
+        const end = bar.harvestAt !== null ? bar.harvestAt : bar.to;
+        const at = others.findIndex(c => c.off > target);
+        const p = at < 0 ? others[others.length - 1] : others[at - 1];
+        const next = at < 0 ? null : others[at];
+        if (p && target - p.off < 12 && (!next || end <= next.from)) return { ok: true, insertAfter: p.step, fallows: 0, step: p.step + 1 };
+    }
     if (here) {
         if (here.step === 0 && planted) return fail('timelinePlanted');
         return fits(here.step) || { ok: true, step: here.step, replaces: here.fallow ? '' : here.crop };
