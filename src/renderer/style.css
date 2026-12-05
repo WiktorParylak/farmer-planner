@@ -14403,6 +14403,22 @@ button.mm-badge {
   color: var(--color-rust);
 }
 
+.timeline-drop-zone {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  box-sizing: border-box;
+  border: 1px dashed var(--color-primary);
+  border-radius: 4px;
+  background-color: var(--color-primary-soft);
+  pointer-events: none;
+}
+
+.timeline-drop-zone.is-replace {
+  border-color: var(--color-accent-dark);
+  background-color: var(--color-accent-soft);
+}
+
 .is-timeline-dragging,
 .is-timeline-dragging * {
   cursor: grabbing !important;

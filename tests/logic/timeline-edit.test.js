@@ -185,6 +185,7 @@ async function tlScreenFarm() {
 }
 
 function tlLeaveTimeline() {
+    timelineEndDrag(false);
     closeTimelinePop(false);
     setSetting('fieldsView', 'table');
     fieldsViewMode = null;
@@ -209,6 +210,12 @@ test('timeline edit: a crop dragged a season on lands there with a fallow year b
         bar.dispatchEvent(ev('pointermove', x0 + 6));
         bar.dispatchEvent(ev('pointermove', x0 + 12 * perMonth));
         assert.ok(document.querySelector('#fields-timeline .timeline-bar.is-ghost'), 'a ghost shows where it goes');
+        // Its row lights up where it can go: after the wheat it goes in, before it it takes the wheat's place.
+        const zone = sel => [...track.querySelectorAll(sel)].map(z => Math.round(parseFloat(z.style.left) / 100 * months));
+        const zones = zone('.timeline-drop-zone'), replacing = zone('.timeline-drop-zone.is-replace');
+        assert.ok(zones.includes(15) && zones.includes(27), 'October later on: ' + zones);
+        assert.ok(zones.filter(p => p < 12).every(p => replacing.includes(p)), 'this season only in the place of the wheat: ' + zones + ' / ' + replacing);
+        assert.ok(!replacing.some(p => p >= 12), 'later on nothing is replaced: ' + replacing);
         assert.ok(document.querySelector('#fields-timeline .timeline-drag-hint').textContent.length > 0, 'the hint says where it lands');
         bar.dispatchEvent(ev('pointerup', x0 + 12 * perMonth));
         await wait(30);
@@ -217,6 +224,7 @@ test('timeline edit: a crop dragged a season on lands there with a fallow year b
         assert.deepStrictEqual([f.planAhead[0].step, f.planAhead[0].crop, f.planAhead[0].manual], [2, 'Barley', true]);
         assert.ok(document.querySelector('#fields-timeline .timeline-bar.is-fallow'), 'the fallow year shows');
         assert.ok(!document.querySelector('#fields-timeline .timeline-bar.is-ghost'));
+        assert.ok(!document.querySelector('#fields-timeline .timeline-drop-zone'), 'the lit months go once it is dropped');
     } finally { tlLeaveTimeline(); }
 });
 

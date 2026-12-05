@@ -429,6 +429,22 @@ function timelineStartDrag(bar, e) {
     timelineDrag = { bar, track, idx, step, ctx, crop: own.crop, from: Math.floor(Math.max(own.from, 0)), grabPos, startX: e.clientX, active: false, pointerId: e.pointerId, place: null };
 }
 
+// Every month the crop can go to, lit up on its row while it's dragged
+// (under the bars, so they stay readable): green where it goes in, orange where
+// it replaces a crop.
+function timelineShowDropZones(d) {
+    const html = [];
+    for (let p = 0; p < d.ctx.months; p++) {
+        const month = SEASON_MONTHS[p % 12];
+        if (!cropSownIn(d.crop, month)) continue;
+        const place = p === d.from ? { ok: true } : timelinePlaceFor(d.ctx, d.crop, month, Math.floor(p / 12), d.step);
+        if (!place.ok) continue;
+        // Orange where it takes another crop's place.
+        html.push(`<span class="timeline-drop-zone${place.replaces ? ' is-replace' : ''}" aria-hidden="true" style="left:${p / d.ctx.months * 100}%;width:${100 / d.ctx.months}%"></span>`);
+    }
+    d.track.insertAdjacentHTML('afterbegin', html.join(''));
+}
+
 function timelineMoveDrag(e) {
     const d = timelineDrag;
     if (!d) return;
@@ -444,6 +460,7 @@ function timelineMoveDrag(e) {
         d.ghost.setAttribute('aria-hidden', 'true');
         d.ghost.tabIndex = -1;
         d.track.appendChild(d.ghost);
+        timelineShowDropZones(d);
         document.documentElement.classList.add('is-timeline-dragging');
     }
     // Near an edge the timeline scrolls on.
@@ -471,6 +488,7 @@ function timelineEndDrag(drop) {
     timelineDrag = null;
     document.documentElement.classList.remove('is-timeline-dragging');
     if (d.ghost) d.ghost.remove();
+    d.track.querySelectorAll('.timeline-drop-zone').forEach(z => z.remove());
     d.bar.classList.remove('is-dragging');
     timelineDragHint('');
     if (!d.active) { timelineEditDone(); return; }
