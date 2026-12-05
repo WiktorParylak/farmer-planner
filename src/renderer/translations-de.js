@@ -627,6 +627,8 @@ const UI = {
     breedPlanHerdProfit: "Gewinn",
     breedPlanHerdFeed: "Futter",
     breedPlanHerdBuys: "Zu kaufende Tiere",
+    breedPlanMinHold: "Mindestens halten (Mon.)",
+    breedPlanMinHoldHint: "Der beste Plan und die anderen guten halten die Tiere mindestens so viele Monate. 0 = beliebig.",
     breedPlanBatches: "Durchgänge",
     breedPlanBatchesTitle: "In {n} Durchgängen",
     breedPlanBatchesNote: "{size} Tiere je Durchgang, alle {months} Monate ein neuer. Der Stall bleibt voll, Tiere gehen regelmäßig raus.",

@@ -157,7 +157,8 @@ function breedPlanCapSell(p) {
 }
 
 // Everything a run needs, worked out once for a breed, a barn and a farm.
-function breedPlanContext(farm, subType, barnKey) {
+// minHold: fattening keeps the animals at least this many months (0 = any).
+function breedPlanContext(farm, subType, barnKey, minHold = 0) {
     const type = animalTypeOf(subType);
     const def = ANIMAL_NEEDS_DATA[subType] || {};
     const { own, fresh } = breedPlanBarnOptions(farm, subType);
@@ -199,7 +200,8 @@ function breedPlanContext(farm, subType, barnKey) {
     // "buy and sell at once" the best plan; the player can level them.
     const gamePrices = livePrices || breedPlanPrices(subType);
     const buyAges = liveDef && liveDef.buyAges.length ? liveDef.buyAges : (def.buyAges && def.buyAges.length ? def.buyAges : [0]);
-    const priceFlip = breedPlanPriceFlip(gamePrices, buyAges);
+    // Kept for a while anyway, "buy and sell at once" is off the table.
+    const priceFlip = minHold > 1 ? null : breedPlanPriceFlip(gamePrices, buyAges);
     const animalPrices = priceFlip && String(getSetting('breedPlanCapSell')) === 'true' ? breedPlanCapSell(gamePrices) : gamePrices;
     const malePrices = rules.malePart && ANIMAL_NEEDS_DATA[rules.malePart] ? breedPlanPrices(rules.malePart) : null;
     // EAS: a male of the breed's malePart in the barn makes insemination free.
@@ -209,7 +211,7 @@ function breedPlanContext(farm, subType, barnKey) {
     }));
     return {
         farm, subType, type, def, barn, ration, feedCost, days, productivity, places, upkeepPerPlace, buildPerPlace,
-        prices, animalPrices, priceFlip, malePrices, rules, hasMale,
+        prices, animalPrices, priceFlip, malePrices, rules, hasMale, minHold,
         buyAges,
         live: !!liveDef,
         minBreedAge: repro && repro.supported !== false ? parseFloat(repro.minAgeMonth) || 0 : null,
@@ -343,6 +345,11 @@ function breedPlanScore(w, purpose, goal) {
     return w.perMonth;
 }
 
+// The context for the planner's state: its breed, barn and, when fattening, the shortest hold.
+function breedPlanStateContext(farm, st) {
+    return breedPlanContext(farm, st.subType, st.barn, st.purpose === 'fattening' ? st.minHold || 0 : 0);
+}
+
 // Every buy age the dealer sells × every sell age after it, best first.
 function breedPlanOptimize(ctx, purpose, goal) {
     const maxAge = breedPlanMaxAge(ctx);
@@ -356,7 +363,7 @@ function breedPlanOptimize(ctx, purpose, goal) {
             // fattening sells before the first young.
             if (purpose === 'product' && !(w.mainPerMonth > 0)) continue;
             if (purpose === 'breeding' && !(w.births > 0)) continue;
-            if (purpose === 'fattening' && w.births > 0) continue;
+            if (purpose === 'fattening' && (w.births > 0 || w.months < (ctx.minHold || 0))) continue;
             w.score = breedPlanScore(w, purpose, goal);
             all.push(w);
         }
@@ -389,8 +396,8 @@ function breedPlanDefaults(farm, subType) {
     const withHerd = own.find(b => (b.building.clusters || []).some(c => c.subType === subType));
     const barn = withHerd || own[0] || fresh[0] || null;
     const saved = breedPlanSaved(farm, subType, barn ? barn.barnId : null);
-    if (saved) return { subType, purpose: saved.purpose, goal: saved.goal, buyAge: saved.buyAge, sellAge: saved.sellAge, heads: saved.heads, batches: saved.batches || 1, barn: barn ? barn.key : null };
-    const st = { subType, purpose: purposes[0] || null, goal: 'profit', buyAge: null, sellAge: null, heads: 10, batches: 1, barn: barn ? barn.key : null };
+    if (saved) return { subType, purpose: saved.purpose, goal: saved.goal, buyAge: saved.buyAge, sellAge: saved.sellAge, heads: saved.heads, batches: saved.batches || 1, minHold: saved.minHold || 0, barn: barn ? barn.key : null };
+    const st = { subType, purpose: purposes[0] || null, goal: 'profit', buyAge: null, sellAge: null, heads: 10, batches: 1, minHold: 0, barn: barn ? barn.key : null };
     if (withHerd) st.heads = withHerd.building.clusters.filter(c => c.subType === subType).reduce((s, c) => s + c.numAnimals, 0);
     else if (barn) {
         const places = breedPlanBarnPlaces(barn, typeof liveAnimals === 'function' ? liveAnimals(farm) : null).places;
@@ -403,7 +410,7 @@ function breedPlanDefaults(farm, subType) {
 // Moves the handles to the optimizer's best window.
 function breedPlanPickBest(farm, st) {
     if (!st.purpose) return null;
-    const opt = breedPlanOptimize(breedPlanContext(farm, st.subType, st.barn), st.purpose, st.goal);
+    const opt = breedPlanOptimize(breedPlanStateContext(farm, st), st.purpose, st.goal);
     if (opt.best) { st.buyAge = opt.best.buyAge; st.sellAge = opt.best.sellAge; }
     return opt;
 }
@@ -693,7 +700,7 @@ function breedPlanBodyHtml(farm) {
     const purposes = breedPlanPurposes(st.subType);
     if (!purposes.length) return `<p class="hub-panel-note">${t('breedPlanNoPurpose')}</p>`;
     if (!purposes.includes(st.purpose)) { st.purpose = purposes[0]; breedPlanPickBest(farm, st); }
-    const ctx = breedPlanContext(farm, st.subType, st.barn);
+    const ctx = breedPlanStateContext(farm, st);
     const opt = breedPlanOptimize(ctx, st.purpose, st.goal);
     if (st.buyAge === null || st.sellAge === null) { st.buyAge = opt.best ? opt.best.buyAge : 0; st.sellAge = opt.best ? opt.best.sellAge : 12; }
     const productName = ctx.main ? formatFillType(ctx.main) : '';
@@ -728,9 +735,10 @@ function breedPlanBodyHtml(farm) {
         <div class="breed-norms-controls breed-plan-controls">
             <label class="settings-field"><span>${t('breedPlanBarn')}</span>${barnSelect}</label>
             <label class="settings-field"><span>${t('breedPlanHeads')}</span><input type="number" class="breed-plan-heads" min="1" max="100000" step="1" value="${st.heads}"></label>
-            ${st.purpose === 'fattening' ? `<label class="settings-field"><span>${t('breedPlanBatches')}</span><select class="breed-plan-batches-select">${Array.from({ length: BREED_PLAN_MAX_BATCHES }, (_, i) => i + 1).map(n => `<option value="${n}" ${n === (st.batches || 1) ? 'selected' : ''}>${n}</option>`).join('')}</select></label>` : ''}
             <label class="settings-field"><span>${t('breedPlanBuyAge')}</span><select class="breed-plan-buy">${buyOpts}</select></label>
             <label class="settings-field"><span>${t('breedPlanSellAge')}</span><input type="number" class="breed-plan-sell" min="${st.buyAge + 1}" max="${opt.maxAge}" step="1" value="${st.sellAge}"></label>
+            ${st.purpose === 'fattening' ? `<label class="settings-field"><span>${t('breedPlanMinHold')}</span><input type="number" class="breed-plan-min-hold" min="0" max="${opt.maxAge}" step="1" value="${st.minHold || 0}" title="${escapeHtml(t('breedPlanMinHoldHint'))}"></label>` : ''}
+            ${st.purpose === 'fattening' ? `<label class="settings-field"><span>${t('breedPlanBatches')}</span><select class="breed-plan-batches-select">${Array.from({ length: BREED_PLAN_MAX_BATCHES }, (_, i) => i + 1).map(n => `<option value="${n}" ${n === (st.batches || 1) ? 'selected' : ''}>${n}</option>`).join('')}</select></label>` : ''}
         </div>
         <div class="breed-plan-live">${breedPlanLiveHtml(ctx, st, opt)}</div>
         ${actions}`;
@@ -794,13 +802,14 @@ function breedPlanSetAge(ctx, st, which, age, maxAge) {
 
 function breedPlanSave(farm) {
     const st = breedPlanState;
-    const ctx = breedPlanContext(farm, st.subType, st.barn);
+    const ctx = breedPlanStateContext(farm, st);
     const barnId = ctx.barn ? ctx.barn.barnId : null;
     if (!Array.isArray(farm.breedingPlans)) farm.breedingPlans = [];
     const plan = {
         id: (breedPlanSaved(farm, st.subType, barnId) || {}).id || String(Date.now()),
         subType: st.subType, purpose: st.purpose, goal: st.goal, buyAge: st.buyAge, sellAge: st.sellAge, heads: st.heads,
         batches: st.purpose === 'fattening' && st.batches > 1 ? st.batches : 1,
+        minHold: st.purpose === 'fattening' && st.minHold > 0 ? st.minHold : 0,
         barnId, barnFile: ctx.barn && ctx.barn.isNew ? ctx.barn.placeable.filename : null
     };
     farm.breedingPlans = farm.breedingPlans.filter(p => p.id !== plan.id).concat(plan);
@@ -810,7 +819,7 @@ function breedPlanSave(farm) {
 
 function breedPlanRemove(farm) {
     const st = breedPlanState;
-    const ctx = breedPlanContext(farm, st.subType, st.barn);
+    const ctx = breedPlanStateContext(farm, st);
     const saved = breedPlanSaved(farm, st.subType, ctx.barn ? ctx.barn.barnId : null);
     if (!saved) return;
     farm.breedingPlans = farm.breedingPlans.filter(p => p.id !== saved.id);
@@ -853,7 +862,7 @@ function openBreedPlan(subType, barnId) {
         // A plan for a barn not built yet has no barn id, only the barn's file.
         const saved = breedPlanSaved(farm, subType, barnId != null ? barnId : null);
         if (saved) Object.assign(breedPlanState, { barn: saved.barnId != null ? 'barn:' + saved.barnId : 'new:' + saved.barnFile,
-            purpose: saved.purpose, goal: saved.goal, buyAge: saved.buyAge, sellAge: saved.sellAge, heads: saved.heads, batches: saved.batches || 1 });
+            purpose: saved.purpose, goal: saved.goal, buyAge: saved.buyAge, sellAge: saved.sellAge, heads: saved.heads, batches: saved.batches || 1, minHold: saved.minHold || 0 });
         else if (barnId != null) { breedPlanState.barn = 'barn:' + barnId; breedPlanPickBest(farm, breedPlanState); }
         breedNormsState = breedNormsDefaults(farm, subType);
     }
@@ -867,7 +876,7 @@ function wireBreedPlan(root, farm) {
     const redrawAll = () => { body.innerHTML = breedPlanBodyHtml(farm); };
     const redrawLive = () => {
         const st = breedPlanState;
-        const ctx = breedPlanContext(farm, st.subType, st.barn);
+        const ctx = breedPlanStateContext(farm, st);
         const opt = breedPlanOptimize(ctx, st.purpose, st.goal);
         body.querySelector('.breed-plan-live').innerHTML = breedPlanLiveHtml(ctx, st, opt);
         const buy = body.querySelector('.breed-plan-buy');
@@ -894,13 +903,18 @@ function wireBreedPlan(root, farm) {
         const st = breedPlanState;
         if (e.target.matches('.breed-plan-barn')) {
             st.barn = e.target.value;
-            const ctx = breedPlanContext(farm, st.subType, st.barn);
+            const ctx = breedPlanStateContext(farm, st);
             const saved = breedPlanSaved(farm, st.subType, ctx.barn ? ctx.barn.barnId : null);
-            if (saved) Object.assign(st, { purpose: saved.purpose, goal: saved.goal, buyAge: saved.buyAge, sellAge: saved.sellAge, heads: saved.heads, batches: saved.batches || 1 });
+            if (saved) Object.assign(st, { purpose: saved.purpose, goal: saved.goal, buyAge: saved.buyAge, sellAge: saved.sellAge, heads: saved.heads, batches: saved.batches || 1, minHold: saved.minHold || 0 });
             else breedPlanPickBest(farm, st);
             redrawAll();
         } else if (e.target.matches('.breed-plan-cap-sell')) {
             setSetting('breedPlanCapSell', e.target.checked);
+            breedPlanPickBest(farm, st);
+            redrawAll();
+        } else if (e.target.matches('.breed-plan-min-hold')) {
+            const v = parseInt(e.target.value, 10);
+            st.minHold = isNaN(v) ? 0 : Math.max(0, Math.min(BREED_PLAN_MAX_MONTHS, v));
             breedPlanPickBest(farm, st);
             redrawAll();
         } else if (e.target.matches('.breed-plan-batches-select')) {
@@ -920,7 +934,7 @@ function wireBreedPlan(root, farm) {
             st.heads = Math.min(100000, Math.max(1, v));
             redrawLive();
             const note = body.querySelector('.breed-plan-goal-note');
-            if (note) note.innerHTML = breedPlanGoalNoteHtml(breedPlanContext(farm, st.subType, st.barn), st);
+            if (note) note.innerHTML = breedPlanGoalNoteHtml(breedPlanStateContext(farm, st), st);
         }
         else if (e.target.matches('.breed-plan-sell')) {
             const svg = body.querySelector('.breed-plan-svg');
@@ -939,7 +953,7 @@ function wireBreedPlan(root, farm) {
         if (!svg) return;
         e.preventDefault();
         const st = breedPlanState;
-        const ctx = breedPlanContext(farm, st.subType, st.barn);
+        const ctx = breedPlanStateContext(farm, st);
         const maxAge = parseFloat(svg.dataset.maxAge) || 0;
         const age0 = breedPlanAgeAt(svg, e.clientX);
         if (age0 === null) return;

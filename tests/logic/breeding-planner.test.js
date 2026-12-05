@@ -288,3 +288,36 @@ test('breeding planner: fattening in batches spreads the herd and the exchanges'
     body.querySelector('.breed-plan-save').click();
     assert.strictEqual(getCurrentFarm().breedingPlans.find(p => p.subType === 'PIG_LANDRACE' && p.barnId === 'dev-pigbarn').batches, 2);
 });
+
+test('breeding planner: fattening keeps the animals at least the months asked, and drops the buy-and-sell warning', async () => {
+    const farm = await freshFarm();
+    getCurrentFarm().breedingPlans = [];
+    const savedLive = liveAnimals;
+    // Prices that sell above the purchase: "buy and sell at once" wins without a minimum.
+    const defs = { subTypes: { PIG_LANDRACE: { type: 'PIG', buyAges: [0], offspring: [], prices: {
+        buyPrice: [{ ageMonth: 0, value: 200 }, { ageMonth: 12, value: 1500 }],
+        sellPrice: [{ ageMonth: 0, value: 400 }, { ageMonth: 12, value: 1800 }],
+        transportPrice: [{ ageMonth: 0, value: 10 }] } } } };
+    try {
+        liveAnimals = () => ({ defs, barns: [] });
+        assert.ok(breedPlanContext(farm, 'PIG_LANDRACE', 'barn:dev-pigbarn').priceFlip, 'the warning without a minimum');
+        // Pigs have young from about 10 months, so fattening keeps them less than that.
+        const ctx = breedPlanContext(farm, 'PIG_LANDRACE', 'barn:dev-pigbarn', 6);
+        assert.strictEqual(ctx.priceFlip, null, 'kept half a year: no warning');
+        const opt = breedPlanOptimize(ctx, 'fattening', 'profit');
+        assert.ok(opt.best, 'a plan before the first litter');
+        [opt.best, ...opt.alternatives].forEach(w => assert.ok(w.months >= 6, `${w.buyAge} -> ${w.sellAge}`));
+        // In the tab: the field moves the plan, and a saved plan keeps it.
+        openBreedPlan('PIG_LANDRACE', 'dev-pigbarn');
+        const body = document.getElementById('hub-panel-body');
+        body.querySelector('.breed-plan-purpose[data-purpose="fattening"]').click();
+        assert.ok(body.querySelector('.breed-plan-flip'), 'the warning shows first');
+        const hold = body.querySelector('.breed-plan-min-hold');
+        hold.value = '6';
+        hold.dispatchEvent(new Event('change', { bubbles: true }));
+        assert.ok(breedPlanState.sellAge - breedPlanState.buyAge >= 6, `${breedPlanState.buyAge} -> ${breedPlanState.sellAge}`);
+        assert.ok(!body.querySelector('.breed-plan-flip'), 'and goes');
+        body.querySelector('.breed-plan-save').click();
+        assert.strictEqual(getCurrentFarm().breedingPlans.find(p => p.subType === 'PIG_LANDRACE' && p.barnId === 'dev-pigbarn').minHold, 6);
+    } finally { liveAnimals = savedLive; }
+});
