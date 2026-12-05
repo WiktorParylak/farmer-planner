@@ -82,6 +82,7 @@ test('crop rotation mod: a crop comes back too soon by family or a soil disease'
     // Clubroot (6 years) outweighs the oilseed family (3 years).
     assert.strictEqual(first(['WHEAT', 'WHEAT', 'MUSTARD'], 'CANOLA').group, 'CLUBROOT');
     assert.deepStrictEqual(rcrReturnConflicts(config, ['CANOLA'], 'OILSEEDRADISH'), [], 'cover crops are left out');
+    assert.strictEqual(first(['OILSEEDRADISH', 'BARLEY'], 'WHEAT').years, 1, 'a catch crop in between is not a year');
     // What stands on the field comes first unless it is the crop itself.
     assert.deepStrictEqual(rcrCropsBefore({ history: ['WHEAT'], active: 'PEA' }, 'BARLEY'), ['PEA', 'WHEAT']);
     assert.deepStrictEqual(rcrCropsBefore({ history: ['WHEAT'], active: 'PEA' }, 'PEA'), ['WHEAT']);
@@ -135,6 +136,24 @@ test('crop rotation mod: warnings, field window and fertilization plan on the te
     assert.ok(body.includes(t('rcrDisease_SCLEROTINIA')));
     assert.ok(body.includes(t('rcrFieldHead').replace('{id}', '4')), 'a combined row lists each field');
     document.getElementById('field-modal').style.display = 'none';
+});
+
+test('crop rotation mod: the test farm shows every case on its fields', async () => {
+    const farm = await freshFarm();
+    const levels = {};
+    farm.fields.forEach(f => {
+        assert.ok(rcrFieldData(f).every(d => d.rot), 'field ' + f.number + ' has history from the mod');
+        const w = rcrRotationWarnings(f, f.crop);
+        if (w.length) levels[f.number + ':' + f.crop] = w.map(x => x.level).join(',');
+    });
+    assert.deepStrictEqual(levels, {
+        '1:Wheat': 'red', '3-4:Canola': 'yellow', '5:Soybean': 'red', '7:Potato': 'red', '8:Sugarbeet': 'yellow',
+        '9:Rice': 'red', '10-11-12:Maize': 'red', '13:Sunflower': 'red', '14:Oat': 'red'
+    });
+    const maize = farm.fields.find(f => f.number === '5' && f.crop === 'Maize');
+    assert.strictEqual(rcrFieldNitrogen(maize, 'Maize').kg, 40, 'peas tilled in before the maize');
+    assert.strictEqual(rcrFieldNitrogen(maize, 'Maize').pendingKg, 0);
+    assert.strictEqual(rcrFieldNitrogen({ number: '15' }, 'Wheat').kg, 50, 'clover before the wheat');
 });
 
 test('crop rotation mod: only game tokens are read from the save files', () => {

@@ -141,10 +141,13 @@ function rcrReturnConflicts(config, before, cropKey) {
     const crop = config && config.crops[cropKey];
     if (!crop || crop.cover) return [];
     const out = [];
-    before.forEach((prevKey, i) => {
-        const years = i + 1;
+    let years = 0;
+    before.forEach(prevKey => {
         const prev = config.crops[prevKey];
-        if (prevKey === RCR_FALLOW || !prev || prev.cover) return;
+        // A cover crop (standing between two main crops) isn't a year of its own; a fallow year is.
+        if (prev && prev.cover) return;
+        years++;
+        if (prevKey === RCR_FALLOW || !prev) return;
         const familyInterval = prev.family === crop.family ? RCR_FAMILY_INTERVAL[crop.family] || 0 : 0;
         if (years < familyInterval) out.push({ kind: 'family', crop: prevKey, years, interval: familyInterval, family: crop.family });
         crop.diseases.filter(g => prev.diseases.includes(g)).forEach(g => {
