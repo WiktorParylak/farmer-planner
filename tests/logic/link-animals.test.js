@@ -91,6 +91,7 @@ test('link animals: the planner takes the game\'s prices, dealer ages and litter
         assert.ok(ctx.live);
         assert.deepStrictEqual(ctx.buyAges, [0, 3]);
         assert.ok(Math.abs(interpolateNeedCurve(ctx.animalPrices.sellPrice, 6) - 450) < 1e-9, 'the curve at the game\'s factor');
+        assert.strictEqual(interpolateNeedCurve(ctx.animalPrices.buyPrice, 6), 600, 'the dealer\'s price isn\'t the herd\'s');
         if (ctx.rules.source === 'eas' && !ctx.rules.measured) {
             assert.ok(Math.abs(ctx.rules.perMother - 10.4) < 1e-9, 'the litters the game draws from');
         }

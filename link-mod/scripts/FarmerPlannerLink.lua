@@ -939,14 +939,27 @@ function FPL:addAnimalTypes(doc)
             put(doc, "s", k .. "#malePart", subType.malePart)
         end
         local n = 0
+        local ages, seen = {}, {}
         for _, visual in ipairs(subType.visuals or {}) do
             if number(visual.minAge) ~= nil and visual.canBeBought ~= false then
                 put(doc, "i", string.format("%s.buyAge(%d)#age", k, n), visual.minAge)
                 n = n + 1
+                -- The dealer's ages are read exactly, not between two samples.
+                if not seen[visual.minAge] then
+                    seen[visual.minAge] = true
+                    table.insert(ages, visual.minAge)
+                end
             end
         end
-        n = 0
         for _, age in ipairs(PRICE_AGES) do
+            if not seen[age] then
+                seen[age] = true
+                table.insert(ages, age)
+            end
+        end
+        table.sort(ages)
+        n = 0
+        for _, age in ipairs(ages) do
             local buy, sell = curveAt(subType.buyPrice, age), curveAt(subType.sellPrice, age)
             if buy ~= nil or sell ~= nil then
                 local pk = string.format("%s.price(%d)", k, n)
@@ -1016,6 +1029,12 @@ function FPL:readBarn(placeable)
         automaticInsemination = spec.automaticInsemination,
         clusters = {}
     }
+    -- The species the barn takes: an empty barn has no animals to tell it by.
+    local typeIndex = spec.animalTypeIndex or call(placeable, "getAnimalTypeIndex")
+    local animalType = system ~= nil and typeIndex ~= nil and call(system, "getTypeByIndex", typeIndex) or nil
+    if animalType ~= nil and animalType.name ~= nil then
+        row.animalType = tostring(animalType.name)
+    end
     local clusters = spec.clusterSystem ~= nil and call(spec.clusterSystem, "getClusters") or {}
     for _, cluster in ipairs(clusters) do
         local index = cluster.subTypeIndex or call(cluster, "getSubTypeIndex")
@@ -1103,6 +1122,9 @@ function FPL:writeAnimals()
         put(doc, "s", k .. "#filename", row.filename)
         if row.name ~= nil then
             put(doc, "s", k .. "#name", tostring(row.name))
+        end
+        if row.animalType ~= nil then
+            put(doc, "s", k .. "#animalType", row.animalType)
         end
         put(doc, "i", k .. "#numAnimals", row.numAnimals)
         put(doc, "i", k .. "#maxNumAnimals", row.maxNumAnimals)

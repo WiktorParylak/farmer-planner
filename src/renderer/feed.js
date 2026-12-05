@@ -1771,7 +1771,7 @@ function renderFeedPlanPanel(titleEl, bodyEl, modalEl) {
         const planned = breedingPlansToAdd(farm);
         if (planned.length) {
             html += `<p class="feed-planned"><span>${t('feedPlannedHerds')}</span> ${planned.map(p => {
-                const barnName = p.barnId != null ? buildingDisplayName(farm, (farm.animalBuildings || []).find(b => String(b.id) === String(p.barnId)) || { name: '' }) : t('breedPlanNewBarnShort');
+                const barnName = p.barnId != null ? buildingDisplayName(farm, [...(farm.animalBuildings || []), ...(farm.emptyAnimalBuildings || [])].find(b => String(b.id) === String(p.barnId)) || { name: '' }) : t('breedPlanNewBarnShort');
                 return `<button type="button" class="feed-planned-herd" data-subtype="${escapeHtml(p.subType)}" data-barn="${escapeHtml(String(p.barnId))}">${escapeHtml(formatAnimalName(p.subType))} × ${num(p.heads)} · ${escapeHtml(barnName)}</button>`;
             }).join('')}</p>`;
         }

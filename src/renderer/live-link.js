@@ -266,7 +266,7 @@ function parseLiveAnimalTypes(root) {
     return { priceMultiplier: liveLinkNum(el, 'priceMultiplier'), subTypes };
 }
 
-// animals.xml: { session, rev, barns: [{ id, filename, name, numAnimals,
+// animals.xml: { session, rev, barns: [{ id, filename, name, animalType, numAnimals,
 // maxNumAnimals, productivity, dailyUpkeep, automaticInsemination, clusters }],
 // births: [{ barn, subType, mothers, young, period, capped }] }.
 function parseLiveAnimals(root) {
@@ -275,6 +275,7 @@ function parseLiveAnimals(root) {
         id: b.getAttribute('id') || '',
         filename: b.getAttribute('filename') || '',
         name: b.getAttribute('name') || '',
+        animalType: String(b.getAttribute('animalType') || '').toUpperCase(),
         numAnimals: liveLinkNum(b, 'numAnimals'),
         maxNumAnimals: liveLinkNum(b, 'maxNumAnimals'),
         productivity: liveLinkNum(b, 'productivity'),

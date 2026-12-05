@@ -37,6 +37,7 @@ const VIEWS = {
     'breed-norms': `openBreedNorms('COW_HOLSTEIN', 30)`,
     'breeding-planner': `openBreedPlan('COW_HOLSTEIN', 'dev-cowbarn')`,
     'breeding-planner-pigs': `openBreedPlan('PIG_LANDRACE', null)`,
+    'breeding-planner-batches': `openBreedPlan('PIG_LANDRACE', 'dev-pigbarn'); { const b = document.getElementById('hub-panel-body'); b.querySelector('.breed-plan-purpose[data-purpose="fattening"]').click(); const s = b.querySelector('.breed-plan-batches-select'); s.value = '2'; s.dispatchEvent(new Event('change', { bubbles: true })); b.querySelector('.breed-plan-batches').scrollIntoView({ block: 'center' }); }`,
     'feed-plan': `showPlannerView('feedplan')`,
     'feed-plan-grain': `showPlannerView('feedplan'); document.querySelector('#hub-panel-body .feed-barn-tile[data-building="dev-chickencoop"]').click()`,
     'feed-plan-mixer': `showPlannerView('feedplan'); (document.querySelector('#hub-panel-body .mixer') || document.querySelector('#hub-panel-body .feed-ing-grid')).scrollIntoView({ block: 'start' })`,
