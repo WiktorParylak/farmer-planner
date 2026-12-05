@@ -161,13 +161,16 @@ function mpRoomSettingsHtml(farm, role, s) {
     const lines = [
         [t('mpRoomLabel'), `${mpRooms.formatRoom(r.room)}${r.name ? ' · ' + r.name : ''}`],
         [t('mpRoleLabel'), t(role === 'host' ? 'mpRoleHost' : 'mpRolePlayer')],
-        [t('mpSaveLabel'), s.saveAt ? t('mpHintSave').replace('{name}', s.saveBy || '?').replace('{ago}', mpAgo(s.saveAt)) : t('mpNothingYet')],
+        [t('mpSaveLabel'), mpSaveLine(s)],
         [t('mpPlanLabel'), s.planRev ? t('mpHintPlan').replace('{name}', s.planBy || '?').replace('{ago}', mpAgo(s.planAt)) : t('mpNothingYet')]
     ];
     const pending = s.conflict ? 'mpConflictPending' : s.firstPending ? 'mpFirstPending' : '';
+    const share = mpCore.readShare(farm.shareDir);
+    const senderId = share && share.sender && share.sender.id;
     const memberRow = m => `<li class="mp-room-member${m.online ? ' is-online' : ''}">
             <span class="mp-room-dot" aria-hidden="true"></span>
             <span class="mp-room-member-name">${escapeHtml(m.name || '?')}</span>
+            ${m.id === senderId ? `<span class="mp-room-tag">${escapeHtml(t('mpRoomSenderTag'))}</span>` : ''}
             ${m.host ? `<span class="mp-room-tag">${escapeHtml(t('mpRoomHostTag'))}</span>` : ''}
             ${m.me ? `<span class="mp-room-tag">${escapeHtml(t('mpRoomYouTag'))}</span>` : ''}
             <span class="mp-room-member-seen">${escapeHtml(m.online ? t('mpRoomOnline') : m.seen ? t('mpRoomSeen').replace('{ago}', mpAgo(m.seen)) : '')}</span>
@@ -179,6 +182,7 @@ function mpRoomSettingsHtml(farm, role, s) {
         ${members.length ? `<ul class="mp-room-members">${members.map(memberRow).join('')}</ul>` : `<p class="settings-hint">${escapeHtml(t('mpRoomMembersWait'))}</p>`}
         <p class="settings-hint">${escapeHtml(t(role === 'host' ? 'mpRoomHostExplain' : 'mpRoomPlayerExplain'))}</p>
         ${pending ? `<p class="settings-hint">${escapeHtml(t(pending))}</p>` : ''}
+        ${mpTakeOverHtml(role)}
         <div class="mp-actions">
             ${pending ? `<button type="button" class="settings-btn" id="mp-resolve-btn"><i class="fa-solid fa-code-merge" aria-hidden="true"></i> ${escapeHtml(t('mpResolveNow'))}</button>` : ''}
             <button type="button" class="settings-btn" id="mp-room-invite-btn"><i class="fa-solid fa-copy" aria-hidden="true"></i> ${escapeHtml(t('mpRoomCopyInvite'))}</button>
@@ -248,8 +252,8 @@ async function mpRoomCreate(farm) {
     const dir = mpRoomDir(created.room, created.memberId);
     let enc;
     try {
-        mpCore.createShare(dir, { mapTitle: info.map, saveName: info.name, by: mpPlayerName() });
-        mpCore.copySaveToShare(path.dirname(farm.saveGamePath), dir, { by: mpPlayerName() });
+        mpCore.createShare(dir, { mapTitle: info.map, saveName: info.name, by: mpPlayerName(), sender: { id: created.memberId, name: mpPlayerName() } });
+        mpCore.copySaveToShare(path.dirname(farm.saveGamePath), dir, { by: mpPlayerName(), byId: created.memberId });
         enc = await mpRoomEncrypt(sec);
     } catch (e) {
         try { await client.close(); } catch (e2) { /* the server forgets it in 60 days */ }

@@ -9,6 +9,8 @@
 //            the app copies it into <share>/save after each save of the game;
 //   player - its save IS <share>/save: the save sync reads it once it is whole.
 // Both send and take the plan (plans/<gameFarmId>/) on every tick.
+// The host is whoever share.json names as the sender: players taking turns
+// hand that on ("Now I send the save…"), so a host can become a player.
 // A farm in a room on farmerplanner.pl (farm.room, multiplayer-rooms.js) has
 // the same shareDir: the app's own copy of the room, carried to and from the
 // server around each tick.
@@ -90,11 +92,12 @@ function mpWriteState(farm, state) {
 function mpSaveReady(farm) {
     if (mpRole(farm) !== 'player') return true;
     const res = mpCore.checkSharedSave(farm.shareDir);
+    const m = res.manifest || {};
     if (!res.ok) {
-        mpSetStatus(farm, { saveWaiting: res.reason, saveAt: res.manifest && res.manifest.at, saveBy: res.manifest && res.manifest.by });
+        mpSetStatus(farm, { saveWaiting: res.reason, saveAt: m.at, saveBy: m.by, saveDay: m.gameDay });
         return false;
     }
-    mpSetStatus(farm, { saveWaiting: null, saveAt: res.manifest.at, saveBy: res.manifest.by });
+    mpSetStatus(farm, { saveWaiting: null, saveAt: m.at, saveBy: m.by, saveDay: m.gameDay });
     return true;
 }
 
@@ -102,19 +105,164 @@ function mpSaveReady(farm) {
 function mpHostTick(farm) {
     if (mpHost.farmId !== farm.id) mpHost = { farmId: farm.id, seen: null, pending: null };
     const sig = computeSaveSignature(farm.saveGamePath);
-    if (!sig || sig === mpHost.seen) return false;
-    // The game writes its files one after another: copy once they hold still.
-    if (sig !== mpHost.pending) { mpHost.pending = sig; return false; }
+    if (!sig) return false;
+    // A copy another player sent while this one took over: this save goes again.
+    const there = mpCore.readManifest(farm.shareDir);
+    const foreign = !!(there && there.byId && there.byId !== mpMeId(farm));
+    if (!foreign) {
+        if (sig === mpHost.seen) return false;
+        // The game writes its files one after another: copy once they hold still.
+        if (sig !== mpHost.pending) { mpHost.pending = sig; return false; }
+    }
     try {
-        const res = mpCore.copySaveToShare(path.dirname(farm.saveGamePath), farm.shareDir, { by: mpPlayerName() });
+        const res = mpCore.copySaveToShare(path.dirname(farm.saveGamePath), farm.shareDir, { by: mpPlayerName(), byId: mpMeId(farm) });
         mpHost.seen = sig;
         mpHost.pending = null;
-        mpSetStatus(farm, { error: null, saveAt: res.manifest.at, saveBy: res.manifest.by, saveCopied: res.copied.length });
-        return res.copied.length > 0;
+        mpSetStatus(farm, { error: null, saveAt: res.manifest.at, saveBy: res.manifest.by, saveDay: res.manifest.gameDay, saveCopied: res.copied.length });
+        return res.copied.length > 0 || foreign;
     } catch (e) {
         mpSetStatus(farm, { error: 'copy', errorText: e.message });
         return false;
     }
+}
+
+// --- Taking turns: who sends the save ----------------------------------------
+// share.json names the sender. Players who take turns (each plays an episode,
+// then sends the others the whole save themselves) hand it on: the one who
+// plays next loads the save into the game and takes over here; every other
+// app reads that copy from then on.
+
+// Who this computer is in the share: its member id in a room, a random one of
+// its own in a folder.
+function mpMeId(farm) {
+    if (farm.room && farm.room.memberId) return farm.room.memberId;
+    if (!farm.mpMemberId) {
+        farm.mpMemberId = require('crypto').randomBytes(6).toString('hex');
+        saveFarmData(farm, { touch: false, undo: false });
+    }
+    return farm.mpMemberId;
+}
+
+// Before the host's copy: when someone else took over, this farm reads theirs.
+// A share from before senders gets this host as its sender.
+function mpCheckSender(farm) {
+    const share = mpCore.readShare(farm.shareDir);
+    if (!share || mpRole(farm) !== 'host') return;
+    const me = mpMeId(farm);
+    if (!share.sender || !share.sender.id) { mpCore.setSender(farm.shareDir, { id: me, name: mpPlayerName() }); return; }
+    if (share.sender.id !== me) mpBecomeReader(farm, share.sender);
+}
+
+function mpBecomeReader(farm, sender) {
+    farm.mpOwnSavePath = farm.saveGamePath;
+    farm.saveSource = 'shared';
+    farm.saveGamePath = mpCore.sharedSavePath(farm.shareDir);
+    saveFarmData(farm, { touch: false, undo: false });
+    mpHost = { farmId: null, seen: null, pending: null };
+    mpAfterSaveSwitch(farm);
+    if (typeof mpRenderSettings === 'function') mpRenderSettings(getCurrentFarm());
+    showNotice(t('mpSenderChangedTitle'), t('mpSenderChangedBody').replace('{name}', sender.name || '?'));
+}
+
+// The farm reads another save now: the save sync takes it in on its next ticks.
+function mpAfterSaveSwitch(farm) {
+    if (currentFarmId !== farm.id) return;
+    startAutoSync(farm.id);
+    if (autoSyncFarmId === farm.id) autoSyncSeenSig = null;
+}
+
+// The take-over window: the game's saves of the share's map with their day of
+// the game; picked is the one furthest on (on a tie, the one this farm sent last).
+async function mpPickOwnSave(farm, share) {
+    const map = share && share.mapTitle;
+    const saves = listGameSaves().filter(s => !map || !s.map || s.map === map);
+    const own = farm.mpOwnSavePath && fs.existsSync(farm.mpOwnSavePath) ? farm.mpOwnSavePath : '';
+    if (own && !saves.some(s => s.file === own)) {
+        const info = mpMapTitleOf(own);
+        saves.unshift({ file: own, slot: null, name: info.name, map: info.map });
+    }
+    saves.forEach(s => { s.day = mpCore.saveGameDay(path.dirname(s.file)); });
+    const ownSave = saves.find(s => s.file === own);
+    const furthest = saves.reduce((best, s) => (!best || (s.day || 0) > (best.day || 0) ? s : best), ownSave || null);
+    let picked = (furthest && furthest.file) || '';
+    for (;;) {
+        const item = s => {
+            const day = s.day;
+            const sub = [s.slot != null ? `savegame${s.slot}` : path.dirname(s.file), day != null ? t('mpSaveDay').replace('{n}', day) : '', s.date].filter(Boolean).join(' · ');
+            return `<button type="button" class="save-choice${s.file === picked ? ' is-selected' : ''}" data-path="${escapeHtml(s.file)}">
+                <span class="save-choice-title">${escapeHtml(`${s.name || t('newFarmSaveUnnamed')} · ${s.map || '?'}`)}</span><span class="save-choice-sub">${escapeHtml(sub)}</span></button>`;
+        };
+        const html = `<p>${escapeHtml(t('mpTakeOverBody'))}</p>
+            <div class="new-farm-saves mp-takeover-saves">${saves.map(item).join('')}</div>
+            ${saves.length ? '' : `<p class="settings-hint">${escapeHtml(t('mpTakeOverNone'))}</p>`}`;
+        const done = showDialog({ title: t('mpTakeOverTitle'), bodyHtml: html, confirmText: t('mpTakeOverConfirm'), cancelText: t('cancel'), extraText: t('mpTakeOverBrowse'), icon: 'fa-right-left' });
+        const box = document.getElementById('app-dialog-html');
+        if (box) box.querySelectorAll('.save-choice').forEach(b => b.addEventListener('click', () => {
+            picked = b.dataset.path;
+            box.querySelectorAll('.save-choice').forEach(x => x.classList.toggle('is-selected', x === b));
+        }));
+        const answer = await done;
+        if (answer === 'extra') {
+            const res = await ipcRenderer.invoke('show-open-dialog', {
+                title: t('mpTakeOverTitle'), properties: ['openFile'],
+                filters: [{ name: 'careerSavegame.xml', extensions: ['xml'] }, { name: 'All files', extensions: ['*'] }]
+            });
+            if (res.canceled || !res.filePaths || !res.filePaths.length) continue;
+            const file = res.filePaths[0];
+            if (!saves.some(s => s.file === file)) { const info = mpMapTitleOf(file); saves.unshift({ file, slot: null, name: info.name, map: info.map, day: mpCore.saveGameDay(path.dirname(file)) }); }
+            picked = file;
+            continue;
+        }
+        if (answer !== true) return null;
+        if (picked && fs.existsSync(picked)) return picked;
+    }
+}
+
+// "Now I send the save…": this computer's save goes to the others from now on.
+async function mpTakeOver(farm) {
+    const share = mpCore.readShare(farm.shareDir);
+    const file = await mpPickOwnSave(farm, share);
+    if (!file) return false;
+    const info = mpMapTitleOf(file);
+    if (share && share.mapTitle && info.map && share.mapTitle !== info.map) {
+        await showNotice(t('mpWrongMapTitle'), t('mpWrongMapBody').replace('{folderMap}', share.mapTitle).replace('{saveMap}', info.map), true);
+        return false;
+    }
+    const there = mpCore.readManifest(farm.shareDir);
+    const mine = mpCore.saveGameDay(path.dirname(file));
+    if (there && there.gameDay != null && mine != null && mine < there.gameDay) {
+        const ok = await showConfirm({
+            title: t('mpOlderSaveTitle'),
+            body: t('mpOlderSaveBody').replace('{mine}', mine).replace('{theirs}', there.gameDay).replace('{name}', there.by || '?'),
+            confirmText: t('mpSendAnyway')
+        });
+        if (!ok) return false;
+    }
+    while (mpBusy) await new Promise(r => setTimeout(r, 100));
+    mpBusy = true;
+    try {
+        const fresh = getAllFarms().find(f => f.id === farm.id) || farm;
+        const me = mpMeId(fresh);
+        // The sender first: an app that sees the new copy also sees whose it is.
+        mpCore.setSender(fresh.shareDir, { id: me, name: mpPlayerName() });
+        const res = mpCore.copySaveToShare(path.dirname(file), fresh.shareDir, { by: mpPlayerName(), byId: me });
+        fresh.mpOwnSavePath = file;
+        fresh.saveGamePath = file;
+        fresh.saveSource = fresh.ftp && fresh.ftp.host && path.dirname(file) === mpFtpLocalDir(fresh) ? 'ftp' : 'local';
+        saveFarmData(fresh, { touch: false, undo: false });
+        mpHost = { farmId: fresh.id, seen: computeSaveSignature(file), pending: null };
+        mpSetStatus(fresh, { error: null, saveWaiting: null, saveAt: res.manifest.at, saveBy: res.manifest.by, saveDay: res.manifest.gameDay });
+        mpAfterSaveSwitch(fresh);
+        if (fresh.room) await mpRoomSync(fresh, { force: true });
+    } catch (e) {
+        await showNotice(t('noticeErrorTitle'), t('mpShareFailed').replace('{error}', e.message), true);
+        return false;
+    } finally {
+        mpBusy = false;
+    }
+    mpRenderSettings(getCurrentFarm());
+    mpRenderBadge();
+    return true;
 }
 
 // --- The plan ----------------------------------------------------------------
@@ -369,6 +517,7 @@ async function mpTick() {
         // A room: what the others sent comes down first, what this tick wrote goes up right after.
         if (farm.room && (await mpRoomSync(farm)) === 'removed') return;
         let wrote = false;
+        mpCheckSender(farm);
         if (mpRole(farm) === 'host' && farm.saveGamePath && fs.existsSync(farm.saveGamePath)) wrote = mpHostTick(farm);
         if (mpRole(farm) === 'player') mpSaveReady(farm);
         const did = await mpSyncPlan(farm);
@@ -466,13 +615,14 @@ function mpRenderSettings(farm) {
         const lines = [
             [t('mpFolderLabel'), farm.shareDir],
             [t('mpRoleLabel'), t(role === 'host' ? 'mpRoleHost' : 'mpRolePlayer')],
-            [t('mpSaveLabel'), s.saveAt ? t('mpHintSave').replace('{name}', s.saveBy || '?').replace('{ago}', mpAgo(s.saveAt)) : t('mpNothingYet')],
+            [t('mpSaveLabel'), mpSaveLine(s)],
             [t('mpPlanLabel'), s.planRev ? t('mpHintPlan').replace('{name}', s.planBy || '?').replace('{ago}', mpAgo(s.planAt)) : t('mpNothingYet')]
         ];
         const pending = s.conflict ? 'mpConflictPending' : s.firstPending ? 'mpFirstPending' : '';
         share = `<dl class="mp-status">${lines.map(([k, v]) => `<dt>${escapeHtml(k)}</dt><dd>${escapeHtml(v)}</dd>`).join('')}</dl>
             <p class="settings-hint">${escapeHtml(t(role === 'host' ? 'mpHostExplain' : 'mpPlayerExplain'))}</p>
             ${pending ? `<p class="settings-hint">${escapeHtml(t(pending))}</p>` : ''}
+            ${mpTakeOverHtml(role)}
             <div class="mp-actions">
                 ${pending ? `<button type="button" class="settings-btn" id="mp-resolve-btn"><i class="fa-solid fa-code-merge" aria-hidden="true"></i> ${escapeHtml(t('mpResolveNow'))}</button>` : ''}
                 <button type="button" class="settings-btn" id="mp-open-folder"><i class="fa-solid fa-folder-open" aria-hidden="true"></i> ${escapeHtml(t('mpOpenFolder'))}</button>
@@ -481,6 +631,20 @@ function mpRenderSettings(farm) {
             </div>`;
     }
     box.innerHTML = `${share}${nameRow}${mpFtpSettingsHtml(farm)}`;
+}
+
+// "Save from Ania · day 41, 2 h ago".
+function mpSaveLine(s) {
+    if (!s.saveAt) return t('mpNothingYet');
+    const day = s.saveDay != null ? ' · ' + t('mpSaveDay').replace('{n}', s.saveDay) : '';
+    return t('mpHintSave').replace('{name}', (s.saveBy || '?') + day).replace('{ago}', mpAgo(s.saveAt));
+}
+
+// A player who reads the others' save can take over sending it (taking turns).
+function mpTakeOverHtml(role) {
+    if (role !== 'player') return '';
+    return `<p class="settings-hint">${escapeHtml(t('mpTakeOverHint'))}</p>
+        <div class="mp-actions"><button type="button" class="settings-btn" id="mp-takeover-btn"><i class="fa-solid fa-right-left" aria-hidden="true"></i> ${escapeHtml(t('mpTakeOverBtn'))}</button></div>`;
 }
 
 async function mpPickFolder(title) {
@@ -518,8 +682,9 @@ async function mpStartSharing(farm) {
     }
     const info = mpMapTitleOf(farm.saveGamePath);
     try {
-        mpCore.createShare(dir, { mapTitle: info.map, saveName: info.name, by: mpPlayerName() });
-        mpCore.copySaveToShare(path.dirname(farm.saveGamePath), dir, { by: mpPlayerName() });
+        const me = mpMeId(farm);
+        mpCore.createShare(dir, { mapTitle: info.map, saveName: info.name, by: mpPlayerName(), sender: { id: me, name: mpPlayerName() } });
+        mpCore.copySaveToShare(path.dirname(farm.saveGamePath), dir, { by: mpPlayerName(), byId: me });
     } catch (e) {
         await showNotice(t('noticeErrorTitle'), t('mpShareFailed').replace('{error}', e.message), true);
         return;
@@ -579,6 +744,7 @@ if (mpSettingsBox) {
         if (!farm) return;
         if (mpRoomSettingsClick(e, farm)) return;
         if (e.target.closest('#mp-share-btn')) mpStartSharing(farm);
+        else if (e.target.closest('#mp-takeover-btn')) mpTakeOver(farm);
         else if (e.target.closest('#mp-unshare-btn')) mpStopSharing(farm);
         else if (e.target.closest('#mp-resolve-btn')) mpResolveNow(farm).then(() => mpRenderSettings(getCurrentFarm()));
         else if (e.target.closest('#mp-guide-btn')) mpShowGuide();
@@ -686,7 +852,7 @@ function mpShowGuide(tab = 'room') {
         { id: 'player', icon: 'fa-user-group', title: t('mpGuidePlayerTab'), steps: ['mpGuidePlayer1', 'mpGuidePlayer2', 'mpGuidePlayer3', 'mpGuidePlayer4'], note: 'mpGuidePlayerNote' },
         { id: 'server', icon: 'fa-server', title: t('mpGuideServerTab'), steps: ['mpGuideServer1', 'mpGuideServer2', 'mpGuideServer3', 'mpGuideServer4'], note: 'mpGuideServerNote' }
     ];
-    const faq = ['mpFaqStale', 'mpFaqConflict', 'mpFaqSeparate', 'mpFaqLive', 'mpFaqSafe'];
+    const faq = ['mpFaqStale', 'mpFaqTurns', 'mpFaqConflict', 'mpFaqSeparate', 'mpFaqLive', 'mpFaqSafe'];
     const html = `<p>${escapeHtml(t('mpGuideIntro'))}</p>
         <div class="mp-guide-tabs" role="tablist">${tabs.map(x => `<button type="button" class="settings-tab${x.id === tab ? ' is-active' : ''}" data-mp-guide="${x.id}"><i class="fa-solid ${x.icon}" aria-hidden="true"></i> ${escapeHtml(x.title)}</button>`).join('')}</div>
         ${tabs.map(x => `<section class="mp-guide-panel" data-mp-guide-panel="${x.id}" ${x.id === tab ? '' : 'hidden'}>

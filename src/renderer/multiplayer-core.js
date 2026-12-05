@@ -2,7 +2,8 @@
 // Syncthing, a network drive) carries the host's save and the farm's plan to
 // everyone. No DOM here, so the tests can drive it; multiplayer.js is the UI.
 //
-//   <share>/share.json             what this folder is (format, map, save name)
+//   <share>/share.json             what this folder is (format, map, save name) and
+//                                  who sends the save now: sender { id, name, at }
 //   <share>/save/<file>            copy of the save files the app reads
 //   <share>/save/manifest.json     size + sha1 of every file, written LAST
 //   <share>/plans/<gameFarmId>/    the plan of one farm of the game:
@@ -41,7 +42,7 @@ const SHARED_SAVE_FILES = [
 // Keys of data.json that belong to one computer: where its save is, how it
 // syncs, which farm of the game it is. Never sent, never taken from the share.
 const LOCAL_FARM_KEYS = [
-    'id', 'folderName', 'isDevFarm', 'saveGamePath', 'monthlySavePath', 'saveSource', 'shareDir', 'room', 'ftp',
+    'id', 'folderName', 'isDevFarm', 'saveGamePath', 'monthlySavePath', 'saveSource', 'shareDir', 'room', 'ftp', 'mpMemberId', 'mpOwnSavePath',
     'autoSync', 'gameFarmId', 'gameFarmConfirmed', 'seasonHintYear', 'seasonHintSeason', 'lastEdited'
 ];
 
@@ -105,11 +106,32 @@ function readShare(dir) {
 }
 
 // A folder can be a share when it is one already or holds nothing of ours yet.
-function createShare(dir, { mapTitle = '', saveName = '', by = '', now = Date.now() } = {}) {
+// sender: who sends the save from now on (the one sharing it); without it the
+// share keeps the sender it has.
+function createShare(dir, { mapTitle = '', saveName = '', by = '', sender = null, now = Date.now() } = {}) {
     const old = readShare(dir);
     const share = { format: SHARE_FORMAT, app: 'Farmer Planner', mapTitle, saveName, createdBy: (old && old.createdBy) || by, createdAt: (old && old.createdAt) || new Date(now).toISOString() };
+    if (sender) share.sender = { id: String(sender.id), name: String(sender.name || '').slice(0, 40), at: new Date(now).toISOString() };
+    else if (old && old.sender) share.sender = old.sender;
     writeJsonAtomic(path.join(dir, SHARE_FILE), share);
     return share;
+}
+
+// Players taking turns: whoever plays next sends the save, the others read it.
+function setSender(dir, { id, name = '', now = Date.now() }) {
+    const share = readShare(dir);
+    if (!share) throw new Error('noshare');
+    share.sender = { id: String(id), name: String(name).slice(0, 40), at: new Date(now).toISOString() };
+    writeJsonAtomic(path.join(dir, SHARE_FILE), share);
+    return share;
+}
+
+// The day of the game a save is at (environment.xml), or null.
+function saveGameDay(saveDir) {
+    try {
+        const m = fs.readFileSync(path.join(saveDir, 'environment.xml'), 'utf-8').match(/<currentDay[^>]*>\s*(\d+)\s*</i);
+        return m ? parseInt(m[1], 10) : null;
+    } catch (e) { return null; }
 }
 
 // --- The save ----------------------------------------------------------------
@@ -118,9 +140,15 @@ function sharedSavePath(dir) {
     return path.join(dir, SAVE_DIR, 'careerSavegame.xml');
 }
 
+// The manifest of the copy in the share as it is, without checking the files.
+function readManifest(shareDir) {
+    return readJson(path.join(shareDir, SAVE_DIR, MANIFEST));
+}
+
 // Copies the save into the share; only files whose content moved. The manifest
 // goes last. Returns { copied: [names], manifest } (copied empty: nothing new).
-function copySaveToShare(saveDir, shareDir, { by = '', now = Date.now() } = {}) {
+// byId: the sender, so a copy someone else put there is known as theirs.
+function copySaveToShare(saveDir, shareDir, { by = '', byId = '', now = Date.now() } = {}) {
     const dest = path.join(shareDir, SAVE_DIR);
     const old = readJson(path.join(dest, MANIFEST)) || { files: {} };
     const files = {};
@@ -143,8 +171,11 @@ function copySaveToShare(saveDir, shareDir, { by = '', now = Date.now() } = {}) 
     // of our own list are ever touched.
     const removed = Object.keys(old.files || {}).filter(n => !files[n] && SHARED_SAVE_FILES.includes(n));
     removed.forEach(n => { try { fs.unlinkSync(path.join(dest, n)); } catch (e) { /* gone */ } });
-    if (!copied.length && !removed.length && old.format) return { copied, manifest: old };
+    if (!copied.length && !removed.length && old.format && (old.byId || '') === byId) return { copied, manifest: old };
     const manifest = { format: SHARE_FORMAT, at: new Date(now).toISOString(), by, files };
+    if (byId) manifest.byId = byId;
+    const day = saveGameDay(saveDir);
+    if (day != null) manifest.gameDay = day;
     writeJsonAtomic(path.join(dest, MANIFEST), manifest);
     return { copied, manifest };
 }
@@ -403,7 +434,7 @@ function syncAction(base, mine, theirs) {
 module.exports = {
     SHARE_FORMAT, SHARED_SAVE_FILES, LOCAL_FARM_KEYS, SAVE_DIR,
     isPlanFile, canonical, hashJson, sha1, safeRel, safeGameFarmId,
-    readShare, createShare, sharedSavePath, copySaveToShare, checkSharedSave,
+    readShare, createShare, setSender, saveGameDay, sharedSavePath, readManifest, copySaveToShare, checkSharedSave,
     planDir, sharedPart, withLocalKeys, collectPlan, hashPlan, readRev, readSharedPlan, historyEntry, revLine, writeSharedPlan, writeConflictCopy,
     merge3, mergePlans, syncAction
 };

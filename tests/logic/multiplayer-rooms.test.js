@@ -9,6 +9,7 @@ function rmSave(dir, { day = 10 } = {}) {
     fs.writeFileSync(path.join(dir, 'careerSavegame.xml'), `<careerSavegame><settings><savegameName>Green Valley</savegameName><mapTitle>Riverbend</mapTitle></settings><statistics><money>1000</money></statistics><day>${day}</day></careerSavegame>`);
     fs.writeFileSync(path.join(dir, 'farms.xml'), '<farms><farm farmId="1" name="Green Valley" money="1000"/></farms>');
     fs.writeFileSync(path.join(dir, 'fields.xml'), '<fields/>');
+    fs.writeFileSync(path.join(dir, 'environment.xml'), `<environment><currentDay>${day}</currentDay></environment>`);
 }
 
 function rmFarm(id, data) {
@@ -225,6 +226,135 @@ test('rooms: a new password keeps members in; a removed player and a closed room
             [A, B].forEach(id => fs.rmSync(path.join(appDataDir, id), { recursive: true, force: true }));
         }
     });
+});
+
+test('rooms: players take turns sending the save; the others read the newest one', async () => {
+    const A = '7200000000021', B = '7200000000022';
+    await rmWithServer(async srv => {
+        try {
+            const saveA = path.join(RM_ROOT(), 'a', 'savegame1');
+            const saveB = path.join(RM_ROOT(), 'b', 'savegame4');
+            rmSave(saveA, { day: 40 });
+            rmFarm(A, { saveGamePath: path.join(saveA, 'careerSavegame.xml'), fields: [{ id: 1, crop: 'Wheat' }] });
+            const invite = await rmCreate(A);
+            const share = mpCore.readShare(rmGet(A).shareDir);
+            assert.strictEqual(share.sender.id, rmGet(A).room.memberId, 'the one who made the room sends the save');
+            assert.strictEqual(mpCore.readManifest(rmGet(A).shareDir).gameDay, 40);
+            await mpSyncPlan(rmGet(A), { ask: false });
+            await mpRoomSync(rmGet(A), { force: true });
+            await rmJoin(B, invite);
+            await mpSyncPlan(rmGet(B), { ask: false });
+            assert.strictEqual(mpRole(rmGet(B)), 'player');
+            assert.ok(mpRoomSettingsHtml(rmGet(B), 'player', mpStatus[B] || {}).includes('mp-takeover-btn'), 'a player can take over');
+            assert.ok(!mpRoomSettingsHtml(rmGet(A), 'host', mpStatus[A] || {}).includes('mp-takeover-btn'));
+
+            // B played the next episode: the save B got, a day further on.
+            rmSave(saveB, { day: 41 });
+            fs.writeFileSync(path.join(saveB, 'farms.xml'), '<farms><farm farmId="1" name="Green Valley" money="5555"/></farms>');
+            rmEdit(B, f => { f.mpOwnSavePath = path.join(saveB, 'careerSavegame.xml'); });
+            const taking = mpTakeOver(rmGet(B));
+            await waitFor(() => dialogOpen() && document.querySelector('.mp-takeover-saves .save-choice.is-selected'), 'the take-over window');
+            assert.ok(document.getElementById('app-dialog-html').textContent.includes(t('mpSaveDay').replace('{n}', 41)), 'the day of the save is shown');
+            document.getElementById('app-dialog-confirm').click();
+            assert.strictEqual(await taking, true);
+            const b = rmGet(B);
+            assert.strictEqual(mpRole(b), 'host');
+            assert.strictEqual(b.saveGamePath, path.join(saveB, 'careerSavegame.xml'));
+            assert.strictEqual(mpCore.readShare(b.shareDir).sender.id, b.room.memberId);
+
+            // A's next round: A reads B's save from now on and sends nothing.
+            await mpRoomSync(rmGet(A), { force: true });
+            mpCheckSender(rmGet(A));
+            assert.ok((await rmAnswer()).includes(t('mpSenderChangedTitle')));
+            const a = rmGet(A);
+            assert.strictEqual(mpRole(a), 'player');
+            assert.strictEqual(a.mpOwnSavePath, path.join(saveA, 'careerSavegame.xml'));
+            assert.ok(mpCore.checkSharedSave(a.shareDir).ok, 'B\'s save came down whole');
+            const manifest = mpCore.readManifest(a.shareDir);
+            assert.strictEqual(manifest.gameDay, 41);
+            assert.strictEqual(manifest.byId, b.room.memberId);
+            assert.ok(fs.readFileSync(path.join(a.shareDir, 'save', 'farms.xml'), 'utf-8').includes('5555'));
+            const members = mpRoomMembers[A] || [];
+            const html = mpRoomSettingsHtml(a, 'player', mpStatus[A] || {});
+            assert.ok(html.includes(t('mpRoomSenderTag')) || !members.length, 'the member list shows who sends the save');
+
+            // A takes over with the old save (day 40): warned first.
+            const back = mpTakeOver(rmGet(A));
+            await waitFor(() => dialogOpen() && document.querySelector('.mp-takeover-saves .save-choice.is-selected'), 'the take-over window');
+            document.getElementById('app-dialog-confirm').click();
+            await waitFor(() => dialogOpen() && document.getElementById('app-dialog-title').textContent === t('mpOlderSaveTitle'), 'the older save warning');
+            assert.ok(document.getElementById('app-dialog-body').textContent.includes('41'));
+            document.getElementById('app-dialog-cancel').click();
+            assert.strictEqual(await back, false);
+            assert.strictEqual(mpRole(rmGet(A)), 'player', 'nothing changed');
+            assert.strictEqual(mpCore.readShare(rmGet(A).shareDir).sender.id, b.room.memberId);
+
+            // A newer save of A's own: A takes over, B goes back to reading.
+            rmSave(saveA, { day: 42 });
+            const again = mpTakeOver(rmGet(A));
+            await waitFor(() => dialogOpen() && document.querySelector('.mp-takeover-saves .save-choice.is-selected'), 'the take-over window');
+            document.getElementById('app-dialog-confirm').click();
+            assert.strictEqual(await again, true);
+            await mpRoomSync(rmGet(B), { force: true });
+            mpCheckSender(rmGet(B));
+            await rmAnswer();
+            assert.strictEqual(mpRole(rmGet(B)), 'player');
+            assert.strictEqual(mpRole(rmGet(A)), 'host');
+            assert.strictEqual(mpCore.readManifest(rmGet(B).shareDir).gameDay, 42);
+
+            // A share from before senders: its host becomes the sender.
+            const dir = rmGet(A).shareDir;
+            const old = JSON.parse(fs.readFileSync(path.join(dir, 'share.json'), 'utf-8'));
+            delete old.sender;
+            fs.writeFileSync(path.join(dir, 'share.json'), JSON.stringify(old));
+            mpCheckSender(rmGet(A));
+            assert.strictEqual(mpCore.readShare(dir).sender.id, rmGet(A).room.memberId);
+            assert.strictEqual(mpRole(rmGet(A)), 'host');
+
+            const text = rmServerText(srv);
+            ['Riverbend', 'Green Valley', '5555', 'sender'].forEach(s => assert.ok(!text.includes(s), 'the server can read ' + s));
+        } finally {
+            [A, B].forEach(id => fs.rmSync(path.join(appDataDir, id), { recursive: true, force: true }));
+        }
+    });
+});
+
+test('multiplayer: a folder share names its sender and a player can take over', async () => {
+    const A = '7200000000031', B = '7200000000032';
+    const root = path.join(appDataDir, '..', 'turns-test');
+    try {
+        const saveA = path.join(root, 'a', 'savegame1');
+        const saveB = path.join(root, 'b', 'savegame2');
+        const dir = path.join(root, 'share');
+        rmSave(saveA, { day: 5 });
+        rmSave(saveB, { day: 6 });
+        fs.mkdirSync(dir, { recursive: true });
+        rmFarm(A, { saveGamePath: path.join(saveA, 'careerSavegame.xml') });
+        const a = rmGet(A);
+        const idA = mpMeId(a);
+        mpCore.createShare(dir, { mapTitle: 'Riverbend', by: 'A', sender: { id: idA, name: 'A' } });
+        mpCore.copySaveToShare(saveA, dir, { by: 'A', byId: idA });
+        rmEdit(A, f => { f.shareDir = dir; });
+        rmFarm(B, { shareDir: dir, saveSource: 'shared', saveGamePath: mpCore.sharedSavePath(dir), mpOwnSavePath: path.join(saveB, 'careerSavegame.xml') });
+        assert.ok(rmGet(A).mpMemberId && rmGet(A).mpMemberId === idA, 'the folder id stays with the farm');
+
+        const taking = mpTakeOver(rmGet(B));
+        await waitFor(() => dialogOpen() && document.querySelector('.mp-takeover-saves .save-choice.is-selected'), 'the take-over window');
+        document.getElementById('app-dialog-confirm').click();
+        assert.strictEqual(await taking, true);
+        assert.strictEqual(mpCore.readShare(dir).sender.id, rmGet(B).mpMemberId);
+        assert.strictEqual(mpCore.readManifest(dir).gameDay, 6);
+
+        mpCheckSender(rmGet(A));
+        await rmAnswer();
+        assert.strictEqual(mpRole(rmGet(A)), 'player');
+        assert.strictEqual(rmGet(A).saveGamePath, mpCore.sharedSavePath(dir));
+        // The farm's id and own save never leave this computer.
+        assert.ok(mpCore.LOCAL_FARM_KEYS.includes('mpMemberId') && mpCore.LOCAL_FARM_KEYS.includes('mpOwnSavePath'));
+    } finally {
+        [A, B].forEach(id => fs.rmSync(path.join(appDataDir, id), { recursive: true, force: true }));
+        fs.rmSync(root, { recursive: true, force: true });
+    }
 });
 
 test('rooms: room numbers, a blob for another path, and a full room', async () => {
