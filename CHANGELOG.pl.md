@@ -20,6 +20,11 @@ Polska wersja listy zmian, pokazywana w aplikacji w oknie „Co nowego”. Wersj
 - **Ustawienia farmy zapisują się od razu**, jak okno pola: zamiast *Zapisz i importuj* jest tylko *Zamknij*, a linia na dole mówi *Zapisano*. Wybrany folder upraw lub zwierząt jest wczytywany od razu, a zapis gry ponownie tylko po zmianie ścieżki albo farmy.
 - **Okna i klawiatura**: otwarte okno przejmuje fokus, Tab nie wychodzi poza nie, Esc zamyka też Ustawienia, okno nowej farmy i plik diagnostyczny, a po zamknięciu fokus wraca na przycisk, który okno otworzył. Czytnik ekranu ogłasza każde okno jako okno dialogowe z tytułem.
 - **Bledsze podpowiedzi są czytelniejsze**: najjaśniejszy tekst (podpowiedzi pod polami, *Importuj backup*, legenda planu) jest ciemniejszy i odcina się od kart tak, jak wymagają wytyczne.
+- **Większy, spokojniejszy tekst**: każdy rozmiar tekstu w aplikacji jest o stopień większy (zwykły tekst z 13 na 14 px, najmniejszy z 10 na 11 px). Nazwy upraw i pól w tabelach i polach edycji są zwykłą czcionką; czcionkę maszynową zachowały tylko liczby, więc kolumny dalej się równają.
+- **Jeden wygląd pola wyboru**: pola wyboru, które wyglądały jeszcze systemowo (ustawienia, notatki, lista prac, generator, planer hodowli, ankiety), są teraz zielone jak w reszcie aplikacji, a zwijane sekcje (*Wszystkie prace w tym roku*, *Zaawansowane*…) otwiera ta sama strzałka zamiast systemowego trójkąta.
+- **Krótsze wstępy, od lewej**: zdanie nad *Plonami i cenami*, *Paszą*, *Planerem hodowli*, *Magazynami*, *Zaopatrzeniem*, *Podsumowaniem sezonu* i pokojami gry wieloosobowej jest krótsze, zaczyna się od lewej i ma czytelną szerokość.
+- Przyciski przesuwania i usuwania w liście prac wyglądają jak inne małe przyciski z ikoną.
+- Przyciski z samą ikoną (edycja, usuwanie, przesuwanie, powiększenie, pasek tytułu, *…* przy ścieżce) mają nazwy dla czytników ekranu.
 - Zapis trzymany poza folderem gry (wspólna kopia, pobrana albo skopiowana ręcznie) bierze teraz mody, walutę i ustawienia gry z folderu gry tego komputera, a nie z folderu nad zapisem.
 - Automatyczna synchronizacja zauważa teraz także zmiany w mapach gleby Precision Farming i pozostałych plikach zapisu, które czyta planer, a nie tylko w głównych plikach XML.
 

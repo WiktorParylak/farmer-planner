@@ -15,9 +15,9 @@
             <span class="titlebar-title">Farmer Planner</span>
         </div>
         <div class="titlebar-controls">
-            <button id="titlebar-min" class="titlebar-btn" title="Minimize" data-i18n-title="titlebarMinimize"><i class="fa-solid fa-window-minimize" aria-hidden="true"></i></button>
-            <button id="titlebar-max" class="titlebar-btn" title="Maximize" data-i18n-title="titlebarMaximize"><i class="fa-solid fa-window-maximize" aria-hidden="true"></i></button>
-            <button id="titlebar-close" class="titlebar-btn titlebar-btn--close" title="Close" data-i18n-title="titlebarClose"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+            <button id="titlebar-min" class="titlebar-btn" title="Minimize" aria-label="Minimize" data-i18n-title="titlebarMinimize" data-i18n-aria-label="titlebarMinimize"><i class="fa-solid fa-window-minimize" aria-hidden="true"></i></button>
+            <button id="titlebar-max" class="titlebar-btn" title="Maximize" aria-label="Maximize" data-i18n-title="titlebarMaximize" data-i18n-aria-label="titlebarMaximize"><i class="fa-solid fa-window-maximize" aria-hidden="true"></i></button>
+            <button id="titlebar-close" class="titlebar-btn titlebar-btn--close" title="Close" aria-label="Close" data-i18n-title="titlebarClose" data-i18n-aria-label="titlebarClose"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
         </div>
     </div>
     <div id="splash" class="splash" aria-hidden="true">
@@ -40,7 +40,7 @@
             </section>
             <section class="menu-section">
                 <div class="white-card">
-                    <button id="app-settings-btn" class="app-settings-btn" data-i18n-title="appSettings" title="Settings"><i class="fa-solid fa-gear" aria-hidden="true"></i></button>
+                    <button id="app-settings-btn" class="app-settings-btn" data-i18n-title="appSettings" data-i18n-aria-label="appSettings" title="Settings" aria-label="Settings"><i class="fa-solid fa-gear" aria-hidden="true"></i></button>
                     <h1 class="card-title" data-i18n="myFarms">My Farms</h1>
                     <div class="stripe-divider"></div>
                     <div class="white-card-content">
@@ -315,7 +315,7 @@
                         <span data-i18n="gameSavePathLabel">Game Save Path (careerSavegame.xml):</span>
                         <div class="settings-path-row">
                             <input type="text" id="game-save-path" data-i18n-placeholder="gameSavePathPlaceholder" placeholder="Path to careerSavegame.xml">
-                            <button id="browse-save-btn" class="settings-btn settings-browse" type="button">...</button>
+                            <button id="browse-save-btn" class="settings-btn settings-browse" type="button" title="Browse…" aria-label="Browse…" data-i18n-title="browsePick" data-i18n-aria-label="browsePick">...</button>
                         </div>
                         <p id="save-path-check" class="settings-hint save-path-check"></p>
                         <p id="mods-dir-info" class="settings-hint"></p>
@@ -383,7 +383,7 @@
                         <span data-i18n="cropsFolderLabel">Crops folder (map's uprawaX.xml / fruitType files):</span>
                         <div class="settings-path-row">
                             <input type="text" id="crops-folder-path" data-i18n-placeholder="noFolderSelected" placeholder="No folder selected" readonly>
-                            <button id="browse-crops-btn" class="settings-btn settings-browse" type="button">...</button>
+                            <button id="browse-crops-btn" class="settings-btn settings-browse" type="button" title="Browse…" aria-label="Browse…" data-i18n-title="browsePick" data-i18n-aria-label="browsePick">...</button>
                             <input type="file" id="crops-folder-picker" webkitdirectory directory multiple style="display: none;">
                         </div>
                         <p id="crops-loaded-info" class="settings-hint"></p>
@@ -393,7 +393,7 @@
                         <span data-i18n="animalDefsFolderLabel">Animal definitions folder (game's animals.xml):</span>
                         <div class="settings-path-row">
                             <input type="text" id="animal-defs-folder-path" data-i18n-placeholder="noFolderSelected" placeholder="No folder selected" readonly>
-                            <button id="browse-animal-defs-btn" class="settings-btn settings-browse" type="button">...</button>
+                            <button id="browse-animal-defs-btn" class="settings-btn settings-browse" type="button" title="Browse…" aria-label="Browse…" data-i18n-title="browsePick" data-i18n-aria-label="browsePick">...</button>
                             <input type="file" id="animal-defs-folder-picker" webkitdirectory directory multiple style="display: none;">
                         </div>
                         <p id="animal-defs-loaded-info" class="settings-hint"></p>

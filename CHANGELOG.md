@@ -20,6 +20,11 @@ All notable changes to Farmer Planner. Installers for every version are on the [
 - **Farm settings save as you change them**, like the field window: there's no *Save & import* any more, only *Close*, and a line at the bottom says *Saved*. Picking a crop or animal folder reads it at once, and the game save is read again only when its path or farm changes.
 - **Windows and the keyboard**: opening a window moves the focus into it, Tab stays inside, Escape closes Settings, the farm form and the diagnostics window too, and on closing the focus goes back to the button that opened it. Screen readers hear every window as a dialog with its title.
 - **Paler hints are easier to read**: the faintest text (hints under fields, *Import backup*, the plan's legend) is darker, so it stands out from the cards as much as the guidelines ask.
+- **Larger, steadier text**: every size of text in the app is one step bigger (body text from 13 to 14 px, the smallest from 10 to 11 px). Crop and field names in the tables and the edit fields are set in the regular face; only figures keep the typewriter face, so the columns still line up.
+- **One checkbox everywhere**: the checkboxes that still looked like the system's (in settings, notes, the work list, the generator, the breeding planner, polls) are now the app's green ones, and folding sections (*All work this year*, *Advanced*…) open with the same chevron instead of the system triangle.
+- **Shorter intros, aligned left**: the line above *Yields & prices*, *Feed*, *Breeding planner*, *Storage*, *Supplies*, *Season summary* and multiplayer rooms is shorter, starts at the left edge and stays a readable width.
+- The work list's move and remove buttons look like the other small icon buttons in the app.
+- Buttons that show only an icon (edit, delete, move, zoom, the title bar, *…* next to a path) now have names for screen readers.
 - A save kept outside the game's folder (a shared copy, a fetched one, or one you copied yourself) now takes its mods, currency and game settings from this computer's game folder instead of the folder above the save.
 - Auto-sync now also notices changes in the Precision Farming soil maps and the other save files the app reads, not only the main XML files.
 

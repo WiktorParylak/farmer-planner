@@ -1279,9 +1279,9 @@ function renderWorkModal() {
     listEl.innerHTML += workListItemsHtml(field, list, (w, i) => `<li class="work-item${w.done ? ' is-done' : ''}">
         <label><input type="checkbox" class="work-check" data-i="${i}" ${w.done ? 'checked' : ''}> ${escapeHtml(workStepLabel(field, w))}${workStepTagHtml(field, w)}</label>
         <span class="work-item-btns">
-            <button type="button" class="work-move" data-i="${i}" data-dir="-1" ${i ? '' : 'disabled'} aria-label="${t('workUp')}"><i class="fa-solid fa-arrow-up" aria-hidden="true"></i></button>
-            <button type="button" class="work-move" data-i="${i}" data-dir="1" ${i < list.length - 1 ? '' : 'disabled'} aria-label="${t('workDown')}"><i class="fa-solid fa-arrow-down" aria-hidden="true"></i></button>
-            <button type="button" class="work-remove" data-i="${i}" aria-label="${t('workRemove')}"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+            <button type="button" class="feed-ration-tool work-move" data-i="${i}" data-dir="-1" ${i ? '' : 'disabled'} title="${t('workUp')}" aria-label="${t('workUp')}"><i class="fa-solid fa-arrow-up" aria-hidden="true"></i></button>
+            <button type="button" class="feed-ration-tool work-move" data-i="${i}" data-dir="1" ${i < list.length - 1 ? '' : 'disabled'} title="${t('workDown')}" aria-label="${t('workDown')}"><i class="fa-solid fa-arrow-down" aria-hidden="true"></i></button>
+            <button type="button" class="feed-ration-tool feed-ration-tool--danger work-remove" data-i="${i}" title="${t('workRemove')}" aria-label="${t('workRemove')}"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
         </span></li>`);
     // With a catch crop a new step goes in the part picked for it.
     const options = (part, steps) => steps.map(s => `<option value="${part}:${s}">${escapeHtml(workStepLabel(field, { step: s }))}</option>`).join('');
@@ -2325,13 +2325,13 @@ function buildFieldEditCard(field, opts) {
             <td colspan="7">
                 <div class="field-card">
                     <label class="field-card-select" title="${t('bulkSelectCard')}"><input type="checkbox" class="edit-bulk-check fp-check" aria-label="${t('bulkSelectCard')}"></label>
-                    <button type="button" class="delete-row-btn field-card-delete" onclick="deleteFieldRow(this)" title="${t('delete')}"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+                    <button type="button" class="delete-row-btn field-card-delete" onclick="deleteFieldRow(this)" title="${t('delete')}" aria-label="${t('delete')}"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
                     <div class="field-card-row">
                         <div class="fc-cell fc-cell--num">
                             <span class="fc-label">${t('thFieldNo')}</span>
                             <span class="field-num-group">
                                 <input type="text" class="edit-input field-number" value="${field.number || ''}" placeholder="#" title="${t('combineNumbersHint')}">
-                                <button type="button" class="field-number-add-btn" onclick="appendFieldNumber(this)" title="${t('combineNumbersHint')}">+</button>
+                                <button type="button" class="field-number-add-btn" onclick="appendFieldNumber(this)" title="${t('combineNumbersHint')}" aria-label="${t('combineNumbersHint')}">+</button>
                             </span>
                         </div>
                         <div class="fc-cell fc-cell--area">

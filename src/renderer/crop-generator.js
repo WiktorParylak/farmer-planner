@@ -600,7 +600,7 @@ function genProposalRowHtml(farm, plan, p, num) {
         <td class="gen-for">${forText}</td>
         <td>${sow}</td>
         <td class="gen-col-lock">${lock}</td>
-        <td><button type="button" class="feed-ration-tool gen-why-btn" data-gen-why="${escapeHtml(p.key)}" aria-expanded="${open}" title="${escapeHtml(t('genWhyTitle'))}"><i class="fa-solid fa-chevron-${open ? 'up' : 'down'}" aria-hidden="true"></i></button></td>
+        <td><button type="button" class="feed-ration-tool gen-why-btn" data-gen-why="${escapeHtml(p.key)}" aria-expanded="${open}" title="${escapeHtml(t('genWhyTitle'))}" aria-label="${escapeHtml(t('genWhyTitle'))}"><i class="fa-solid fa-chevron-${open ? 'up' : 'down'}" aria-hidden="true"></i></button></td>
     </tr>`;
     if (open) html += `<tr class="gen-why-row"><td colspan="9">${genWhyHtml(plan, p, num)}</td></tr>`;
     return html;
@@ -634,8 +634,8 @@ function genSettingsHtml(farm, plan) {
             <span class="supply-sub">${t('genProfileHint_' + k)}</span></button>`).join('');
     const prio = s.priority.map((g, i) => `<li class="gen-prio-item"><i class="fa-solid ${GEN_GROUP_ICONS[g]}" aria-hidden="true"></i> ${t('genGroup_' + g)}
             <span class="gen-prio-tools">
-                <button type="button" class="feed-ration-tool" data-gen-prio="${i}" data-dir="-1" title="${escapeHtml(t('rotMoveUp'))}" ${i === 0 ? 'disabled' : ''}><i class="fa-solid fa-arrow-up" aria-hidden="true"></i></button>
-                <button type="button" class="feed-ration-tool" data-gen-prio="${i}" data-dir="1" title="${escapeHtml(t('rotMoveDown'))}" ${i === s.priority.length - 1 ? 'disabled' : ''}><i class="fa-solid fa-arrow-down" aria-hidden="true"></i></button>
+                <button type="button" class="feed-ration-tool" data-gen-prio="${i}" data-dir="-1" title="${escapeHtml(t('rotMoveUp'))}" aria-label="${escapeHtml(t('rotMoveUp'))}" ${i === 0 ? 'disabled' : ''}><i class="fa-solid fa-arrow-up" aria-hidden="true"></i></button>
+                <button type="button" class="feed-ration-tool" data-gen-prio="${i}" data-dir="1" title="${escapeHtml(t('rotMoveDown'))}" aria-label="${escapeHtml(t('rotMoveDown'))}" ${i === s.priority.length - 1 ? 'disabled' : ''}><i class="fa-solid fa-arrow-down" aria-hidden="true"></i></button>
             </span></li>`).join('');
     return `<details class="feed-settings gen-settings" data-gen-details="settings"${genSettingsOpen ? ' open' : ''}>
         <summary><i class="fa-solid fa-sliders" aria-hidden="true"></i> ${t('genSettings')}</summary>

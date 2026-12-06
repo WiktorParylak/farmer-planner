@@ -164,6 +164,9 @@ function applyLanguage(lang) {
     document.querySelectorAll('[data-i18n-title]').forEach(el => {
         el.setAttribute('title', t(el.getAttribute('data-i18n-title')));
     });
+    document.querySelectorAll('[data-i18n-aria-label]').forEach(el => {
+        el.setAttribute('aria-label', t(el.getAttribute('data-i18n-aria-label')));
+    });
 
     const farmListEl = document.querySelector('.farm-list');
     if (farmListEl) farmListEl.setAttribute('data-empty-text', t('noFarmsYet'));
@@ -304,6 +307,8 @@ ipcRenderer.on('window-maximized-change', (event, isMaximized) => {
     titlebarMaxBtn.innerHTML = isMaximized ? '<i class="fa-solid fa-window-restore" aria-hidden="true"></i>' : '<i class="fa-solid fa-window-maximize" aria-hidden="true"></i>';
     titlebarMaxBtn.dataset.i18nTitle = isMaximized ? 'titlebarRestore' : 'titlebarMaximize';
     titlebarMaxBtn.title = t(titlebarMaxBtn.dataset.i18nTitle);
+    titlebarMaxBtn.dataset.i18nAriaLabel = titlebarMaxBtn.dataset.i18nTitle;
+    titlebarMaxBtn.setAttribute('aria-label', titlebarMaxBtn.title);
 });
 
 // =============================================================
@@ -2978,8 +2983,8 @@ function renderNoteCard(note, currentMonth) {
             <div class="note-card-header">
                 <h4 class="note-card-title">${hasDetails ? '<i class="fa-solid fa-chevron-right note-card-caret" aria-hidden="true"></i>' : ''}${escapeHtml(note.title)}${open ? '' : summary}</h4>
                 <div class="note-card-actions">
-                    <button type="button" class="note-card-action" title="${t('notesEdit')}" data-note-action="edit"><i class="fa-solid fa-pen" aria-hidden="true"></i></button>
-                    <button type="button" class="note-card-action note-card-action--danger" title="${t('notesDelete')}" data-note-action="delete"><i class="fa-solid fa-trash-can" aria-hidden="true"></i></button>
+                    <button type="button" class="note-card-action" title="${t('notesEdit')}" aria-label="${t('notesEdit')}" data-note-action="edit"><i class="fa-solid fa-pen" aria-hidden="true"></i></button>
+                    <button type="button" class="note-card-action note-card-action--danger" title="${t('notesDelete')}" aria-label="${t('notesDelete')}" data-note-action="delete"><i class="fa-solid fa-trash-can" aria-hidden="true"></i></button>
                 </div>
             </div>
             ${isCurrent ? `<span class="note-current-badge">${t('notesCurrentMonthBadge')}</span>` : ''}
@@ -3183,7 +3188,7 @@ function renderNoteEditTags() {
     if (!el || !noteEditState) return;
     el.innerHTML = noteEditState.tags.map((tg, idx) => `
         <span class="note-tag-chip" style="--tag-color:${noteTagColor(tg)}">${escapeHtml(tg)}
-            <button type="button" class="note-tag-chip-remove" data-idx="${idx}"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+            <button type="button" class="note-tag-chip-remove" data-idx="${idx}" title="${escapeHtml(t('delete'))}" aria-label="${escapeHtml(t('delete'))}"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
         </span>`).join('');
     el.querySelectorAll('.note-tag-chip-remove').forEach(btn => {
         btn.addEventListener('click', () => {
@@ -3211,7 +3216,7 @@ function renderNoteEditChecklist() {
         <div class="note-edit-checklist-row" data-idx="${idx}">
             <input type="checkbox" class="note-edit-checklist-done" ${item.done ? 'checked' : ''}>
             <input type="text" class="note-edit-checklist-text" value="${escapeHtml(item.text)}" placeholder="${escapeHtml(t('notesChecklistItemPlaceholder'))}">
-            <button type="button" class="note-edit-checklist-remove" data-idx="${idx}"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+            <button type="button" class="note-edit-checklist-remove" data-idx="${idx}" title="${escapeHtml(t('delete'))}" aria-label="${escapeHtml(t('delete'))}"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
         </div>`).join('');
     el.querySelectorAll('.note-edit-checklist-remove').forEach(btn => {
         btn.addEventListener('click', () => {

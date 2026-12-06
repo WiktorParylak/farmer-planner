@@ -54,12 +54,12 @@
 
   /* Type scale — use these instead of raw pixel sizes.
      Text: 2xs..3xl; display (titles and big numbers): 4xl..hero. */
-  --fs-2xs: 10px;
-  --fs-xs: 11px;
-  --fs-sm: 12px;
-  --fs-base: 13px;
-  --fs-md: 14px;
-  --fs-lg: 15px;
+  --fs-2xs: 11px;
+  --fs-xs: 12px;
+  --fs-sm: 13px;
+  --fs-base: 14px;
+  --fs-md: 15px;
+  --fs-lg: 16px;
   --fs-xl: 17px;
   --fs-2xl: 20px;
   --fs-3xl: 22px;
@@ -942,8 +942,7 @@ body {
 }
 
 #settings-modal .settings-check input {
-  width: auto;
-  margin: 2px 0 0;
+  margin: 0;
   flex: 0 0 auto;
 }
 
@@ -1532,9 +1531,12 @@ thead th {
   border-bottom: 2px solid var(--color-accent);
 }
 
+/* Names in the body face; figures line up through tabular digits (and the
+   number columns of .data-table keep the mono face). */
 tbody td {
   padding: 13px 16px;
-  font-family: var(--font-mono);
+  font-family: var(--font-body);
+  font-variant-numeric: tabular-nums;
   font-size: var(--fs-lg);
   font-weight: 500;
   color: var(--color-ink);
@@ -1683,12 +1685,7 @@ tbody tr:hover {
 }
 
 .fertplan-checkbox-field input[type="checkbox"] {
-  width: 18px;
-  height: 18px;
-  padding: 0;
   margin: 0;
-  cursor: pointer;
-  accent-color: var(--color-primary);
 }
 
 .fertplan-org-vol {
@@ -2351,7 +2348,8 @@ tbody tr:hover {
 }
 
 #crops-body td {
-  font-family: var(--font-mono);
+  font-family: var(--font-body);
+  font-variant-numeric: tabular-nums;
   font-size: var(--fs-md);
   padding: 11px 14px;
 }
@@ -3588,12 +3586,7 @@ th.is-sortable[aria-sort="descending"]::after {
   cursor: pointer;
 }
 
-.barn-straw-toggle input {
-  width: 18px;
-  height: 18px;
-  accent-color: var(--color-primary);
-  cursor: pointer;
-}
+
 
 .barn-straw-note {
   margin: 4px 0 0;
@@ -4242,9 +4235,7 @@ span.tillage-switch-option {
 }
 
 .modal-content .animal-mod-row input[type="checkbox"] {
-  accent-color: var(--color-primary);
-  width: auto;
-  margin: 3px 0 0;
+  margin: 0;
   flex: 0 0 auto;
 }
 
@@ -4472,7 +4463,7 @@ details[open] > :not(summary) {
   padding: 8px 10px;
   border: 1px solid var(--color-border-strong);
   border-radius: var(--radius-small);
-  font-family: var(--font-mono);
+  font-family: var(--font-body);
   font-size: var(--fs-md);
   background-color: var(--color-surface-soft);
   color: var(--color-ink);
@@ -4660,10 +4651,10 @@ details[open] > :not(summary) {
   width: 100%;
 }
 
-/* Several fields at once (Edit mode): the bar above the cards and the
-   checkbox in each card's corner. A selected card pops in with a green ring;
-   deselecting lets it settle back. */
-input[type="checkbox"].fp-check {
+/* The app's one checkbox, everywhere (no system ones): green when ticked,
+   a soft ring on keyboard focus. :not(.fp-native) only lifts it above the
+   general input rules (.modal-content input and the like). */
+input[type="checkbox"]:not(.fp-native) {
   appearance: none;
   -webkit-appearance: none;
   position: relative;
@@ -4682,7 +4673,7 @@ input[type="checkbox"].fp-check {
     box-shadow var(--motion-fast) var(--ease-out),
     transform var(--motion-fast) var(--ease-out);
 }
-input[type="checkbox"].fp-check::after {
+input[type="checkbox"]:not(.fp-native)::after {
   content: "";
   position: absolute;
   left: 5px;
@@ -4694,19 +4685,19 @@ input[type="checkbox"].fp-check::after {
   transform: rotate(45deg) scale(0);
   transition: transform var(--motion) var(--ease-out);
 }
-input[type="checkbox"].fp-check:hover { border-color: var(--color-primary); }
-input[type="checkbox"].fp-check:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--color-primary-soft); }
-input[type="checkbox"].fp-check:active { transform: scale(0.9); }
-input[type="checkbox"].fp-check:checked {
+input[type="checkbox"]:not(.fp-native):not(:disabled):hover { border-color: var(--color-primary); }
+input[type="checkbox"]:not(.fp-native):focus-visible { outline: none; box-shadow: 0 0 0 3px var(--color-primary-soft); }
+input[type="checkbox"]:not(.fp-native):not(:disabled):active { transform: scale(0.9); }
+input[type="checkbox"]:not(.fp-native):checked {
   background-color: var(--color-primary);
   border-color: var(--color-primary);
 }
-input[type="checkbox"].fp-check:checked::after { transform: rotate(45deg) scale(1); }
-input[type="checkbox"].fp-check:indeterminate {
+input[type="checkbox"]:not(.fp-native):checked::after { transform: rotate(45deg) scale(1); }
+input[type="checkbox"]:not(.fp-native):indeterminate {
   background-color: var(--color-primary);
   border-color: var(--color-primary);
 }
-input[type="checkbox"].fp-check:indeterminate::after {
+input[type="checkbox"]:not(.fp-native):indeterminate::after {
   left: 3px;
   top: 7px;
   width: 10px;
@@ -5072,7 +5063,7 @@ select:focus-visible,
     height: 16px;
     margin: 0;
     padding: 0 4px;
-    font-size: 10px;
+    font-size: var(--fs-2xs);
     line-height: 16px;
   }
 }
@@ -5209,7 +5200,10 @@ select:focus-visible,
 
 .supply-intro {
   width: 100%;
+  max-width: 78ch;
   margin: 0 0 6px;
+  text-align: left;
+  align-self: flex-start;
   font-size: var(--fs-base);
   color: var(--color-ink-soft);
 }
@@ -5959,12 +5953,7 @@ select:focus-visible,
 }
 
 .note-checklist-item input[type="checkbox"] {
-  width: 16px;
-  height: 16px;
   margin: 0;
-  flex: 0 0 auto;
-  cursor: pointer;
-  accent-color: var(--color-primary);
 }
 
 .note-checklist-item span.is-done {
@@ -6092,11 +6081,7 @@ select:focus-visible,
 }
 
 .note-edit-month-option input[type="checkbox"] {
-  width: 15px;
-  height: 15px;
   margin: 0;
-  cursor: pointer;
-  accent-color: var(--color-primary);
 }
 
 .note-edit-checklist {
@@ -6114,12 +6099,7 @@ select:focus-visible,
 }
 
 .note-edit-checklist-row .note-edit-checklist-done {
-  width: 16px;
-  height: 16px;
   margin: 0;
-  flex: 0 0 auto;
-  cursor: pointer;
-  accent-color: var(--color-primary);
 }
 
 .note-edit-checklist-row .note-edit-checklist-text {
@@ -6402,9 +6382,7 @@ select:focus-visible,
 }
 
 .feed-plan input[type="checkbox"] {
-  width: auto;
   margin: 0;
-  accent-color: var(--color-primary);
 }
 
 .feed-table td {
@@ -7314,6 +7292,10 @@ select:focus-visible,
   margin-bottom: 8px;
   font-size: var(--fs-sm);
   color: var(--color-ink-soft);
+}
+
+.feed-plan select.feed-input {
+  font-family: var(--font-body);
 }
 
 .feed-plan .mixer-row select.feed-input {
@@ -8612,7 +8594,7 @@ button.table-chip-toggle:hover {
   font-weight: 600;
   cursor: pointer;
 }
-.breed-plan-cap input { width: 16px; height: 16px; accent-color: var(--color-primary); }
+
 .breed-plan-verdict-warn {
   grid-column: 1 / -1;
   margin: 0;
@@ -9111,9 +9093,7 @@ button.tillage-switch-option {
 }
 
 .work-item input[type="checkbox"] {
-  width: auto;
   margin: 0;
-  flex: 0 0 auto;
 }
 
 .work-item label {
@@ -9229,7 +9209,7 @@ button.field-open .field-number-chip {
 
 .field-open-icon {
   margin-left: 4px;
-  font-size: 10px;
+  font-size: var(--fs-2xs);
   color: var(--color-ink-faint);
   transition: color var(--motion-fast) var(--ease-out), transform var(--motion-fast) var(--ease-out);
 }
@@ -10129,11 +10109,7 @@ button.field-open.has-callout .field-number-chip {
 }
 
 .rotation-cycle-row > .rotation-cycle-check {
-  flex: 0 0 auto;
-  width: auto;
   margin: 0;
-  accent-color: var(--color-primary);
-  cursor: pointer;
 }
 
 .rotation-cycle-row > .rotation-cycle-item { flex: 1 1 auto; min-width: 0; }
@@ -10166,7 +10142,7 @@ button.field-open.has-callout .field-number-chip {
   cursor: pointer;
 }
 
-.rotation-bulk-all input { width: auto; margin: 0; accent-color: var(--color-primary); }
+.rotation-bulk-all input { margin: 0; }
 
 .rotation-bulk-tools {
   display: flex;
@@ -11192,7 +11168,7 @@ button.field-open.has-callout .field-number-chip {
 .gen-warn-icon { color: var(--color-accent-dark); }
 .gen-for .supply-sub { margin-left: 4px; }
 .gen-col-lock { text-align: center; width: 70px; }
-.gen-lock { width: 16px; height: 16px; accent-color: var(--color-primary); cursor: pointer; }
+
 .gen-lock-icon { color: var(--color-ink-faint); }
 .gen-why-row td { background-color: var(--color-surface-soft); }
 .gen-why { padding: 6px 4px 8px 44px; }
@@ -12731,9 +12707,12 @@ button.mm-badge {
 }
 
 .news-poll-check input {
-  width: auto;
   margin: 0;
-  accent-color: var(--news-accent);
+}
+
+.news-poll-check input[type="checkbox"]:checked {
+  background-color: var(--news-accent);
+  border-color: var(--news-accent);
 }
 
 .news-poll-send {
@@ -13382,7 +13361,7 @@ button.mm-badge {
   color: var(--color-surface);
   width: 22px;
   height: 22px;
-  font-size: 11px;
+  font-size: var(--fs-xs);
 }
 
 .afced-kpi b.is-negative,
@@ -13468,7 +13447,7 @@ button.mm-badge {
 .afced-herd-table .barn-stat-icon {
   width: 22px;
   height: 22px;
-  font-size: 11px;
+  font-size: var(--fs-xs);
 }
 
 .afced-herd-table tr.afced-total > * {
@@ -13800,7 +13779,7 @@ button.mm-badge {
   position: absolute;
   right: 7px;
   top: 6px;
-  font-size: 11px;
+  font-size: var(--fs-xs);
   opacity: 0.8;
 }
 .advent-door.is-open {
@@ -14913,4 +14892,30 @@ tr:hover .timeline-add,
 
 @media (prefers-reduced-motion: reduce) {
   .timeline-add { transition: none; }
+}
+
+/* Folding sections: one chevron instead of the system triangle, except where
+   the summary draws its own (a chevron icon, or the generator's grid row). */
+summary {
+  list-style: none;
+  cursor: pointer;
+}
+summary::-webkit-details-marker {
+  display: none;
+}
+details:not(.gen-need) > summary:not(:has([class*="chevron"]))::before {
+  content: "";
+  display: inline-block;
+  flex: 0 0 auto;
+  width: 6px;
+  height: 6px;
+  margin: 0 9px 2px 2px;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  vertical-align: middle;
+  transform: rotate(-45deg);
+  transition: transform var(--motion-fast) var(--ease-out);
+}
+details[open]:not(.gen-need) > summary:not(:has([class*="chevron"]))::before {
+  transform: rotate(45deg);
 }

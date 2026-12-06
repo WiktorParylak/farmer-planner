@@ -1302,9 +1302,9 @@ function rotationCyclesHtml(farm) {
                     <td><select class="rotation-step-sow">${rotationStepMonthOptions(s)}</select></td>
                     <td><input type="number" min="1" max="30" step="1" class="rotation-step-seasons" value="${Math.max(1, parseInt(s.seasons, 10) || 1)}"></td>
                     <td class="rotation-step-tools">
-                        <button type="button" class="feed-ration-tool rotation-step-up" title="${escapeHtml(t('rotMoveUp'))}" ${i === 0 ? 'disabled' : ''}><i class="fa-solid fa-arrow-up" aria-hidden="true"></i></button>
-                        <button type="button" class="feed-ration-tool rotation-step-down" title="${escapeHtml(t('rotMoveDown'))}" ${i === rot.steps.length - 1 ? 'disabled' : ''}><i class="fa-solid fa-arrow-down" aria-hidden="true"></i></button>
-                        <button type="button" class="feed-ration-tool feed-ration-tool--danger rotation-step-remove" title="${escapeHtml(t('delete'))}"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+                        <button type="button" class="feed-ration-tool rotation-step-up" title="${escapeHtml(t('rotMoveUp'))}" aria-label="${escapeHtml(t('rotMoveUp'))}" ${i === 0 ? 'disabled' : ''}><i class="fa-solid fa-arrow-up" aria-hidden="true"></i></button>
+                        <button type="button" class="feed-ration-tool rotation-step-down" title="${escapeHtml(t('rotMoveDown'))}" aria-label="${escapeHtml(t('rotMoveDown'))}" ${i === rot.steps.length - 1 ? 'disabled' : ''}><i class="fa-solid fa-arrow-down" aria-hidden="true"></i></button>
+                        <button type="button" class="feed-ration-tool feed-ration-tool--danger rotation-step-remove" title="${escapeHtml(t('delete'))}" aria-label="${escapeHtml(t('delete'))}"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
                     </td>
                 </tr>`).join('')}</tbody>
             </table>
