@@ -426,8 +426,10 @@ test('multiplayer: the settings tab and the guide explain it in every language',
             const html = document.getElementById('app-dialog-html');
             assert.strictEqual(html.querySelectorAll('.mp-guide-steps li').length, 16, lang);
             assert.strictEqual(html.querySelector('[data-mp-guide-panel="server"]').hidden, false);
-            html.querySelector('[data-mp-guide="host"]').click();
-            assert.strictEqual(html.querySelector('[data-mp-guide-panel="host"]').hidden, false);
+            assert.strictEqual(html.querySelectorAll('[data-mp-guide]').length, 3, 'Room · Folder · Server');
+            html.querySelector('[data-mp-guide="folder"]').click();
+            assert.strictEqual(html.querySelector('[data-mp-guide-panel="folder"]').hidden, false);
+            assert.strictEqual(html.querySelectorAll('[data-mp-guide-panel="folder"] .mp-guide-part').length, 2, 'host and players as steps inside');
             assert.ok(!/\bmp[A-Z]\w+/.test(html.textContent + box.textContent), 'no key shows in place of a text: ' + lang);
             document.getElementById('app-dialog-confirm').click();
             await done;
@@ -448,6 +450,24 @@ test('multiplayer: the tab acts at once, says what is missing first, and the hea
         const need = box.querySelector('.mp-needs-save');
         assert.ok(need && need.compareDocumentPosition(box.querySelector('#mp-room-create-btn')) & Node.DOCUMENT_POSITION_FOLLOWING, 'the note is above the buttons');
         assert.ok(box.querySelector('#mp-room-create-btn').disabled);
+        // Three ways as tiles, the room picked first; a tile shows only its details.
+        mpWayPicked = null;
+        mpRenderSettings({ ...farm, saveGamePath: 'C:/x/careerSavegame.xml', ftp: null });
+        const tiles = box.querySelectorAll('.mp-way');
+        assert.deepStrictEqual(Array.from(tiles, x => x.dataset.mpWay), ['room', 'folder', 'ftp']);
+        assert.strictEqual(box.querySelector('.mp-way[aria-pressed="true"]').dataset.mpWay, 'room');
+        const shown = () => Array.from(box.querySelectorAll('[data-mp-way-panel]')).filter(p => !p.hidden).map(p => p.dataset.mpWayPanel);
+        assert.deepStrictEqual(shown(), ['room']);
+        document.getElementById('mp-ftp-host').value = 'ftp.example.com';
+        box.querySelector('.mp-way[data-mp-way="ftp"]').click();
+        assert.deepStrictEqual(shown(), ['ftp']);
+        assert.ok(!box.querySelector('details.mp-ftp'), 'under its tile the FTP form is open, not folded');
+        box.querySelector('.mp-way[data-mp-way="folder"]').click();
+        assert.deepStrictEqual(shown(), ['folder']);
+        assert.ok(!box.querySelector('#mp-share-btn').disabled);
+        box.querySelector('.mp-way[data-mp-way="ftp"]').click();
+        assert.strictEqual(document.getElementById('mp-ftp-host').value, 'ftp.example.com', 'a switch keeps what was typed');
+        mpWayPicked = null;
         // The Multiplayer tab has no Save & import, only Close.
         showSettingsTab('multiplayer');
         assert.strictEqual(document.getElementById('save-settings-btn').hidden, true);

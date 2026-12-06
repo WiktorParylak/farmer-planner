@@ -382,3 +382,47 @@ test('rooms: room numbers, a blob for another path, and a full room', async () =
     for (let i = 0; i < 10; i++) await rooms.joinRoom(srv, host.room, 'wrong-password-' + i, {}).catch(() => {});
     await assert.rejects(rooms.joinRoom(srv, host.room, 'long-enough-1', {}), e => e.code === 'limit', 'too many wrong tries');
 });
+
+test('rooms: an invite pasted on Discord fills the join window, in any language', async () => {
+    for (const lang of APP_LANGUAGES) {
+        const text = TRANSLATIONS[lang].mpRoomInviteText.replace('{room}', 'K7M-2QX').replace('{name}', 'Solek: our farm').replace('{password}', 'kq7m-2fxa-p9wd');
+        assert.deepStrictEqual(mpRooms.parseInvite(text), { room: 'K7M2QX', password: 'kq7m-2fxa-p9wd' }, lang);
+    }
+    assert.deepStrictEqual(mpRooms.parseInvite('k7m-2qx'), { room: 'K7M2QX', password: '' }, 'a bare number');
+    assert.strictEqual(mpRooms.parseInvite('see you at 8: bring snacks'), null);
+    assert.strictEqual(mpRooms.parseInvite('room K0O-2QX'), null, '0 and O are not in room numbers');
+
+    const was = mpRoomClipboardText;
+    try {
+        mpRoomClipboardText = () => TRANSLATIONS.en.mpRoomInviteText.replace('{room}', 'K7M-2QX').replace('{name}', 'x').replace('{password}', 'kq7m-2fxa-p9wd');
+        let done = mpRoomJoinDialog();
+        await waitFor(dialogOpen, 'the join window');
+        assert.strictEqual(document.getElementById('mp-join-room').value, 'K7M-2QX');
+        assert.strictEqual(document.getElementById('mp-join-pass').value, 'kq7m-2fxa-p9wd');
+        assert.strictEqual(document.getElementById('mp-join-pasted').hidden, false, 'it says where the values came from');
+        const eye = document.getElementById('mp-join-pass-toggle');
+        eye.click();
+        assert.strictEqual(document.getElementById('mp-join-pass').type, 'text');
+        assert.strictEqual(eye.getAttribute('aria-pressed'), 'true');
+        eye.click();
+        assert.strictEqual(document.getElementById('mp-join-pass').type, 'password');
+        document.getElementById('app-dialog-cancel').click();
+        assert.strictEqual(await done, null);
+
+        mpRoomClipboardText = () => 'nothing to see';
+        done = mpRoomJoinDialog();
+        await waitFor(dialogOpen, 'the join window');
+        assert.strictEqual(document.getElementById('mp-join-room').value, '');
+        assert.strictEqual(document.getElementById('mp-join-pasted').hidden, true);
+        assert.ok(document.getElementById('mp-join-room').placeholder.includes('K7M-2QX'));
+        // The whole invite pasted into the number fills both fields.
+        const paste = new Event('paste', { bubbles: true, cancelable: true });
+        paste.clipboardData = { getData: () => TRANSLATIONS.pl.mpRoomInviteText.replace('{room}', 'ABC-DEF').replace('{name}', 'x').replace('{password}', 'tajne-haslo') };
+        document.getElementById('mp-join-room').dispatchEvent(paste);
+        assert.ok(paste.defaultPrevented);
+        assert.strictEqual(document.getElementById('mp-join-room').value, 'ABC-DEF');
+        assert.strictEqual(document.getElementById('mp-join-pass').value, 'tajne-haslo');
+        document.getElementById('app-dialog-cancel').click();
+        await done;
+    } finally { mpRoomClipboardText = was; }
+});

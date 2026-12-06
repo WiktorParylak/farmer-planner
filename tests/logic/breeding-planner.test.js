@@ -271,6 +271,8 @@ test('breeding planner: fattening in batches spreads the herd and the exchanges'
     assert.strictEqual(b.interval, 7.5);
     assert.deepStrictEqual(b.events.map(e => [e.at, e.batch, e.sell, e.buy]), [[0, 1, 0, 21], [8, 2, 0, 20], [15, 1, 21, 21], [23, 2, 20, 20]]);
     assert.strictEqual(b.events[2].cash, 21 * 2931 - 21 * 350);
+    assert.deepStrictEqual(b.events.map(e => e.balance), [-21 * 350, -41 * 350, -41 * 350 + 21 * 2931 - 21 * 350, -41 * 350 + 41 * 2931 - 41 * 350]);
+    assert.strictEqual(b.turn, 2, 'the first sale brings the batches into the plus');
     assert.strictEqual(breedPlanBatches({ purpose: 'fattening', batches: 1, heads: 40 }, w), null);
     assert.strictEqual(breedPlanBatches({ purpose: 'product', batches: 2, heads: 40 }, w), null);
     assert.strictEqual(breedPlanBatches({ purpose: 'fattening', batches: 4, heads: 40 }, { ...w, months: 2 }).n, 2, 'no more batches than months');
@@ -284,7 +286,10 @@ test('breeding planner: fattening in batches spreads the herd and the exchanges'
     const select = body.querySelector('.breed-plan-batches-select');
     select.value = '2';
     select.dispatchEvent(new Event('change', { bubbles: true }));
-    assert.ok(body.querySelectorAll('.breed-plan-batches li').length >= 2, 'the schedule');
+    assert.ok(body.querySelectorAll('.breed-plan-batches li').length >= 3, 'the schedule');
+    assert.ok(body.querySelector('.breed-plan-batches .breed-plan-balance'), 'a running balance');
+    assert.ok(!body.querySelector('.breed-plan-result .breed-plan-batches'), 'the schedule runs under the chart, not in the money column');
+    assert.ok(body.querySelector('.breed-plan-alt small') === null || body.querySelector('.breed-plan-alt small').textContent.includes(t('breedPlanAltDiff').replace('{diff}', '').trim()), 'the second figure says what it is');
     body.querySelector('.breed-plan-save').click();
     assert.strictEqual(getCurrentFarm().breedingPlans.find(p => p.subType === 'PIG_LANDRACE' && p.barnId === 'dev-pigbarn').batches, 2);
 });

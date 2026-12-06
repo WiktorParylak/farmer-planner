@@ -1170,13 +1170,22 @@ function rotationPlanHtml(farm) {
 // "In the game" tab (Realistic Crop Rotation): every field with what the mod
 // keeps for it — the crops in the game, the verdict on the planned crop, the
 // diseases and the legumes' nitrogen — from the last game save.
+// The mod's crops on a farmland, oldest first and the standing one last and
+// outlined, the way the timeline reads. Each arrow stays with the crop before
+// it, so a wrapped line ends on one and never starts with it.
+function rcrChainHtml(rot) {
+    const cell = (key, current) => {
+        const crop = key === RCR_FALLOW ? '' : (saveFruitToCropKey(key) || '');
+        return `<span class="rotation-cell${current ? ' is-current' : ''}${crop ? '' : ' is-empty'}" style="--crop-color:${rotationCropColor(crop)}"${current ? ` title="${escapeHtml(t('rcrLegendStanding'))}"` : ''}>${escapeHtml(rcrCropName(key))}</span>`;
+    };
+    const cells = [...rot.history].reverse().map(k => cell(k, false));
+    if (rot.active) cells.push(cell(rot.active, true));
+    return cells.map((c, i) => i < cells.length - 1 ? `<span class="rcr-step">${c}<i class="fa-solid fa-angle-right rcr-arrow" aria-hidden="true"></i></span>` : c).join('');
+}
+
 function rcrOverviewHtml(farm) {
     const fields = sortFieldsForDisplay((farm.fields || []).filter(f => (f.number || '').toString().trim()), '');
     const pct = v => Math.round(v * 100) + ' %';
-    const cropCell = (key, cls = '') => {
-        const crop = key === RCR_FALLOW ? '' : (saveFruitToCropKey(key) || '');
-        return `<span class="rotation-cell${cls}${crop ? '' : ' is-empty'}" style="--crop-color:${rotationCropColor(crop)}"${cls ? ` title="${escapeHtml(t('rcrLegendStanding'))}"` : ''}>${escapeHtml(rcrCropName(key))}</span>`;
-    };
     const count = { red: 0, yellow: 0, sick: 0, n: 0 };
     const rows = fields.map(field => {
         const idx = farm.fields.indexOf(field);
@@ -1185,11 +1194,7 @@ function rcrOverviewHtml(farm) {
         const game = data.map(d => {
             const head = multi ? `<span class="rcr-farmland">${escapeHtml(t('rcrFieldHead').replace('{id}', d.id))}</span>` : '';
             if (!d.rot) return `<div class="rcr-crops">${head}<span class="settings-hint">${t('rcrNoHistory')}</span></div>`;
-            const cells = [...d.rot.history].reverse().map(k => cropCell(k));
-            if (d.rot.active) cells.push(cropCell(d.rot.active, ' is-current'));
-            // An arrow stays with the crop after it, so a line never ends on one.
-            const steps = cells.map((c, i) => i ? `<span class="rcr-step"><i class="fa-solid fa-angle-right rcr-arrow" aria-hidden="true"></i>${c}</span>` : c);
-            return `<div class="rcr-crops">${head}${steps.join('') || '–'}</div>`;
+            return `<div class="rcr-crops">${head}${rcrChainHtml(d.rot) || '–'}</div>`;
         }).join('');
 
         const warns = rcrRotationWarnings(field, field.crop);

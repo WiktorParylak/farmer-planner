@@ -366,17 +366,54 @@ async function mpRoomStop(farm) {
 
 // --- Joining a room (new farm window) ------------------------------------------
 
+// The clipboard, replaceable in tests.
+let mpRoomClipboardText = () => require('electron').clipboard.readText();
+
+// Fills both fields from an invite; false when the text isn't one.
+function mpRoomFillInvite(text) {
+    const inv = mpRooms.parseInvite(text);
+    const room = document.getElementById('mp-join-room');
+    const pass = document.getElementById('mp-join-pass');
+    if (!inv || !room || !pass) return false;
+    room.value = mpRooms.formatRoom(inv.room);
+    if (inv.password) pass.value = inv.password;
+    const note = document.getElementById('mp-join-pasted');
+    if (note) note.hidden = false;
+    (inv.password ? room : pass).focus();
+    return true;
+}
+
 async function mpRoomJoinDialog() {
     const asked = showDialog({
         title: t('mpRoomJoinTitle'),
         bodyHtml: `<p>${escapeHtml(t('mpRoomJoinIntro'))}</p>
-            <label class="settings-field"><span>${escapeHtml(t('mpRoomNumberLabel'))}</span><input type="text" id="mp-join-room" maxlength="12" placeholder="K7M-2QX" spellcheck="false" autocomplete="off" class="mp-room-code-input"></label>
-            <label class="settings-field"><span>${escapeHtml(t('mpRoomPasswordLabel'))}</span><input type="password" id="mp-join-pass" maxlength="64" autocomplete="off"></label>
+            <p class="settings-hint mp-join-pasted" id="mp-join-pasted" role="status" hidden><i class="fa-solid fa-paste" aria-hidden="true"></i> ${escapeHtml(t('mpRoomInvitePasted'))}</p>
+            <label class="settings-field"><span>${escapeHtml(t('mpRoomNumberLabel'))}</span><input type="text" id="mp-join-room" maxlength="12" placeholder="${escapeHtml(t('mpRoomNumberPlaceholder'))}" spellcheck="false" autocomplete="off" class="mp-room-code-input"></label>
+            <label class="settings-field"><span>${escapeHtml(t('mpRoomPasswordLabel'))}</span><span class="mp-pass-wrap"><input type="password" id="mp-join-pass" maxlength="64" autocomplete="off"><button type="button" class="mp-pass-toggle" id="mp-join-pass-toggle" aria-pressed="false" aria-label="${escapeHtml(t('mpShowPassword'))}" title="${escapeHtml(t('mpShowPassword'))}"><i class="fa-solid fa-eye" aria-hidden="true"></i></button></span></label>
             <p class="settings-hint mp-room-privacy">${escapeHtml(t('mpRoomPrivacy'))}</p>`,
         confirmText: t('mpRoomJoinNext'), cancelText: t('cancel'), icon: 'fa-door-open'
     });
     const first = document.getElementById('mp-join-room');
-    if (first) first.focus();
+    const toggle = document.getElementById('mp-join-pass-toggle');
+    if (toggle) toggle.addEventListener('click', () => {
+        const pass = document.getElementById('mp-join-pass');
+        const show = pass.type === 'password';
+        pass.type = show ? 'text' : 'password';
+        toggle.setAttribute('aria-pressed', String(show));
+        toggle.querySelector('i').className = 'fa-solid ' + (show ? 'fa-eye-slash' : 'fa-eye');
+        const label = t(show ? 'mpHidePassword' : 'mpShowPassword');
+        toggle.title = label;
+        toggle.setAttribute('aria-label', label);
+    });
+    // The whole invite pasted into the number fills the password too.
+    if (first) first.addEventListener('paste', e => {
+        const text = e.clipboardData ? e.clipboardData.getData('text') : '';
+        if (!/\s/.test(text.trim()) && !/:/.test(text)) return;
+        if (mpRoomFillInvite(text)) e.preventDefault();
+    });
+    let clip = '';
+    try { clip = mpRoomClipboardText() || ''; } catch (e) { /* no clipboard: type it in */ }
+    if (!mpRoomFillInvite(clip) && first) first.focus();
     const ok = await asked;
     if (ok !== true) return null;
     return { room: mpDialogValue('mp-join-room'), password: mpDialogValue('mp-join-pass') };

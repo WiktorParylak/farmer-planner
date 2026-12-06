@@ -397,6 +397,12 @@ function tutInput(id, target, check, autoValue, extra) {
 }
 
 const tutViewActive = (view) => currentPlannerView === view;
+// The steps that show the timeline; elsewhere the tour keeps the plan a table.
+const TUT_TIMELINE_STEPS = ['c17', 'c18', 'c19', 'c20'];
+function tutTimelineStep() {
+    const step = tut.active && tut.mode === 'step' && tutCurrentStep();
+    return !!step && TUT_TIMELINE_STEPS.includes(step.id);
+}
 // A Livestock tab: the sidebar's Livestock item while another view is open, then the tab itself.
 const LIVESTOCK_TUT_TABS = { animals: 'overview', feedplan: 'feed', breednorms: 'breeds' };
 const hubOpen = (id, type) => LIVESTOCK_TUT_TABS[type]
@@ -477,7 +483,12 @@ const TUTORIAL_CHAPTERS = [
             tutInfo('c16', () => tqa('#fields-body .treatment-chip--fert')),
             tutInfo('c13', () => tqa('#fields-body .weeds-toggle')),
             tutInfo('c10', ['#total-ha-sum', '#sown-ha-sum']),
-            tutInfo('c15', '.sidebar-item--rotation')
+            tutInfo('c15', '.sidebar-item--rotation'),
+            // The timeline: also a place to edit the plan, then back to the table.
+            tutClick('c17', '#fields-view-switch button[data-view="timeline"]', () => getFieldsViewMode() === 'timeline'),
+            tutInfo('c18', () => tq('#fields-timeline .timeline-bar.is-editable') || tq('#fields-timeline .timeline-table')),
+            tutInfo('c19', () => tqa('#fields-timeline .timeline-add').slice(0, 3)),
+            tutClick('c20', '#fields-view-switch button[data-view="table"]', () => getFieldsViewMode() === 'table')
         ]
     },
     {

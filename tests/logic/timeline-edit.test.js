@@ -464,3 +464,55 @@ test('timeline edit: a click on an empty month offers the crops sown then, and t
         assert.ok(twin.title.includes(t('thFieldNo')), 'the tip names the field');
     } finally { tlLeaveTimeline(); }
 });
+
+test('timeline edit: the how-to folds away, the edit window sits beside its bar and is modal', async () => {
+    await tlScreenFarm();
+    try {
+        setSetting('timelineHelpHidden', 'false');
+        renderSeasonView();
+        const box = document.getElementById('fields-timeline');
+        assert.ok(box.querySelector('.timeline-edit-hint'), 'the how-to shows at first');
+        assert.ok(box.querySelector('.timeline-legend .timeline-swatch.is-manual .fa-hand'), 'set by hand: a hand, not only a shade');
+        box.querySelector('#timeline-help-hide').click();
+        assert.ok(!box.querySelector('.timeline-edit-hint'), 'gone after Got it');
+        assert.ok(box.querySelector('#timeline-help-show'), 'a ? in the legend brings it back');
+        box.querySelector('#timeline-help-show').click();
+        assert.ok(box.querySelector('.timeline-edit-hint'));
+
+        const bar = tlBarEl(0, 1);
+        assert.ok(bar.getAttribute('aria-label').includes(bar.title.split(' · ')[0]), 'a screen reader gets the whole description');
+        bar.click();
+        await wait(50);
+        const pop = document.getElementById('timeline-pop');
+        assert.strictEqual(pop.getAttribute('aria-modal'), 'true');
+        const p = pop.getBoundingClientRect(), b = bar.getBoundingClientRect();
+        const covers = p.left < b.right && p.right > b.left && p.top < b.bottom && p.bottom > b.top;
+        assert.ok(!covers, 'the window leaves its bar in view');
+    } finally { setSetting('timelineHelpHidden', 'false'); tlLeaveTimeline(); }
+});
+
+test('whats new: Show leads from an entry to the place in the open farm', async () => {
+    await freshFarm();
+    const was = readChangelogSections;
+    try {
+        readChangelogSections = () => [{ version: APP_VERSION, lines: ['**New**', '- **Plan on the timeline**: crops on a timeline.', '- **Earlier seasons showed only what was harvested**: fixed.', '- **Gra wieloosobowa przez pokoje**: pokoje.'] }];
+        setSetting('fieldsView', 'table');
+        fieldsViewMode = null;
+        const done = showWhatsNew(null);
+        const body = document.getElementById('whats-new-body');
+        const shows = body.querySelectorAll('.whats-new-show');
+        assert.strictEqual(shows.length, 2, 'only entries that lead somewhere, in either changelog language');
+        assert.ok(shows[0].textContent.includes(t('whatsNewShow')));
+        shows[0].click();
+        await done;
+        await wait(120);
+        assert.strictEqual(getFieldsViewMode(), 'timeline');
+        assert.strictEqual(document.getElementById('fields-timeline').hidden, false);
+    } finally {
+        readChangelogSections = was;
+        setSetting('fieldsView', 'table');
+        fieldsViewMode = null;
+        renderSeasonView();
+    }
+    assert.strictEqual(whatsNewShowTarget('Realistic Crop Rotation') === null, !RCR_DATA, 'the mod tab only with the mod');
+});

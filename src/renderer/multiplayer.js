@@ -591,6 +591,55 @@ if (mpBadgeEl) mpBadgeEl.addEventListener('click', () => {
 
 // --- Settings tab ------------------------------------------------------------
 
+// The way picked in the tab before anything is shared: 'room', 'folder', 'ftp'.
+let mpWayPicked = null;
+const MP_WAYS = [
+    { id: 'room', icon: 'fa-door-open', recommended: true },
+    { id: 'folder', icon: 'fa-folder-open' },
+    { id: 'ftp', icon: 'fa-server' }
+];
+
+// Nothing shared yet: three tiles, the details only under the one picked.
+// Every panel stays in the page (hidden), so a switch keeps what was typed.
+function mpWaysHtml(farm) {
+    const hasSave = !!(farm && farm.saveGamePath);
+    const way = mpWayPicked || (farm && farm.ftp && farm.ftp.host ? 'ftp' : 'room');
+    const needsSave = hasSave ? '' : `<p class="settings-hint mp-needs-save"><i class="fa-solid fa-circle-info" aria-hidden="true"></i> ${escapeHtml(t('mpShareNeedsSave'))}
+        <button type="button" class="gen-link-btn" id="mp-goto-save">${escapeHtml(t('mpGotoSaveTab'))}</button></p>`;
+    const guide = `<button type="button" class="settings-btn mp-btn-quiet" id="mp-guide-btn"><i class="fa-solid fa-circle-question" aria-hidden="true"></i> ${escapeHtml(t('mpGuideBtn'))}</button>`;
+    const panels = {
+        room: `<p class="settings-hint">${escapeHtml(t('mpIntro'))}</p>${needsSave}
+            <div class="mp-actions">
+                <button type="button" class="settings-btn" id="mp-room-create-btn" ${hasSave ? '' : 'disabled'}><i class="fa-solid fa-door-open" aria-hidden="true"></i> ${escapeHtml(t('mpRoomCreateBtn'))}</button>
+                ${guide}
+            </div>`,
+        folder: `<p class="settings-hint">${escapeHtml(t('mpFolderIntro'))}</p>${needsSave}
+            <div class="mp-actions">
+                <button type="button" class="settings-btn" id="mp-share-btn" ${hasSave ? '' : 'disabled'}><i class="fa-solid fa-folder-open" aria-hidden="true"></i> ${escapeHtml(t('mpShareBtn'))}</button>
+            </div>`,
+        ftp: mpFtpSettingsHtml(farm, true)
+    };
+    const tiles = MP_WAYS.map(w => `<button type="button" class="feed-ration-tile mp-way${w.id === way ? ' feed-ration-tile--active' : ''}" data-mp-way="${w.id}" aria-pressed="${w.id === way}">
+            <i class="fa-solid ${w.icon}" aria-hidden="true"></i>
+            <span class="mp-way-name">${escapeHtml(t('mpWay_' + w.id))}${w.recommended ? ` <span class="mp-way-badge">${escapeHtml(t('mpWayRecommended'))}</span>` : ''}</span>
+            <small>${escapeHtml(t('mpWayHint_' + w.id))}</small></button>`).join('');
+    return `<p class="settings-hint mp-ways-intro">${escapeHtml(t('mpWaysIntro'))}</p>
+        <div class="mp-ways" role="group" aria-label="${escapeHtml(t('mpWaysIntro'))}">${tiles}</div>
+        ${MP_WAYS.map(w => `<div class="mp-way-panel" data-mp-way-panel="${w.id}"${w.id === way ? '' : ' hidden'}>${panels[w.id]}</div>`).join('')}`;
+}
+
+function mpPickWay(id) {
+    mpWayPicked = id;
+    const box = document.getElementById('mp-settings');
+    if (!box) return;
+    box.querySelectorAll('[data-mp-way]').forEach(b => {
+        const on = b.dataset.mpWay === id;
+        b.classList.toggle('feed-ration-tile--active', on);
+        b.setAttribute('aria-pressed', String(on));
+    });
+    box.querySelectorAll('[data-mp-way-panel]').forEach(p => { p.hidden = p.dataset.mpWayPanel !== id; });
+}
+
 function mpRenderSettings(farm) {
     const box = document.getElementById('mp-settings');
     if (!box) return;
@@ -601,17 +650,8 @@ function mpRenderSettings(farm) {
         <small class="settings-hint">${escapeHtml(t('mpPlayerNameHint'))}</small></label>`;
     let share;
     if (!role) {
-        share = `<p class="settings-hint">${escapeHtml(t('mpIntro'))}</p>
-            ${farm && farm.saveGamePath ? '' : `<p class="settings-hint mp-needs-save"><i class="fa-solid fa-circle-info" aria-hidden="true"></i> ${escapeHtml(t('mpShareNeedsSave'))}
-                <button type="button" class="gen-link-btn" id="mp-goto-save">${escapeHtml(t('mpGotoSaveTab'))}</button></p>`}
-            <div class="mp-actions">
-                <button type="button" class="settings-btn" id="mp-room-create-btn" ${farm && farm.saveGamePath ? '' : 'disabled'}><i class="fa-solid fa-door-open" aria-hidden="true"></i> ${escapeHtml(t('mpRoomCreateBtn'))}</button>
-                <button type="button" class="settings-btn mp-btn-quiet" id="mp-guide-btn"><i class="fa-solid fa-circle-question" aria-hidden="true"></i> ${escapeHtml(t('mpGuideBtn'))}</button>
-            </div>
-            <p class="settings-hint mp-folder-alt">${escapeHtml(t('mpFolderIntro'))}</p>
-            <div class="mp-actions">
-                <button type="button" class="settings-btn mp-btn-quiet" id="mp-share-btn" ${farm && farm.saveGamePath ? '' : 'disabled'}><i class="fa-solid fa-folder-open" aria-hidden="true"></i> ${escapeHtml(t('mpShareBtn'))}</button>
-            </div>`;
+        box.innerHTML = `${mpWaysHtml(farm)}${nameRow}`;
+        return;
     } else if (farm.room) {
         share = mpRoomSettingsHtml(farm, role, s);
     } else {
@@ -748,6 +788,8 @@ if (mpSettingsBox) {
         const farm = getCurrentFarm();
         if (!farm) return;
         if (mpRoomSettingsClick(e, farm)) return;
+        const way = e.target.closest('[data-mp-way]');
+        if (way) { mpPickWay(way.dataset.mpWay); return; }
         if (e.target.closest('#mp-share-btn')) mpStartSharing(farm);
         else if (e.target.closest('#mp-takeover-btn')) mpTakeOver(farm);
         else if (e.target.closest('#mp-unshare-btn')) mpStopSharing(farm);
@@ -854,16 +896,20 @@ async function mpAfterJoin(farmId) {
 function mpShowGuide(tab = 'room') {
     const tabs = [
         { id: 'room', icon: 'fa-door-open', title: t('mpGuideRoomTab'), steps: ['mpGuideRoom1', 'mpGuideRoom2', 'mpGuideRoom3', 'mpGuideRoom4'], note: 'mpGuideRoomNote' },
-        { id: 'host', icon: 'fa-folder-open', title: t('mpGuideHostTab'), steps: ['mpGuideHost1', 'mpGuideHost2', 'mpGuideHost3', 'mpGuideHost4'], note: 'mpGuideHostNote' },
-        { id: 'player', icon: 'fa-user-group', title: t('mpGuidePlayerTab'), steps: ['mpGuidePlayer1', 'mpGuidePlayer2', 'mpGuidePlayer3', 'mpGuidePlayer4'], note: 'mpGuidePlayerNote' },
+        { id: 'folder', icon: 'fa-folder-open', title: t('mpGuideFolderTab'), parts: [
+            { title: t('mpGuideFolderHost'), steps: ['mpGuideHost1', 'mpGuideHost2', 'mpGuideHost3', 'mpGuideHost4'], note: 'mpGuideHostNote' },
+            { title: t('mpGuideFolderPlayers'), steps: ['mpGuidePlayer1', 'mpGuidePlayer2', 'mpGuidePlayer3', 'mpGuidePlayer4'], note: 'mpGuidePlayerNote' }
+        ] },
         { id: 'server', icon: 'fa-server', title: t('mpGuideServerTab'), steps: ['mpGuideServer1', 'mpGuideServer2', 'mpGuideServer3', 'mpGuideServer4'], note: 'mpGuideServerNote' }
     ];
+    if (tab === 'host' || tab === 'player') tab = 'folder';
+    const part = p => `${p.title ? `<h5 class="mp-guide-part">${escapeHtml(p.title)}</h5>` : ''}<ol class="mp-guide-steps">${p.steps.map(k => `<li>${escapeHtml(t(k))}</li>`).join('')}</ol>
+            <p class="settings-hint">${escapeHtml(t(p.note))}</p>`;
     const faq = ['mpFaqStale', 'mpFaqTurns', 'mpFaqConflict', 'mpFaqSeparate', 'mpFaqLive', 'mpFaqSafe'];
     const html = `<p>${escapeHtml(t('mpGuideIntro'))}</p>
         <div class="mp-guide-tabs" role="tablist">${tabs.map(x => `<button type="button" class="settings-tab${x.id === tab ? ' is-active' : ''}" data-mp-guide="${x.id}"><i class="fa-solid ${x.icon}" aria-hidden="true"></i> ${escapeHtml(x.title)}</button>`).join('')}</div>
         ${tabs.map(x => `<section class="mp-guide-panel" data-mp-guide-panel="${x.id}" ${x.id === tab ? '' : 'hidden'}>
-            <ol class="mp-guide-steps">${x.steps.map(k => `<li>${escapeHtml(t(k))}</li>`).join('')}</ol>
-            <p class="settings-hint">${escapeHtml(t(x.note))}</p></section>`).join('')}
+            ${(x.parts || [x]).map(part).join('')}</section>`).join('')}
         <h4 class="mp-guide-faq-title">${escapeHtml(t('mpFaqTitle'))}</h4>
         ${faq.map(k => `<details class="mp-guide-faq"><summary>${escapeHtml(t(k + 'Q'))}</summary><p>${escapeHtml(t(k + 'A'))}</p></details>`).join('')}`;
     const done = showDialog({ title: t('mpGuideTitle'), bodyHtml: html, confirmText: t('close'), icon: 'fa-people-group' });
@@ -972,12 +1018,14 @@ async function mpFtpFetchNow(farm, { quiet = false } = {}) {
     }
 }
 
-function mpFtpSettingsHtml(farm) {
+// bare: under its tile, open and without the fold.
+function mpFtpSettingsHtml(farm, bare = false) {
     const f = (farm && farm.ftp) || {};
     const s = (farm && mpStatus[farm.id]) || {};
     const field = (id, label, value, type = 'text', extra = '') => `<label class="settings-field"><span>${escapeHtml(t(label))}</span><input type="${type}" id="${id}" value="${escapeHtml(value == null ? '' : String(value))}" ${extra}></label>`;
-    return `<details class="mp-ftp" ${f.host ? 'open' : ''}>
-        <summary><i class="fa-solid fa-server" aria-hidden="true"></i> ${escapeHtml(t('mpFtpTitle'))}</summary>
+    const tag = bare ? 'div' : 'details';
+    return `<${tag} class="mp-ftp${bare ? ' is-bare' : ''}" ${f.host && !bare ? 'open' : ''}>
+        ${bare ? '' : `<summary><i class="fa-solid fa-server" aria-hidden="true"></i> ${escapeHtml(t('mpFtpTitle'))}</summary>`}
         <p class="settings-hint">${escapeHtml(t('mpFtpIntro'))}</p>
         <div class="settings-grid">
             ${field('mp-ftp-host', 'mpFtpHost', f.host, 'text', 'placeholder="ftp.example.com" spellcheck="false"')}
@@ -997,7 +1045,7 @@ function mpFtpSettingsHtml(farm) {
         </div>
         ${f.host ? `<p class="settings-hint">${escapeHtml(s.ftpAt ? t('mpHintFtp').replace('{ago}', mpAgo(s.ftpAt)) : t('mpFtpNotYet'))}</p>` : ''}
         <p class="settings-hint">${escapeHtml(t('mpFtpPrivacy'))}</p>
-    </details>`;
+    </${tag}>`;
 }
 
 function mpFtpFormValues() {

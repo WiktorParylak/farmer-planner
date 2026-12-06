@@ -7616,6 +7616,29 @@ function whatsNewVersionLabel(version, hotfix) {
     return hotfix ? t('whatsNewHotfix').replace('{v}', version) : version;
 }
 
+// Entries of the What's new window that lead somewhere, by their bold title
+// (the English or the Polish changelog). Only with a farm open.
+const WHATS_NEW_SHOW = [
+    { title: /^(Plan on the timeline|Plan na osi czasu)$/, go: () => {
+        fieldsViewMode = 'timeline';
+        setSetting('fieldsView', 'timeline');
+        showPlannerView('plan');
+        renderSeasonView();
+    } },
+    { title: /^(Multiplayer through rooms|Or through a shared folder|Rented server over FTP|Taking turns|Gra wieloosobowa przez pokoje|Albo przez wspólny folder|Wynajęty serwer przez FTP|Gra na zmianę)$/, go: () => {
+        settingsBtn.click();
+        showSettingsTab('multiplayer');
+    } },
+    { title: /^(Guide to playing together|Przewodnik po grze w kilka osób)$/, go: () => mpShowGuide() },
+    { title: /^Realistic Crop Rotation$/, when: () => !!RCR_DATA, go: () => openRotationView('game') },
+    { title: /^(Fattening in batches|Keep at least|Tucz w turach|Trzymaj min\.)$/, go: () => openLivestockTab('breeds') }
+];
+
+function whatsNewShowTarget(title) {
+    if (!getCurrentFarm()) return null;
+    return WHATS_NEW_SHOW.find(x => x.title.test(title) && (!x.when || x.when())) || null;
+}
+
 function showWhatsNew(since) {
     const modal = document.getElementById('whats-new-modal');
     const sections = whatsNewSections(since);
@@ -7628,6 +7651,13 @@ function showWhatsNew(since) {
     const body = document.getElementById('whats-new-body');
     body.innerHTML = sections.map(s => (sections.length > 1 ? `<h4>${escapeHtml(whatsNewVersionLabel(s.version, s.hotfix))}</h4>` : '') + changelogHtml(s.lines)).join('');
     body.scrollTop = 0;
+    const targets = [];
+    body.querySelectorAll(':scope > ul > li > strong:first-child').forEach(strong => {
+        const target = whatsNewShowTarget(strong.textContent.trim());
+        if (!target) return;
+        strong.insertAdjacentHTML('afterend', ` <button type="button" class="gen-link-btn whats-new-show" data-show="${targets.length}"><i class="fa-solid fa-arrow-right" aria-hidden="true"></i> ${escapeHtml(t('whatsNewShow'))}</button>`);
+        targets.push(target);
+    });
 
     const okBtn = document.getElementById('whats-new-ok');
     const webBtn = document.getElementById('whats-new-web');
@@ -7636,11 +7666,20 @@ function showWhatsNew(since) {
             closeModal(modal);
             okBtn.removeEventListener('click', finish);
             webBtn.removeEventListener('click', onWeb);
+            body.removeEventListener('click', onShow);
             modal.removeEventListener('mousedown', onBackdrop);
             document.removeEventListener('keydown', onKey, true);
             resolve(true);
         };
         const onWeb = () => ipcRenderer.invoke('open-release-page', APP_VERSION, currentLang);
+        const onShow = e => {
+            const btn = e.target.closest('.whats-new-show');
+            if (!btn) return;
+            const target = targets[+btn.dataset.show];
+            finish();
+            setTimeout(() => target.go(), 50);
+        };
+        body.addEventListener('click', onShow);
         const onBackdrop = e => { if (e.target === modal) finish(); };
         const onKey = e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(); } };
         okBtn.addEventListener('click', finish);

@@ -17,7 +17,8 @@ function getFieldsViewMode() {
 
 function timelineIsShown() {
     if (isEditMode) return false;
-    if (typeof tut !== 'undefined' && tut.active) return false;
+    // The tour points at the table, except in its steps about the timeline.
+    if (typeof tut !== 'undefined' && tut.active && !(typeof tutTimelineStep === 'function' && tutTimelineStep())) return false;
     return getFieldsViewMode() === 'timeline';
 }
 
@@ -201,6 +202,12 @@ function timelinePlanBars(farm, field, months, nowPos, currentMonth, isPastSeaso
     return bars.filter(b => b.to > b.from && b.from < months);
 }
 
+// The how-to under the legend, until the player says they've got it; the ?
+// in the legend brings it back.
+function timelineHelpHidden() {
+    return String(getSetting('timelineHelpHidden')) === 'true';
+}
+
 // kind: 'edit' (moved and set here), 'open' (opens the field) or 'static'.
 function timelineBarHtml(bar, cls, label, title, idx, kind, months) {
     const from = Math.max(bar.from, 0), to = Math.min(bar.to, months);
@@ -224,10 +231,11 @@ function timelineBarHtml(bar, cls, label, title, idx, kind, months) {
         : '';
     if (kind === 'edit') {
         const drag = bar.lane !== 1 && !bar.fallow && !bar.grass ? ' data-draggable="1"' : '';
-        return windowHtml + `<button type="button" class="${classes.join(' ')}" data-idx="${idx}" data-step="${bar.step}" data-lane="${bar.lane || 0}"${drag} style="${style}" title="${escapeHtml(title + ' · ' + t('timelineEditHint'))}">${inner}</button>`;
+        const full = escapeHtml(title + ' · ' + t('timelineEditHint'));
+        return windowHtml + `<button type="button" class="${classes.join(' ')}" data-idx="${idx}" data-step="${bar.step}" data-lane="${bar.lane || 0}"${drag} style="${style}" title="${full}" aria-label="${full}">${inner}</button>`;
     }
     return windowHtml + (kind === 'open'
-        ? `<button type="button" class="${classes.join(' ')} field-open" data-idx="${idx}" style="${style}" title="${escapeHtml(title)}">${inner}</button>`
+        ? `<button type="button" class="${classes.join(' ')} field-open" data-idx="${idx}" style="${style}" title="${escapeHtml(title)}" aria-label="${escapeHtml(title)}">${inner}</button>`
         : `<span class="${classes.join(' ')}" style="${style}" title="${escapeHtml(title)}">${inner}</span>`);
 }
 
@@ -383,10 +391,11 @@ function renderFieldsTimeline(fields) {
             <span class="timeline-legend-item"><span class="timeline-cut is-done timeline-cut--legend"></span>${escapeHtml(t('timelineLegendCut'))}</span>
             <span class="timeline-legend-item"><span class="timeline-swatch is-harvest"></span>${escapeHtml(t('timelineLegendHarvest'))}</span>
             ${isPastSeason ? '' : swatch('is-planned is-projected', 'rotProjected')}
-            ${isPastSeason ? '' : swatch('is-planned is-projected is-manual', 'timelineManual')}
+            ${isPastSeason ? '' : `<span class="timeline-legend-item"><span class="timeline-swatch is-planned is-projected is-manual"><i class="fa-solid fa-hand" aria-hidden="true"></i></span>${escapeHtml(t('timelineManual'))}</span>`}
             ${isPastSeason ? '' : swatch('is-fallow', 'rotFallow')}
+            ${isPastSeason || !timelineHelpHidden() ? '' : `<button type="button" class="timeline-legend-help" id="timeline-help-show" title="${escapeHtml(t('timelineEditIntro'))}" aria-label="${escapeHtml(t('timelineHelpShow'))}"><i class="fa-solid fa-circle-question" aria-hidden="true"></i></button>`}
         </div>
-        ${isPastSeason ? '' : `<p class="timeline-edit-hint">${escapeHtml(t('timelineEditIntro'))}</p>`}
+        ${isPastSeason || timelineHelpHidden() ? '' : `<p class="timeline-edit-hint">${escapeHtml(t('timelineEditIntro'))} <button type="button" class="gen-link-btn" id="timeline-help-hide">${escapeHtml(t('timelineHelpHide'))}</button></p>`}
         <p class="timeline-drag-hint" aria-live="polite"></p>`;
     box.querySelector('.timeline-scroll').scrollLeft = scrollLeft;
 }
@@ -535,6 +544,14 @@ if (timelineAheadSwitchEl) timelineAheadSwitchEl.addEventListener('click', e => 
         try { setSetting('timelineAhead', btn.dataset.ahead); } catch (err) { /* ignore */ }
         renderSeasonView();
     }, ahead < timelineAheadYears());
+});
+
+const timelineBoxEl = document.getElementById('fields-timeline');
+if (timelineBoxEl) timelineBoxEl.addEventListener('click', e => {
+    const hide = e.target.closest('#timeline-help-hide'), show = e.target.closest('#timeline-help-show');
+    if (!hide && !show) return;
+    setSetting('timelineHelpHidden', hide ? 'true' : 'false');
+    renderSeasonView();
 });
 
 const fieldsViewSwitchEl = document.getElementById('fields-view-switch');

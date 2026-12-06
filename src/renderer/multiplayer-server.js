@@ -46,6 +46,22 @@ function formatRoom(room) {
     return room ? room.slice(0, 3) + '-' + room.slice(3) : '';
 }
 
+// The invite as the host's app copies it, in any of its languages ("… room
+// K7M-2QX (name), password: abcd-efgh-jkmn. Join in …"), pasted on Discord and
+// copied back. -> { room, password } or null when the text holds no room number.
+function parseInvite(text) {
+    const s = String(text || '').slice(0, 2000);
+    const code = s.match(/(?:^|[^A-Za-z0-9])([A-Za-z2-9]{3}-[A-Za-z2-9]{3})(?![A-Za-z0-9])/);
+    const room = code && normalizeRoom(code[1]);
+    if (!room) return null;
+    const after = s.slice(code.index + code[0].length);
+    // After the word for password, up to the full stop that ends the sentence;
+    // without the word, after the last colon.
+    const pass = after.match(/(?:password|hasło|passwort)\s*:\s*(.+?)(?:\.\s+\S[^]*|\.?\s*)$/i)
+        || after.match(/:\s*(\S+?)\.?(?:\s|$)/);
+    return { room, password: pass ? pass[1].trim() : '' };
+}
+
 // --- Errors --------------------------------------------------------------------
 // code: 'removed' (token revoked or room gone), 'password', 'noroom', 'full',
 // 'limit', 'size', 'host', 'disabled', 'conflict', 'badroom', 'badblob', 'http'.
@@ -353,7 +369,7 @@ async function mirrorStep(dir, client, roomKey) {
 
 module.exports = {
     ROOM_FORMAT, ROOM_API, ROOM_ALPHABET, ROOM_PASSWORD_MIN, ROOM_ONLINE_MS, MIRROR_STATE,
-    RoomError, checkAnswer, normalizeRoom, formatRoom,
+    RoomError, checkAnswer, normalizeRoom, formatRoom, parseInvite,
     sealJson, unsealJson, derivePassword, wrapKey, unwrapKey, fileKey, encryptFile, decryptFile,
     isMirrorRel, isMarker, roomClient, createRoom, joinRoom, changePassword, readMembers, mirrorStep
 };

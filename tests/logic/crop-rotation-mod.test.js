@@ -138,6 +138,30 @@ test('crop rotation mod: warnings, field window and fertilization plan on the te
     document.getElementById('field-modal').style.display = 'none';
 });
 
+test('crop rotation mod: the field window and the In the game tab read the history the same way', async () => {
+    const farm = await freshFarm();
+    const field = farm.fields.find(f => f.number === '2');
+    const rot = rcrFieldData(field)[0].rot;
+    const names = root => Array.from(root.querySelectorAll('.rcr-crops .rotation-cell')).map(c => c.textContent);
+    const expected = [...rot.history].reverse().concat(rot.active ? [rot.active] : []).map(rcrCropName);
+
+    openFieldModal(farm.fields.indexOf(field));
+    await wait(100);
+    const modal = document.getElementById('field-modal-body');
+    assert.deepStrictEqual(names(modal), expected, 'oldest first, the standing crop last');
+    const last = modal.querySelector('.rcr-crops .rotation-cell:last-child');
+    assert.ok(last.classList.contains('is-current') && last.title === t('rcrLegendStanding'));
+    assert.ok(!modal.querySelector('.rcr-crops .details-category-value'), 'chips, not the big mono value');
+    document.getElementById('field-modal').style.display = 'none';
+
+    const tab = document.createElement('div');
+    tab.innerHTML = rcrChainHtml(rot);
+    assert.deepStrictEqual(Array.from(tab.querySelectorAll('.rotation-cell')).map(c => c.textContent), expected);
+    // Each arrow follows its crop, so a wrapped line never starts with one.
+    tab.querySelectorAll('.rcr-step').forEach(s => assert.ok(s.lastElementChild.classList.contains('rcr-arrow')));
+    assert.ok(!tab.lastElementChild.classList.contains('rcr-step'), 'no arrow after the last crop');
+});
+
 test('crop rotation mod: the test farm shows every case on its fields', async () => {
     const farm = await freshFarm();
     const levels = {};

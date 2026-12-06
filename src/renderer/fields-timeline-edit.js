@@ -203,6 +203,7 @@ function openTimelinePop(idx, anchor, { step = null, season = 0, month = '' } = 
     pop.className = 'timeline-pop';
     pop.setAttribute('role', 'dialog');
     pop.setAttribute('aria-labelledby', 'timeline-pop-title');
+    pop.setAttribute('aria-modal', 'true');
     document.body.appendChild(pop);
     renderTimelinePop();
     timelinePositionPop(pop, anchor);
@@ -213,9 +214,18 @@ function openTimelinePop(idx, anchor, { step = null, season = 0, month = '' } = 
 function timelinePositionPop(pop, anchor) {
     const r = anchor && anchor.isConnected ? anchor.getBoundingClientRect() : { left: 80, right: 80, top: 80, bottom: 80 };
     const w = pop.offsetWidth, h = pop.offsetHeight;
-    const left = Math.min(Math.max(8, r.left), window.innerWidth - w - 8);
-    let top = r.bottom + 6;
-    if (top + h > window.innerHeight - 8) top = Math.max(8, r.top - h - 6);
+    const vw = window.innerWidth, vh = window.innerHeight;
+    // Beside the bar, so its row and the rows around stay in view; below or
+    // above it only when neither side has room.
+    const besideTop = Math.min(Math.max(8, r.top - 12), vh - h - 8);
+    let left, top;
+    if (r.right + 8 + w <= vw - 8) { left = r.right + 8; top = besideTop; }
+    else if (r.left - 8 - w >= 8) { left = r.left - 8 - w; top = besideTop; }
+    else {
+        left = Math.min(Math.max(8, r.left), vw - w - 8);
+        top = r.bottom + 6;
+        if (top + h > vh - 8) top = Math.max(8, r.top - h - 6);
+    }
     pop.style.left = `${left}px`;
     pop.style.top = `${top}px`;
 }

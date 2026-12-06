@@ -452,8 +452,13 @@ function breedPlanChartHtml(ctx, st, best, maxAge) {
         + `<line class="breed-plan-handle breed-plan-handle--sell" x1="${x(st.sellAge).toFixed(1)}" x2="${x(st.sellAge).toFixed(1)}" y1="0" y2="${H}"/>`;
     const ticks = [];
     for (let a = 0; a <= maxAge; a += step) ticks.push(`<span style="left:${(x(a) / W * 100).toFixed(2)}%">${a}</span>`);
+    // A flag near an edge hangs inward from its line, so its text isn't cut off.
     const flags = [['buy', st.buyAge, t('breedPlanBuyAt')], ['sell', st.sellAge, t('breedPlanSellAt')]]
-        .map(([k, a, label]) => `<span class="breed-plan-flag breed-plan-flag--${k}" style="left:${(x(a) / W * 100).toFixed(2)}%">${escapeHtml(label.replace('{age}', a))}</span>`).join('');
+        .map(([k, a, label]) => {
+            const left = x(a) / W * 100;
+            const side = left < 12 ? ' is-start' : (left > 88 ? ' is-end' : '');
+            return `<span class="breed-plan-flag breed-plan-flag--${k}${side}" style="left:${left.toFixed(2)}%">${escapeHtml(label.replace('{age}', a))}</span>`;
+        }).join('');
     const legend = lines.filter(l => l.curve && l.curve.length).map(l => `<span class="breed-curve-key ${l.cls}">${escapeHtml(l.label)}</span>`).join('');
     return `<figure class="breed-curve-wrap breed-plan-chart">
         <div class="breed-plan-flags" aria-hidden="true">${flags}</div>
@@ -596,7 +601,7 @@ function breedPlanAltHtml(ctx, alternatives, st, w) {
         const diff = mine !== null ? breedPlanGoalAmount(a, st, w.months) - mine : null;
         return `<button type="button" class="breed-plan-alt" data-buy="${a.buyAge}" data-sell="${a.sellAge}">
             <span>${escapeHtml(t('breedPlanAltWindow').replace('{buy}', a.buyAge).replace('{sell}', a.sellAge))}</span>
-            <b>${cycle}</b>${diff !== null ? `<small title="${escapeHtml(t('breedPlanAltDiffHint').replace('{months}', w.months))}">${breedPlanSigned(ctx, st, diff)}</small>` : ''}</button>`;
+            <b>${cycle}</b>${diff !== null ? `<small title="${escapeHtml(t('breedPlanAltDiffHint').replace('{months}', w.months))}">${escapeHtml(t('breedPlanAltDiff')).replace('{diff}', breedPlanSigned(ctx, st, diff))}</small>` : ''}</button>`;
     }).join('');
     return `<div class="breed-plan-alts"><h5>${t('breedPlanAlternatives')}</h5><div class="breed-plan-alt-row">${items}</div></div>`;
 }
@@ -614,7 +619,7 @@ function breedPlanHerdHtml(ctx, st, w) {
     return `<div class="breed-plan-herd">
         <h5>${t('breedPlanHerdTitle').replace('{n}', st.heads.toLocaleString(FIN_LOCALE()))}</h5>
         <dl>${lines.map(([k, v]) => `<div><dt>${escapeHtml(k)}</dt><dd>${v}</dd></div>`).join('')}</dl>
-    </div>${breedPlanBatchesHtml(ctx, st, w)}`;
+    </div>`;
 }
 
 // Fattening in batches: the herd split into groups bought one after another,
@@ -637,7 +642,15 @@ function breedPlanBatches(st, w, span = BREED_PLAN_BATCH_SPAN) {
         }
     }
     events.sort((a, b) => a.at - b.at || a.batch - b.batch);
-    return { n, sizes, interval: w.months / n, events };
+    // The money so far after each exchange, and the first one that leaves it
+    // above zero after the purchases (-1 when the span never gets there).
+    let balance = 0, turn = -1;
+    events.forEach((e, i) => {
+        const before = balance;
+        e.balance = balance += e.cash;
+        if (turn < 0 && before < 0 && balance >= 0) turn = i;
+    });
+    return { n, sizes, interval: w.months / n, events, turn };
 }
 
 function breedPlanBatchesHtml(ctx, st, w) {
@@ -649,17 +662,19 @@ function breedPlanBatchesHtml(ctx, st, w) {
         return monthIdx >= 0 ? `${timelineMonthName(ALL_MONTHS[(monthIdx + at) % 12])} · ${rel}` : rel;
     };
     const heads = n => n.toLocaleString(FIN_LOCALE());
-    const rows = b.events.map(e => {
+    const rows = b.events.map((e, i) => {
         const buy = t('breedPlanBatchBuy').replace('{n}', heads(e.buy)).replace('{age}', w.buyAge);
         const what = e.sell ? t('breedPlanBatchSell').replace('{n}', heads(e.sell)).replace('{age}', w.sellAge) + ', ' + buy.charAt(0).toLowerCase() + buy.slice(1) : buy;
-        return `<li><span>${escapeHtml(when(e.at))}<small>${escapeHtml(t('breedPlanBatchN').replace('{n}', e.batch))} · ${escapeHtml(what)}</small></span><b class="${e.cash < 0 ? 'is-negative' : ''}">${breedPlanMoney(e.cash)}</b></li>`;
+        const turn = i === b.turn;
+        return `<li${turn ? ` class="is-turn" title="${escapeHtml(t('breedPlanBatchTurn'))}"` : ''}><span>${escapeHtml(when(e.at))}<small>${escapeHtml(t('breedPlanBatchN').replace('{n}', e.batch))} · ${escapeHtml(what)}</small></span><b class="${e.cash < 0 ? 'is-negative' : ''}">${breedPlanMoney(e.cash)}</b><b class="breed-plan-balance ${e.balance < 0 ? 'is-negative' : ''}">${turn ? '<i class="fa-solid fa-arrow-trend-up" aria-hidden="true"></i> ' : ''}${breedPlanMoney(e.balance)}</b></li>`;
     }).join('');
+    const head = `<li class="breed-plan-batches-head" aria-hidden="true"><span>${t('breedPlanBatchWhen')}</span><span>${t('breedPlanBatchCash')}</span><span>${t('breedPlanBatchBalance')}</span></li>`;
     const sizes = [...new Set(b.sizes)].map(heads).join('–');
     const every = breedPlanNum(Math.round(b.interval * 10) / 10);
     return `<div class="breed-plan-batches">
         <h5>${t('breedPlanBatchesTitle').replace('{n}', b.n)}</h5>
         <p class="breed-plan-batches-note">${escapeHtml(t('breedPlanBatchesNote').replace('{size}', sizes).replace('{months}', every))}</p>
-        <ul>${rows}</ul>
+        <ul>${head}${rows}</ul>
     </div>`;
 }
 
@@ -754,6 +769,7 @@ function breedPlanLiveHtml(ctx, st, opt) {
             <div class="breed-plan-chart-col">${breedPlanChartHtml(ctx, st, opt.best, opt.maxAge)}${breedPlanAltHtml(ctx, opt.alternatives, st, w)}</div>
             <div class="breed-plan-result">${breedPlanCardsHtml(ctx, st, w)}${breedPlanHerdHtml(ctx, st, w)}</div>
         </div>
+        ${breedPlanBatchesHtml(ctx, st, w)}
         <details class="breed-plan-fold" data-setting="breedPlanSourcesOpen"${open ? ' open' : ''}>
             <summary>${t('breedPlanSourcesFold')}</summary>
             ${breedPlanSourcesHtml(ctx)}

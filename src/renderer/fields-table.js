@@ -762,15 +762,14 @@ function fieldRcrHtml(field) {
     };
     return data.map(d => {
         const vis = rcrVisibleDisease(RCR_DATA.config, d.disease);
-        const crops = d.rot ? [d.rot.active ? `<strong>${escapeHtml(rcrCropName(d.rot.active))}</strong> (${t('rcrNow')})` : '', ...d.rot.history.map(c => escapeHtml(rcrCropName(c)))].filter(Boolean) : [];
         return [
             data.length > 1 ? `<div class="hub-panel-subtitle">${escapeHtml(t('rcrFieldHead').replace('{id}', d.id))}</div>` : '',
-            `<p class="details-category"><span>${t('rcrHistory')}</span><span class="details-category-value">${crops.length ? crops.join(' ← ') : '–'}</span></p>`,
+            `<div class="rcr-field-row"><span class="rcr-field-label">${t('rcrHistory')}</span><div class="rcr-crops">${(d.rot && rcrChainHtml(d.rot)) || '–'}</div></div>`,
             vis.infections.length
                 ? `<ul class="rotation-warnings">${vis.infections.map(i => `<li class="is-${i.severity >= 0.6 ? 'red' : 'yellow'}">${escapeHtml(t('rcrInfection').replace('{disease}', rcrDiseaseName(i.name)).replace('{pct}', pct(i.severity)).replace('{treat}', treat(i.name)))}</li>`).join('')}</ul>`
                 : `<p class="settings-hint">${t('rcrNoInfection')}</p>`,
             vis.reservoir.length
-                ? `<p class="details-category"><span>${t('rcrSoilRisk')}</span><span class="details-category-value">${vis.reservoir.map(r => `${escapeHtml(rcrDiseaseName(r.name))} ${pct(r.load)}`).join(' · ')}</span></p>`
+                ? `<div class="rcr-field-row"><span class="rcr-field-label">${t('rcrSoilRisk')}</span><div class="rcr-chips">${vis.reservoir.map(r => `<span class="rcr-chip is-soil"><i class="fa-solid fa-mound" aria-hidden="true"></i> ${escapeHtml(rcrDiseaseName(r.name))} ${pct(r.load)}</span>`).join('')}</div></div>`
                 : ''
         ].join('');
     }).join('') + `<p class="settings-hint">${t('rcrHint')}</p>`;
