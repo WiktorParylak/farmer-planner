@@ -504,6 +504,8 @@ function openModal(el) {
     if (!el) return;
     if (el._closeTimer) { clearTimeout(el._closeTimer); el._closeTimer = null; }
     el.classList.remove('is-closing');
+    // Before its own code moves focus in: where focus goes back on closing.
+    if (el.style.display !== 'flex') el._openerFocus = document.activeElement;
     el.style.display = 'flex';
 }
 
@@ -533,6 +535,86 @@ function closeModal(el, after) {
     });
     el._closeTimer = setTimeout(finish, 400);   // in case animationend never comes
 }
+
+// Dialogs and the keyboard. Every .modal is watched, because most open by
+// setting style.display rather than through openModal. When one opens, focus
+// moves into it unless its own code already put it there; Tab and Shift+Tab
+// stay inside the top one; when it closes, focus goes back to what had it
+// before. Escape clicks the button named in data-esc when the dialog's own
+// code didn't take the key.
+const modalStack = [];
+const modalFocusHistory = [];
+function modalShown(el) {
+    return el.style.display === 'flex' && !el.classList.contains('is-closing');
+}
+function modalFocusables(el) {
+    return [...el.querySelectorAll('a[href], button, input, select, textarea, summary, [tabindex]:not([tabindex="-1"])')]
+        .filter(x => !x.disabled && x.type !== 'hidden' && x.getClientRects().length > 0 && getComputedStyle(x).visibility !== 'hidden');
+}
+function modalOpened(el) {
+    if (modalStack.includes(el)) return;
+    // What had focus outside this dialog: its own code may already have moved
+    // focus in (showDialog focuses its button at once).
+    const outside = x => x && x !== document.body && x.isConnected && !el.contains(x);
+    const active = document.activeElement;
+    el._returnFocus = [el._openerFocus, active, ...[...modalFocusHistory].reverse()].find(outside) || null;
+    el._openerFocus = null;
+    modalStack.push(el);
+    if (el.contains(document.activeElement)) return;
+    const content = el.querySelector('.modal-content') || el;
+    if (!content.hasAttribute('tabindex')) content.setAttribute('tabindex', '-1');
+    content.focus({ preventScroll: true });
+}
+function modalClosed(el) {
+    const i = modalStack.indexOf(el);
+    if (i < 0) return;
+    modalStack.splice(i, 1);
+    const back = el._returnFocus;
+    el._returnFocus = null;
+    const active = document.activeElement;
+    if (back && back.isConnected && back.getClientRects().length > 0
+        && (!active || active === document.body || el.contains(active))) back.focus({ preventScroll: true });
+}
+function topModal() {
+    for (let i = modalStack.length - 1; i >= 0; i--) if (modalShown(modalStack[i])) return modalStack[i];
+    return null;
+}
+document.addEventListener('focusin', e => {
+    modalFocusHistory.push(e.target);
+    if (modalFocusHistory.length > 8) modalFocusHistory.shift();
+});
+document.querySelectorAll('.modal').forEach(el => {
+    el._shown = modalShown(el);
+    if (el._shown) modalStack.push(el);
+});
+new MutationObserver(records => {
+    new Set(records.map(r => r.target)).forEach(el => {
+        if (!el.classList || !el.classList.contains('modal')) return;
+        const shown = modalShown(el);
+        if (shown === el._shown) return;
+        el._shown = shown;
+        if (shown) modalOpened(el); else modalClosed(el);
+    });
+}).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['style', 'class'] });
+document.addEventListener('keydown', e => {
+    if (e.key !== 'Tab' || e.defaultPrevented) return;
+    if (typeof tut !== 'undefined' && tut.active) return;   // the tour's bubble sits outside the dialog
+    const top = topModal();
+    if (!top) return;
+    const items = modalFocusables(top);
+    if (!items.length) { e.preventDefault(); return; }
+    const first = items[0], last = items[items.length - 1], a = document.activeElement;
+    if (!top.contains(a)) { e.preventDefault(); (e.shiftKey ? last : first).focus(); }
+    else if (e.shiftKey && (a === first || !items.includes(a))) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && a === last) { e.preventDefault(); first.focus(); }
+});
+window.addEventListener('keydown', e => {
+    if (e.key !== 'Escape' || e.defaultPrevented) return;
+    if (typeof tut !== 'undefined' && tut.active) return;
+    const top = topModal();
+    const btn = top && top.dataset.esc && document.getElementById(top.dataset.esc);
+    if (btn && !btn.disabled && !btn.hidden) { e.preventDefault(); btn.click(); }
+});
 
 // Replays the view-in motion on a view that just came up.
 function playViewEnter(el) {
@@ -2709,7 +2791,6 @@ function rerenderKeepingFocus(render, scroller = hubView) {
 
 // Supplies, fertilization plan and supply rates: supplies.js (loaded before this file).
 
-const saveSettingsBtn = document.getElementById('save-settings-btn');
 const cancelSettingsBtn = document.getElementById('cancel-settings-btn');
 const gameSavePathInput = document.getElementById('game-save-path');
 const browseSaveBtn = document.getElementById('browse-save-btn');
@@ -6301,10 +6382,6 @@ function showSettingsTab(name) {
     if (!modal) return;
     modal.querySelectorAll('.settings-tab').forEach(b => b.classList.toggle('is-active', b.dataset.tab === name));
     modal.querySelectorAll('[data-settings-tab]').forEach(el => el.classList.toggle('is-active-tab', el.dataset.settingsTab === name));
-    const instant = name === 'multiplayer';
-    const saveBtn = document.getElementById('save-settings-btn'), cancelBtn = document.getElementById('cancel-settings-btn');
-    if (saveBtn) saveBtn.hidden = instant;
-    if (cancelBtn) cancelBtn.textContent = t(instant ? 'close' : 'cancel');
     if (name === 'rates') {
         const d = modal.querySelector('#settings-supply-adjust details');
         if (d) d.open = true;
@@ -6460,23 +6537,7 @@ if (settingsBtn) {
         // Manual import is rarely needed: folded unless this farm already uses it.
         const advanced = document.getElementById('settings-advanced');
         if (advanced) advanced.open = !!(farm && (farm.cropsSourceLabel || farm.animalDefsSourceLabel));
-        if (cropsLoadedInfo) {
-            let info = AVAILABLE_CROPS.length > 0
-                ? `${t('currentlyLoaded')}: ${AVAILABLE_CROPS.length} ${t('cropsLoaded')}`
-                : t('noCropsLoadedYet');
-            if (LIVE_CROPS_KEY) info += ' ' + t('cropsFromLink');
-            else if (mapCropsInfo && mapCropsInfo.ok) info += ' ' + t('cropsFromMapMod').replace('{mod}', mapCropsInfo.modName);
-            // Which crops the crop files make grassland (cut several times, carried over).
-            const grassland = AVAILABLE_CROPS.filter(isCutCrop);
-            if (grassland.length) info += ' ' + t('grasslandOnMap').replace('{list}', grassland.map(translateCropName).join(', '));
-            cropsLoadedInfo.innerText = info;
-        }
-        if (animalDefsLoadedInfo) {
-            const animalCount = Object.keys(ANIMAL_NEEDS_DATA).length;
-            animalDefsLoadedInfo.innerText = animalCount > 0
-                ? `${t('animalBreedsLoaded')}: ${animalCount}.`
-                : t('noAnimalDefsYet');
-        }
+        refreshImportInfo();
         pendingCropFiles = null;
         pendingAnimalDefFiles = null;
 
@@ -6499,6 +6560,28 @@ if (settingsBtn) {
     });
 }
 
+// What the crop and animal lists hold now: on opening Settings and after a
+// folder is read.
+function refreshImportInfo() {
+    if (cropsLoadedInfo) {
+        let info = AVAILABLE_CROPS.length > 0
+            ? `${t('currentlyLoaded')}: ${AVAILABLE_CROPS.length} ${t('cropsLoaded')}`
+            : t('noCropsLoadedYet');
+        if (LIVE_CROPS_KEY) info += ' ' + t('cropsFromLink');
+        else if (mapCropsInfo && mapCropsInfo.ok) info += ' ' + t('cropsFromMapMod').replace('{mod}', mapCropsInfo.modName);
+        // Which crops the crop files make grassland (cut several times, carried over).
+        const grassland = AVAILABLE_CROPS.filter(isCutCrop);
+        if (grassland.length) info += ' ' + t('grasslandOnMap').replace('{list}', grassland.map(translateCropName).join(', '));
+        cropsLoadedInfo.innerText = info;
+    }
+    if (animalDefsLoadedInfo) {
+        const animalCount = Object.keys(ANIMAL_NEEDS_DATA).length;
+        animalDefsLoadedInfo.innerText = animalCount > 0
+            ? `${t('animalBreedsLoaded')}: ${animalCount}.`
+            : t('noAnimalDefsYet');
+    }
+}
+
 if (browseSaveBtn && gameSavePathInput) {
     browseSaveBtn.addEventListener('click', async (e) => {
         e.preventDefault();
@@ -6510,6 +6593,7 @@ if (browseSaveBtn && gameSavePathInput) {
         if (result.canceled || !result.filePaths || result.filePaths.length === 0) return;
         gameSavePathInput.value = result.filePaths[0];
         checkSavePathInput();
+        applyFarmSettings(gameSavePathInput);
     });
 }
 
@@ -6540,7 +6624,7 @@ if (browseCropsBtn && cropsFolderPicker && cropsFolderInput) {
         } catch (err) { /* keep the file-count fallback */ }
 
         cropsFolderInput.value = rootLabel;
-        if (cropsLoadedInfo) cropsLoadedInfo.innerText = `${t('readyToScan')} ${files.length} ${t('clickSaveImport')}`;
+        applyFarmSettings(cropsFolderPicker);
     });
 }
 
@@ -6569,267 +6653,284 @@ if (browseAnimalDefsBtn && animalDefsFolderPicker && animalDefsFolderInput) {
         } catch (err) { /* keep the file-count fallback */ }
 
         animalDefsFolderInput.value = rootLabel;
-        if (animalDefsLoadedInfo) animalDefsLoadedInfo.innerText = `${t('readyToScan')} ${files.length} ${t('clickSaveImport')}`;
+        applyFarmSettings(animalDefsFolderPicker);
     });
 }
 
-if (saveSettingsBtn) {
-    saveSettingsBtn.addEventListener('click', () => {
-        if ((pendingCropFiles && pendingCropFiles.length > 0) || (pendingAnimalDefFiles && pendingAnimalDefFiles.length > 0)) {
-            let combined = {};
-            let animalNeeds = {};
-            let xmlCount = 0;
-            let cropsFound = 0;
-            let animalDefsFound = 0;
-            let animalFiles = [];
-            let readErrors = [];
-            let brokenAnimalFiles = [];
+// Farm settings save as they change, like the field window: each change
+// runs this with the control that changed. Picking a crop or animal folder
+// reads it at once; the save is read again only when its path or farm changed.
+const SETTINGS_SAVE_IDS = ['game-save-path', 'game-farm-select'];
+function settingsAutoSaves(el) {
+    return !!el && !!el.matches && el.matches('input, select, textarea') && el.type !== 'file'
+        && !el.closest('[data-settings-tab="multiplayer"], [data-settings-tab="advanced"]');
+}
+function applyFarmSettings(target) {
+    const id = (target && target.id) || '';
+    if ((pendingCropFiles && pendingCropFiles.length > 0) || (pendingAnimalDefFiles && pendingAnimalDefFiles.length > 0)) {
+        let combined = {};
+        let animalNeeds = {};
+        let xmlCount = 0;
+        let cropsFound = 0;
+        let animalDefsFound = 0;
+        let animalFiles = [];
+        let readErrors = [];
+        let brokenAnimalFiles = [];
 
-            if (pendingCropFiles && pendingCropFiles.length > 0) {
-                const r = buildCropsCalendarFromFiles(pendingCropFiles);
-                combined = { ...combined, ...r.combined };
-                animalNeeds = { ...animalNeeds, ...r.animalNeeds };
-                xmlCount += r.xmlCount;
-                cropsFound += r.cropsFound;
-                animalDefsFound += r.animalDefsFound;
-                animalFiles = animalFiles.concat(r.animalFiles);
-                readErrors = readErrors.concat(r.readErrors);
-                brokenAnimalFiles = brokenAnimalFiles.concat(r.brokenAnimalFiles);
-            }
-            if (pendingAnimalDefFiles && pendingAnimalDefFiles.length > 0) {
-                const r = buildCropsCalendarFromFiles(pendingAnimalDefFiles);
-                combined = { ...combined, ...r.combined };
-                animalNeeds = { ...animalNeeds, ...r.animalNeeds };
-                xmlCount += r.xmlCount;
-                cropsFound += r.cropsFound;
-                animalDefsFound += r.animalDefsFound;
-                animalFiles = animalFiles.concat(r.animalFiles);
-                readErrors = readErrors.concat(r.readErrors);
-                brokenAnimalFiles = brokenAnimalFiles.concat(r.brokenAnimalFiles);
-            }
+        if (pendingCropFiles && pendingCropFiles.length > 0) {
+            const r = buildCropsCalendarFromFiles(pendingCropFiles);
+            combined = { ...combined, ...r.combined };
+            animalNeeds = { ...animalNeeds, ...r.animalNeeds };
+            xmlCount += r.xmlCount;
+            cropsFound += r.cropsFound;
+            animalDefsFound += r.animalDefsFound;
+            animalFiles = animalFiles.concat(r.animalFiles);
+            readErrors = readErrors.concat(r.readErrors);
+            brokenAnimalFiles = brokenAnimalFiles.concat(r.brokenAnimalFiles);
+        }
+        if (pendingAnimalDefFiles && pendingAnimalDefFiles.length > 0) {
+            const r = buildCropsCalendarFromFiles(pendingAnimalDefFiles);
+            combined = { ...combined, ...r.combined };
+            animalNeeds = { ...animalNeeds, ...r.animalNeeds };
+            xmlCount += r.xmlCount;
+            cropsFound += r.cropsFound;
+            animalDefsFound += r.animalDefsFound;
+            animalFiles = animalFiles.concat(r.animalFiles);
+            readErrors = readErrors.concat(r.readErrors);
+            brokenAnimalFiles = brokenAnimalFiles.concat(r.brokenAnimalFiles);
+        }
 
-            const cropCount = Object.keys(combined).length;
-            const animalDefCount = Object.keys(animalNeeds).length;
-            const summaryParts = [];
+        const cropCount = Object.keys(combined).length;
+        const animalDefCount = Object.keys(animalNeeds).length;
+        const summaryParts = [];
 
-            // The Settings modal is only reachable from inside a farm, so a
-            // current farm is guaranteed — write the map data into its folder.
-            const importFarm = getCurrentFarm();
+        // The Settings modal is only reachable from inside a farm, so a
+        // current farm is guaranteed — write the map data into its folder.
+        const importFarm = getCurrentFarm();
 
-            if (!importFarm) {
-                summaryParts.push(t('importNoFarmOpen'));
-            } else {
-                if (cropCount > 0) {
-                    const generatedPath = path.join(farmDir(importFarm), 'crops_config.json');
-                    try {
-                        // Merge onto whatever this farm already has (e.g. from
-                        // an earlier scan of a different subfolder) instead of
-                        // replacing it outright, so re-importing a partial
-                        // folder doesn't erase previously-imported crops that
-                        // this scan simply didn't see.
-                        let existing = {};
-                        if (fs.existsSync(generatedPath)) {
-                            try { existing = JSON.parse(fs.readFileSync(generatedPath, 'utf-8')) || {}; }
-                            catch (e) { /* corrupt existing file — start fresh from this scan */ }
-                        }
-                        const merged = { ...existing, _calendarVersion: CROP_CALENDAR_VERSION };
-                        Object.keys(combined).forEach(cropName => {
-                            merged[cropName] = { ...(merged[cropName] || {}), ...combined[cropName] };
-                        });
-                        fs.writeFileSync(generatedPath, JSON.stringify(merged, null, 2), 'utf-8');
-                        importFarm.cropsSourceLabel = cropsFolderInput ? cropsFolderInput.value : "";
-                        summaryParts.push(t('importCropsDone').replace('{n}', cropCount).replace('{d}', cropsFound));
-                    } catch (err) {
-                        summaryParts.push(t('importCropsSaveError').replace('{e}', err.message || err));
-                        console.error('Could not save crops_config.json', err);
+        if (!importFarm) {
+            summaryParts.push(t('importNoFarmOpen'));
+        } else {
+            if (cropCount > 0) {
+                const generatedPath = path.join(farmDir(importFarm), 'crops_config.json');
+                try {
+                    // Merge onto whatever this farm already has (e.g. from
+                    // an earlier scan of a different subfolder) instead of
+                    // replacing it outright, so re-importing a partial
+                    // folder doesn't erase previously-imported crops that
+                    // this scan simply didn't see.
+                    let existing = {};
+                    if (fs.existsSync(generatedPath)) {
+                        try { existing = JSON.parse(fs.readFileSync(generatedPath, 'utf-8')) || {}; }
+                        catch (e) { /* corrupt existing file — start fresh from this scan */ }
                     }
-                }
-
-                if (animalDefCount > 0) {
-                    const generatedAnimalPath = path.join(farmDir(importFarm), 'animal_needs_config.json');
-                    try {
-                        let existing = {};
-                        if (fs.existsSync(generatedAnimalPath)) {
-                            try { existing = JSON.parse(fs.readFileSync(generatedAnimalPath, 'utf-8')) || {}; }
-                            catch (e) { /* corrupt existing file — start fresh from this scan */ }
-                        }
-                        const merged = { ...existing, ...animalNeeds };
-                        fs.writeFileSync(generatedAnimalPath, JSON.stringify(merged, null, 2), 'utf-8');
-                        importFarm.animalDefsSourceLabel = animalDefsFolderInput ? animalDefsFolderInput.value : "";
-                        // Remembered so they're re-read on every start (see refreshAnimalDefsFromSource).
-                        importFarm.animalDefsFiles = [...new Set([...(importFarm.animalDefsFiles || []), ...animalFiles])];
-                        summaryParts.push(t('importAnimalsDone').replace('{n}', animalDefCount));
-                    } catch (err) {
-                        summaryParts.push(t('importAnimalsSaveError').replace('{e}', err.message || err));
-                        console.error('Could not save animal_needs_config.json', err);
-                    }
-                }
-
-                saveFarmData(importFarm, { undo: false });
-                loadFarmConfigs(importFarm);
-                // Reflect the fresh crop list in the planner behind the modal.
-                if (currentFarmId && plannerView && plannerView.style.display !== 'none' && !isEditMode) {
-                    renderSeasonView();
+                    const merged = { ...existing, _calendarVersion: CROP_CALENDAR_VERSION };
+                    Object.keys(combined).forEach(cropName => {
+                        merged[cropName] = { ...(merged[cropName] || {}), ...combined[cropName] };
+                    });
+                    fs.writeFileSync(generatedPath, JSON.stringify(merged, null, 2), 'utf-8');
+                    importFarm.cropsSourceLabel = cropsFolderInput ? cropsFolderInput.value : "";
+                    summaryParts.push(t('importCropsDone').replace('{n}', cropCount).replace('{d}', cropsFound));
+                } catch (err) {
+                    summaryParts.push(t('importCropsSaveError').replace('{e}', err.message || err));
+                    console.error('Could not save crops_config.json', err);
                 }
             }
 
-            brokenAnimalFiles.forEach(f => {
-                summaryParts.push(t('importAnimalsBrokenXml').replace('{file}', f.name).replace('{line}', f.line));
+            if (animalDefCount > 0) {
+                const generatedAnimalPath = path.join(farmDir(importFarm), 'animal_needs_config.json');
+                try {
+                    let existing = {};
+                    if (fs.existsSync(generatedAnimalPath)) {
+                        try { existing = JSON.parse(fs.readFileSync(generatedAnimalPath, 'utf-8')) || {}; }
+                        catch (e) { /* corrupt existing file — start fresh from this scan */ }
+                    }
+                    const merged = { ...existing, ...animalNeeds };
+                    fs.writeFileSync(generatedAnimalPath, JSON.stringify(merged, null, 2), 'utf-8');
+                    importFarm.animalDefsSourceLabel = animalDefsFolderInput ? animalDefsFolderInput.value : "";
+                    // Remembered so they're re-read on every start (see refreshAnimalDefsFromSource).
+                    importFarm.animalDefsFiles = [...new Set([...(importFarm.animalDefsFiles || []), ...animalFiles])];
+                    summaryParts.push(t('importAnimalsDone').replace('{n}', animalDefCount));
+                } catch (err) {
+                    summaryParts.push(t('importAnimalsSaveError').replace('{e}', err.message || err));
+                    console.error('Could not save animal_needs_config.json', err);
+                }
+            }
+
+            saveFarmData(importFarm, { undo: false });
+            loadFarmConfigs(importFarm);
+            // Reflect the fresh crop list in the planner behind the modal.
+            if (currentFarmId && plannerView && plannerView.style.display !== 'none' && !isEditMode) {
+                renderSeasonView();
+            }
+        }
+
+        brokenAnimalFiles.forEach(f => {
+            summaryParts.push(t('importAnimalsBrokenXml').replace('{file}', f.name).replace('{line}', f.line));
+        });
+        if (readErrors.length > 0) {
+            summaryParts.push(t('importReadErrors').replace('{n}', readErrors.length));
+        }
+
+        if (summaryParts.length > 0) {
+            showNotice(t('noticeImportTitle'), t('importSummary').replace('{parts}', summaryParts.join('; ')).replace('{n}', xmlCount));
+        } else {
+            showNotice(t('noticeImportTitle'), t('importNothingFound').replace('{n}', xmlCount), true);
+        }
+        pendingCropFiles = null;
+        pendingAnimalDefFiles = null;
+    }
+
+    {
+        const grassLimitInput = document.getElementById('grassland-limit-input');
+        const farm = getCurrentFarm();
+        const v = grassLimitInput ? parseInt(grassLimitInput.value, 10) : NaN;
+        if (farm && v > 0 && v !== grasslandSeasonLimit(farm)) {
+            farm.grasslandMaxSeasons = v;
+            saveFarmData(farm);
+            if (!isEditMode) renderSeasonView();
+        }
+    }
+
+    {
+        const currencySelect = document.getElementById('currency-select');
+        const farm = getCurrentFarm();
+        if (currencySelect && farm && (farm.currency || 'auto') !== currencySelect.value) {
+            farm.currency = currencySelect.value;
+            saveFarmData(farm);
+            refreshPlannerHeader(farm);
+        }
+        const rateInput = document.getElementById('currency-rate-input');
+        const rate = rateInput ? parseDecimal(rateInput.value) : NaN;
+        if (farm && currencyHasRate(farm.currency) && rate > 0 && rate !== currencyRateOf(farm)) {
+            farm.currencyRates = { ...(farm.currencyRates || {}), [farm.currency]: rate };
+            saveFarmData(farm);
+            refreshPlannerHeader(farm);
+        }
+    }
+
+    if (autoSyncToggle) {
+        const farm = getCurrentFarm();
+        if (farm && farm.autoSync !== autoSyncToggle.checked) {
+            farm.autoSync = autoSyncToggle.checked;
+            saveFarmData(farm);
+        }
+    }
+
+    if (settingsMapNameInput) {
+        const farm = getCurrentFarm();
+        if (farm) {
+            const newMap = settingsMapNameInput.value.trim();
+            if ((farm.mapName || "") !== newMap) {
+                farm.mapName = newMap;
+                saveFarmData(farm);
+                if (plannerTitle) plannerTitle.innerText = newMap ? `${farm.name} · ${newMap}` : farm.name;
+            }
+        }
+    }
+
+    // Per-farm toggles: whole-farmland area, and whether detected animal
+    // mods count in the feed planner.
+    {
+        const farm = getCurrentFarm();
+        if (farm) {
+            const flToggle = document.getElementById('farmland-area-toggle');
+            const showFarmlandArea = flToggle ? flToggle.checked : !!farm.showFarmlandArea;
+            // Unchecked mods are off for this farm; a mod not in the save
+            // keeps whatever it was set to.
+            const off = new Set(disabledModsOf(farm));
+            document.querySelectorAll('#animal-mods-info .supported-mod-toggle').forEach(cb => {
+                if (cb.disabled) return;
+                if (cb.checked) off.delete(cb.dataset.mod); else off.add(cb.dataset.mod);
             });
-            if (readErrors.length > 0) {
-                summaryParts.push(t('importReadErrors').replace('{n}', readErrors.length));
-            }
-
-            if (summaryParts.length > 0) {
-                showNotice(t('noticeImportTitle'), t('importSummary').replace('{parts}', summaryParts.join('; ')).replace('{n}', xmlCount));
-            } else {
-                showNotice(t('noticeImportTitle'), t('importNothingFound').replace('{n}', xmlCount), true);
-            }
-            pendingCropFiles = null;
-            pendingAnimalDefFiles = null;
-        }
-
-        {
-            const grassLimitInput = document.getElementById('grassland-limit-input');
-            const farm = getCurrentFarm();
-            const v = grassLimitInput ? parseInt(grassLimitInput.value, 10) : NaN;
-            if (farm && v > 0 && v !== grasslandSeasonLimit(farm)) {
-                farm.grasslandMaxSeasons = v;
+            const disabledMods = SUPPORTED_MODS.map(d => d.id).filter(id => off.has(id));
+            const wasOff = SUPPORTED_MODS.map(d => d.id).filter(id => disabledModsOf(farm).has(id));
+            const modsChanged = disabledMods.join() !== wasOff.join();
+            if (showFarmlandArea !== !!farm.showFarmlandArea || modsChanged) {
+                farm.showFarmlandArea = showFarmlandArea;
+                farm.disabledMods = disabledMods;
+                delete farm.ignoreAfc;
+                delete farm.ignoreEas;
                 saveFarmData(farm);
-                if (!isEditMode) renderSeasonView();
-            }
-        }
-
-        {
-            const currencySelect = document.getElementById('currency-select');
-            const farm = getCurrentFarm();
-            if (currencySelect && farm && (farm.currency || 'auto') !== currencySelect.value) {
-                farm.currency = currencySelect.value;
-                saveFarmData(farm);
+                loadFarmConfigs(farm);
+                refreshFarmlandInfo(farm);
                 refreshPlannerHeader(farm);
-            }
-            const rateInput = document.getElementById('currency-rate-input');
-            const rate = rateInput ? parseDecimal(rateInput.value) : NaN;
-            if (farm && currencyHasRate(farm.currency) && rate > 0 && rate !== currencyRateOf(farm)) {
-                farm.currencyRates = { ...(farm.currencyRates || {}), [farm.currency]: rate };
-                saveFarmData(farm);
-                refreshPlannerHeader(farm);
+                if (plannerView && plannerView.style.display !== 'none' && !isEditMode) renderSeasonView();
             }
         }
+    }
 
-        if (autoSyncToggle) {
-            const farm = getCurrentFarm();
-            if (farm && farm.autoSync !== autoSyncToggle.checked) {
-                farm.autoSync = autoSyncToggle.checked;
-                saveFarmData(farm);
-            }
-        }
-
-        if (settingsMapNameInput) {
-            const farm = getCurrentFarm();
-            if (farm) {
-                const newMap = settingsMapNameInput.value.trim();
-                if ((farm.mapName || "") !== newMap) {
-                    farm.mapName = newMap;
-                    saveFarmData(farm);
-                    if (plannerTitle) plannerTitle.innerText = newMap ? `${farm.name} · ${newMap}` : farm.name;
+    // Reading the save again (and redrawing the plan) only when the save or its farm changed.
+    if (gameSavePathInput && SETTINGS_SAVE_IDS.includes(id)) {
+        let pathToFile = gameSavePathInput.value.trim().replace(/"/g, '');
+        if (pathToFile && fs.existsSync(pathToFile) && fs.statSync(pathToFile).isDirectory()) pathToFile = path.join(pathToFile, 'careerSavegame.xml');
+        if (pathToFile && fs.existsSync(pathToFile)) {
+            const allFarms = getAllFarms();
+            const idx = allFarms.findIndex(f => f.id === currentFarmId);
+            if (idx > -1) {
+                const target = allFarms[idx];
+                const gameFarmRow = document.getElementById('game-farm-row');
+                const gameFarmSelect = document.getElementById('game-farm-select');
+                if (target.saveGamePath !== pathToFile) {
+                    // Another save: pick its farm again from scratch.
+                    delete target.gameFarmId;
+                    delete target.gameFarmConfirmed;
+                    target.saveGamePath = pathToFile;
+                    resolveGameFarmId(target);
+                } else if (gameFarmRow && !gameFarmRow.hidden && gameFarmSelect && gameFarmSelect.value) {
+                    target.gameFarmId = gameFarmSelect.value;
+                    target.gameFarmConfirmed = true;
                 }
+                useSaveFarm(target);
+                const newData = readGameSave(pathToFile);
+                if (newData.balance !== null) allFarms[idx].balance = newData.balance;
+                if (newData.month) allFarms[idx].month = newData.month;
+                if (newData.loan !== null) allFarms[idx].loan = newData.loan;
+                saveFarmData(allFarms[idx]);
+                if (currentFarmId === allFarms[idx].id) openPlanner(currentFarmId);
             }
         }
+    }
 
-        // Per-farm toggles: whole-farmland area, and whether detected animal
-        // mods count in the feed planner.
-        {
-            const farm = getCurrentFarm();
-            if (farm) {
-                const flToggle = document.getElementById('farmland-area-toggle');
-                const showFarmlandArea = flToggle ? flToggle.checked : !!farm.showFarmlandArea;
-                // Unchecked mods are off for this farm; a mod not in the save
-                // keeps whatever it was set to.
-                const off = new Set(disabledModsOf(farm));
-                document.querySelectorAll('#animal-mods-info .supported-mod-toggle').forEach(cb => {
-                    if (cb.disabled) return;
-                    if (cb.checked) off.delete(cb.dataset.mod); else off.add(cb.dataset.mod);
-                });
-                const disabledMods = SUPPORTED_MODS.map(d => d.id).filter(id => off.has(id));
-                const wasOff = SUPPORTED_MODS.map(d => d.id).filter(id => disabledModsOf(farm).has(id));
-                const modsChanged = disabledMods.join() !== wasOff.join();
-                if (showFarmlandArea !== !!farm.showFarmlandArea || modsChanged) {
-                    farm.showFarmlandArea = showFarmlandArea;
-                    farm.disabledMods = disabledMods;
-                    delete farm.ignoreAfc;
-                    delete farm.ignoreEas;
-                    saveFarmData(farm);
-                    loadFarmConfigs(farm);
-                    refreshFarmlandInfo(farm);
-                    refreshPlannerHeader(farm);
-                    if (plannerView && plannerView.style.display !== 'none' && !isEditMode) renderSeasonView();
-                }
-            }
-        }
+    // Apply the auto-sync choice immediately if a planner is open (start it,
+    // restart it against a new path, or stop it — startAutoSync handles all).
+    if ((SETTINGS_SAVE_IDS.includes(id) || id === 'auto-sync-toggle') && currentFarmId != null && plannerView && plannerView.style.display !== 'none') {
+        startAutoSync(currentFarmId);
+    }
 
-        if (gameSavePathInput) {
-            let pathToFile = gameSavePathInput.value.trim().replace(/"/g, '');
-            if (pathToFile && fs.existsSync(pathToFile) && fs.statSync(pathToFile).isDirectory()) pathToFile = path.join(pathToFile, 'careerSavegame.xml');
-            if (pathToFile && fs.existsSync(pathToFile)) {
-                const allFarms = getAllFarms();
-                const idx = allFarms.findIndex(f => f.id === currentFarmId);
-                if (idx > -1) {
-                    const target = allFarms[idx];
-                    const gameFarmRow = document.getElementById('game-farm-row');
-                    const gameFarmSelect = document.getElementById('game-farm-select');
-                    if (target.saveGamePath !== pathToFile) {
-                        // Another save: pick its farm again from scratch.
-                        delete target.gameFarmId;
-                        delete target.gameFarmConfirmed;
-                        target.saveGamePath = pathToFile;
-                        resolveGameFarmId(target);
-                    } else if (gameFarmRow && !gameFarmRow.hidden && gameFarmSelect && gameFarmSelect.value) {
-                        target.gameFarmId = gameFarmSelect.value;
-                        target.gameFarmConfirmed = true;
-                    }
-                    useSaveFarm(target);
-                    const newData = readGameSave(pathToFile);
-                    if (newData.balance !== null) allFarms[idx].balance = newData.balance;
-                    if (newData.month) allFarms[idx].month = newData.month;
-                    if (newData.loan !== null) allFarms[idx].loan = newData.loan;
-                    saveFarmData(allFarms[idx]);
-                    if (currentFarmId === allFarms[idx].id) openPlanner(currentFarmId);
-                }
-            }
-        }
+    // "Adjust rates" (relocated from Zaopatrzenie), all in one saveSupplyRates() call.
+    const supplyAdjustContainer = document.getElementById('settings-supply-adjust');
+    if (supplyAdjustContainer && supplyAdjustContainer.contains(target)) {
+        const rates = getSupplyRates();
+        const assumeEl = supplyAdjustContainer.querySelector('#supply-assume-fert');
+        if (assumeEl) rates.assumeAllFertilized = assumeEl.checked;
+        const num = (id) => { const el = supplyAdjustContainer.querySelector('#' + id); return el ? (parseFloat(el.value) || 0) : undefined; };
+        const buffer = num('supply-buffer'); if (buffer !== undefined) rates.bufferPct = buffer;
+        const nDensity = num('supply-n-density'); if (nDensity !== undefined) rates.nDensity = nDensity;
+        const manureN = num('supply-manure-n'); if (manureN !== undefined) rates.manureN = manureN;
+        const slurryN = num('supply-slurry-n'); if (slurryN !== undefined) rates.slurryN = slurryN;
+        const digestateN = num('supply-digestate-n'); if (digestateN !== undefined) rates.digestateN = digestateN;
+        supplyAdjustContainer.querySelectorAll('.supply-rate-input').forEach(inp => {
+            const c = inp.dataset.supplyCrop, field = inp.dataset.supplyField;
+            if (!rates.crops[c]) rates.crops[c] = {};
+            const v = inp.value.trim();
+            if (v === '') delete rates.crops[c][field]; else rates.crops[c][field] = parseFloat(v);
+            if (Object.keys(rates.crops[c]).length === 0) delete rates.crops[c];
+        });
+        saveSupplyRates(rates);
+    }
 
-        // Apply the auto-sync choice immediately if a planner is open (start it,
-        // restart it against a new path, or stop it — startAutoSync handles all).
-        if (currentFarmId != null && plannerView && plannerView.style.display !== 'none') {
-            startAutoSync(currentFarmId);
-        }
+    if (id === 'crops-folder-picker' || id === 'animal-defs-folder-picker') refreshImportInfo();
+    flashSettingsSaved();
+}
 
-        // "Adjust rates" (relocated from Zaopatrzenie) — batch-saved here like
-        // every other field in this modal, in one saveSupplyRates() call.
-        const supplyAdjustContainer = document.getElementById('settings-supply-adjust');
-        if (supplyAdjustContainer) {
-            const rates = getSupplyRates();
-            const assumeEl = supplyAdjustContainer.querySelector('#supply-assume-fert');
-            if (assumeEl) rates.assumeAllFertilized = assumeEl.checked;
-            const num = (id) => { const el = supplyAdjustContainer.querySelector('#' + id); return el ? (parseFloat(el.value) || 0) : undefined; };
-            const buffer = num('supply-buffer'); if (buffer !== undefined) rates.bufferPct = buffer;
-            const nDensity = num('supply-n-density'); if (nDensity !== undefined) rates.nDensity = nDensity;
-            const manureN = num('supply-manure-n'); if (manureN !== undefined) rates.manureN = manureN;
-            const slurryN = num('supply-slurry-n'); if (slurryN !== undefined) rates.slurryN = slurryN;
-            const digestateN = num('supply-digestate-n'); if (digestateN !== undefined) rates.digestateN = digestateN;
-            supplyAdjustContainer.querySelectorAll('.supply-rate-input').forEach(inp => {
-                const c = inp.dataset.supplyCrop, field = inp.dataset.supplyField;
-                if (!rates.crops[c]) rates.crops[c] = {};
-                const v = inp.value.trim();
-                if (v === '') delete rates.crops[c][field]; else rates.crops[c][field] = parseFloat(v);
-                if (Object.keys(rates.crops[c]).length === 0) delete rates.crops[c];
-            });
-            saveSupplyRates(rates);
-        }
-
-        closeModal(settingsModal);
-    });
+function flashSettingsSaved() {
+    const el = document.getElementById('settings-save-status');
+    if (!el) return;
+    el.innerHTML = `<i class="fa-solid fa-check" aria-hidden="true"></i> ${escapeHtml(t('settingsSaved'))}`;
+    el.classList.add('is-saved');
+    clearTimeout(el._timer);
+    el._timer = setTimeout(() => { el.classList.remove('is-saved'); el.textContent = t('settingsAutoSave'); }, 2500);
 }
 
 const openFieldSoilBtn = document.getElementById('open-field-soil-btn');
@@ -6837,7 +6938,16 @@ if (openFieldSoilBtn) openFieldSoilBtn.addEventListener('click', () => {
     closeModal(settingsModal);
     showPlannerView('fieldsoil');
 });
-if (cancelSettingsBtn) cancelSettingsBtn.addEventListener('click', () => closeModal(settingsModal));
+// Close, or Escape: a field still being typed in hasn't sent its change yet.
+function closeSettingsModal() {
+    const a = document.activeElement;
+    if (settingsModal && settingsModal.contains(a) && settingsAutoSaves(a)) applyFarmSettings(a);
+    closeModal(settingsModal);
+}
+if (cancelSettingsBtn) cancelSettingsBtn.addEventListener('click', closeSettingsModal);
+if (settingsModal) settingsModal.addEventListener('change', e => {
+    if (settingsAutoSaves(e.target)) applyFarmSettings(e.target);
+});
 
 // =============================================================
 // SECTION 10: DASHBOARD LOGIC (FARM MANAGEMENT)

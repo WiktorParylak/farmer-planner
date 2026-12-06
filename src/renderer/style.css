@@ -20,7 +20,7 @@
 
   --color-ink: #1C2A20;           /* primary text, green-black */
   --color-ink-soft: #5B6456;      /* secondary text */
-  --color-ink-faint: #8A917E;     /* tertiary / placeholders */
+  --color-ink-faint: #646B5B;     /* tertiary / placeholders (4.5:1 on the cards) */
 
   --color-primary: #3F6B44;       /* field green */
   --color-primary-dark: #2C4C31;
@@ -962,11 +962,42 @@ body {
 /* Stuck to the modal's bottom edge, over its 34px padding, so the scrolled
    settings never show below the buttons. */
 #settings-modal .modal-buttons {
+  flex-wrap: wrap;
+  row-gap: 8px;
   position: sticky;
   bottom: -34px;
   margin-bottom: -34px;
   padding: 10px 0 34px;
   background: var(--color-surface);
+}
+
+#settings-modal .modal-buttons .settings-save-status,
+#settings-modal .modal-buttons .settings-save-status:hover {
+  flex-basis: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  transform: none;
+  cursor: default;
+  letter-spacing: 0;
+  text-align: center;
+  white-space: normal;
+  font-size: var(--fs-sm);
+  font-weight: 400;
+  color: var(--color-ink-soft);
+}
+
+/* Opening a dialog focuses its box (for screen readers), not a control: no ring on the box itself. */
+.modal-content:focus {
+  outline: none;
+}
+
+#settings-modal .modal-buttons .settings-save-status.is-saved {
+  font-weight: 700;
+  color: var(--color-primary);
 }
 
 /* On tall enough screens (2560x1440 / "2K" and up) the whole modal fits
@@ -1088,7 +1119,6 @@ body {
 /* Cancel-style buttons using inline style overrides in HTML still read fine
    against parchment background; danger button below overrides further. */
 .modal-buttons #cancel-btn,
-.modal-buttons #cancel-settings-btn,
 .modal-buttons #cancel-delete-btn {
   background-color: transparent !important;
   color: var(--color-ink-soft) !important;
@@ -1096,7 +1126,6 @@ body {
 }
 
 .modal-buttons #cancel-btn:hover,
-.modal-buttons #cancel-settings-btn:hover,
 .modal-buttons #cancel-delete-btn:hover {
   background-color: var(--color-surface-alt) !important;
   color: var(--color-ink) !important;

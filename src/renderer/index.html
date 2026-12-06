@@ -292,9 +292,9 @@
             <button type="button" id="undo-toast-btn" class="undo-toast-btn" title="Ctrl+Z" data-i18n="undoAction">Undo</button>
         </div>
 
-        <div id="settings-modal" class="modal">
+        <div id="settings-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="settings-title" data-esc="cancel-settings-btn">
             <div class="modal-content">
-                <h3 data-i18n="settingsTitle">Settings</h3>
+                <h3 id="settings-title" data-i18n="settingsTitle">Settings</h3>
 
                 <div class="settings-tabs" role="tablist">
                     <button type="button" class="settings-tab" data-tab="save" data-i18n="settingsGroupSave">Savegame</button>
@@ -339,7 +339,6 @@
 
                 <section class="settings-group" data-settings-tab="multiplayer">
                     <h4 data-i18n="mpSettingsTitle">Multiplayer</h4>
-                    <p class="settings-hint" data-i18n="mpTabInstant">Everything here works at once; Save &amp; import is for the other tabs.</p>
                     <div id="mp-settings" class="mp-settings"></div>
                 </section>
 
@@ -419,14 +418,14 @@
                 </div>
 
                 <div class="modal-buttons">
-                    <button id="cancel-settings-btn" data-i18n="cancel">Cancel</button>
-                    <button id="save-settings-btn" data-i18n="saveAndImport">Save &amp; import</button>
+                    <p id="settings-save-status" class="settings-save-status" role="status" aria-live="polite" data-i18n="settingsAutoSave">Changes save as you make them.</p>
+                    <button id="cancel-settings-btn" data-i18n="close">Close</button>
                 </div>
             </div>
         </div>
-        <div id="app-settings-modal" class="modal">
+        <div id="app-settings-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="app-settings-title" data-esc="close-app-settings-btn">
             <div class="modal-content">
-                <h3 data-i18n="appSettingsTitle">Settings</h3>
+                <h3 id="app-settings-title" data-i18n="appSettingsTitle">Settings</h3>
                 <section class="settings-group">
                     <h4 data-i18n="languageLabel">Language</h4>
                     <div class="language-options">
@@ -541,7 +540,7 @@
                 </div>
             </div>
         </div>
-        <div id="diagnostics-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="diagnostics-title">
+        <div id="diagnostics-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="diagnostics-title" data-esc="diagnostics-cancel-btn">
             <div class="modal-content">
                 <h3 id="diagnostics-title" data-i18n="diagTitle">Diagnostic file</h3>
                 <p data-i18n="diagIntro">One .json file for a bug report. It contains:</p>
@@ -560,7 +559,7 @@
                 </div>
             </div>
         </div>
-        <div id="hub-panel-modal" class="modal">
+        <div id="hub-panel-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="fertplan-modal-title" data-esc="close-hub-panel-btn">
             <div class="modal-content">
                 <h3 id="fertplan-modal-title">-</h3>
                 <div id="fertplan-modal-body" class="hub-panel-body"></div>
@@ -569,9 +568,9 @@
                 </div>
             </div>
         </div>
-        <div id="farm-modal" class="modal">
+        <div id="farm-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="farm-modal-title" data-esc="cancel-btn">
             <div class="modal-content">
-                <h3 data-i18n="addNewFarmTitle">Add new farm</h3>
+                <h3 id="farm-modal-title" data-i18n="addNewFarmTitle">Add new farm</h3>
                 <label for="new-farm-name" class="modal-field-label" data-i18n="farmNameLabel">Farm name:</label>
                 <input type="text" id="new-farm-name" data-i18n-placeholder="farmNamePlaceholder" placeholder="Farm name (e.g. Riverbend)">
                 <label for="new-farm-map" class="modal-field-label" data-i18n="farmMapLabel">Map for this farm:</label>
@@ -597,7 +596,7 @@
             </div>
         </div>
         <div id="cuts-modal" class="modal cuts-modal">
-            <div class="modal-content cuts-content" role="dialog" aria-labelledby="cuts-title">
+            <div class="modal-content cuts-content" role="dialog" aria-modal="true" aria-labelledby="cuts-title">
                 <h3 id="cuts-title"></h3>
                 <p id="cuts-intro" class="cuts-intro"></p>
                 <p id="cuts-live" class="cuts-live" hidden></p>
@@ -610,7 +609,7 @@
             </div>
         </div>
         <div id="field-modal" class="modal field-modal">
-            <div class="modal-content field-modal-content" role="dialog" aria-labelledby="field-modal-title">
+            <div class="modal-content field-modal-content" role="dialog" aria-modal="true" aria-labelledby="field-modal-title">
                 <h3 id="field-modal-title"></h3>
                 <p id="field-modal-summary" class="cuts-intro"></p>
                 <div id="field-modal-body" class="field-modal-body"></div>
@@ -620,7 +619,7 @@
             </div>
         </div>
         <div id="work-modal" class="modal work-modal">
-            <div class="modal-content work-content" role="dialog" aria-labelledby="work-title">
+            <div class="modal-content work-content" role="dialog" aria-modal="true" aria-labelledby="work-title">
                 <h3 id="work-title"></h3>
                 <p id="work-intro" class="cuts-intro"></p>
                 <ol id="work-list" class="work-list"></ol>
@@ -634,7 +633,7 @@
                 </div>
             </div>
         </div>
-        <div id="note-edit-modal" class="modal">
+        <div id="note-edit-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="note-edit-modal-title">
             <div class="modal-content">
                 <h3 id="note-edit-modal-title" data-i18n="notesNewTitle">New note</h3>
 

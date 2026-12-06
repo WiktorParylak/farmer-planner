@@ -468,13 +468,6 @@ test('multiplayer: the tab acts at once, says what is missing first, and the hea
         box.querySelector('.mp-way[data-mp-way="ftp"]').click();
         assert.strictEqual(document.getElementById('mp-ftp-host').value, 'ftp.example.com', 'a switch keeps what was typed');
         mpWayPicked = null;
-        // The Multiplayer tab has no Save & import, only Close.
-        showSettingsTab('multiplayer');
-        assert.strictEqual(document.getElementById('save-settings-btn').hidden, true);
-        assert.strictEqual(document.getElementById('cancel-settings-btn').textContent, t('close'));
-        showSettingsTab('save');
-        assert.strictEqual(document.getElementById('save-settings-btn').hidden, false);
-        assert.strictEqual(document.getElementById('cancel-settings-btn').textContent, t('cancel'));
         // A shared farm: leaving sits apart, in rust; the badge names whose save and its day.
         const shared = getCurrentFarm();
         shared.shareDir = require('path').join(require('os').tmpdir(), 'fp-mp-ui-' + Date.now());

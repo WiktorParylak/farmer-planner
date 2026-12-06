@@ -666,7 +666,7 @@ const TUTORIAL_CHAPTERS = [
             tutInfo('i6', '#settings-supply-adjust', { enter: () => showSettingsTab('rates') }),
             tutInfo('i7', '#settings-supply-adjust details'),
             tutInfo('i11', ['#settings-advanced', '#settings-modal .settings-danger-zone'], { enter: () => showSettingsTab('advanced') }),
-            tutClick('i8', '#save-settings-btn', () => !tutModalOpen('settings-modal')),
+            tutClick('i8', '#cancel-settings-btn', () => !tutModalOpen('settings-modal')),
             tutInfo('i9', '#planner-farm-name')
         ]
     },
