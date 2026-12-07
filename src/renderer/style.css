@@ -34,6 +34,10 @@
   --color-rust-soft: rgba(166, 69, 43, 0.14);
 
   --color-sky: #3E7089;           /* denim — info accents */
+  --color-rust-dark: #8a3a24;     /* danger, hovered */
+  --color-repro: #9A3F68;         /* breeding / pregnancy */
+  --color-repro-light: #B0507A;
+  --color-gold: #D9B14A;          /* holiday and year-review gold */
 
   --color-border: rgba(28, 42, 32, 0.16);
   --color-border-strong: rgba(28, 42, 32, 0.32);
@@ -1215,8 +1219,8 @@ body {
 }
 
 .modal-buttons .danger-btn:hover {
-  background-color: #8a3a24;
-  border-color: #8a3a24;
+  background-color: var(--color-rust-dark);
+  border-color: var(--color-rust-dark);
   box-shadow: 0 6px 16px rgba(166, 69, 43, 0.3);
 }
 
@@ -3487,7 +3491,7 @@ th.is-sortable[aria-sort="descending"]::after {
   color: var(--color-ink-soft);
 }
 
-.barn-chip--repro i { color: #9A3F68; }
+.barn-chip--repro i { color: var(--color-repro); }
 .barn-chip--warn { color: var(--color-accent-dark); border-color: var(--color-accent); }
 
 /* Barn: the ration, one block per species. */
@@ -3782,7 +3786,7 @@ th.is-sortable[aria-sort="descending"]::after {
 .barn-stat-icon--feed { background-color: var(--color-accent); }
 .barn-stat-icon--manure { background-color: #7A5A3A; }
 .barn-stat-icon--product { background-color: var(--color-primary); }
-.barn-stat-icon--repro { background-color: #B0507A; }
+.barn-stat-icon--repro { background-color: var(--color-repro-light); }
 
 /* Reproduction */
 .herd-repro {
@@ -3801,7 +3805,7 @@ th.is-sortable[aria-sort="descending"]::after {
   text-align: center;
 }
 
-.herd-repro--pregnant { color: #9A3F68; }
+.herd-repro--pregnant { color: var(--color-repro); }
 .herd-repro--ready { color: var(--color-primary); }
 .herd-repro--waiting { color: var(--color-accent-dark); }
 .herd-repro--lowHealth { color: var(--color-rust); }
@@ -3817,7 +3821,7 @@ th.is-sortable[aria-sort="descending"]::after {
 }
 
 .pen-bar-fill.repro-bar-fill {
-  background-color: #B0507A;
+  background-color: var(--color-repro-light);
 }
 
 .herd-repro-last {
@@ -3829,7 +3833,7 @@ th.is-sortable[aria-sort="descending"]::after {
 .barn-tile-repro {
   font-size: var(--fs-base);
   font-weight: 600;
-  color: #9A3F68;
+  color: var(--color-repro);
 }
 
 .barn-tile-repro i {
@@ -4031,6 +4035,37 @@ th.is-sortable[aria-sort="descending"]::after {
   padding: 28px 12px;
   text-align: center;
   color: var(--color-ink-soft);
+}
+
+/* A farm with no fields yet: what to do next */
+.fields-empty-state td {
+  padding: 32px 24px;
+}
+.fields-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  max-width: 60ch;
+}
+.fields-empty-title {
+  margin: 0;
+  font-family: var(--font-body);
+  font-size: var(--fs-lg);
+  font-weight: 600;
+  color: var(--color-ink);
+}
+.fields-empty-text {
+  margin: 0;
+  font-size: var(--fs-base);
+  color: var(--color-ink-soft);
+  overflow-wrap: anywhere;
+}
+.fields-empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
 }
 
 /* --- Treatment chips (Lime / Manure / Synthetic fertilizer) --- */
@@ -13536,7 +13571,7 @@ button.mm-badge {
   --color-accent: #B3262E;
   --color-accent-dark: #8A1C23;
   --color-accent-soft: rgba(179, 38, 46, 0.14);
-  --holiday-gold: #D9B14A;
+  --holiday-gold: var(--color-gold);
   --holiday-snow: #FBF7EC;
 }
 
@@ -13629,13 +13664,13 @@ button.mm-badge {
   width: 6px;
   height: 9px;
   border-radius: 50% 50% 50% 50% / 40% 40% 60% 60%;
-  background-color: var(--bulb, #D9B14A);
-  box-shadow: 0 0 6px 1px var(--bulb, #D9B14A);
+  background-color: var(--bulb, var(--color-gold));
+  box-shadow: 0 0 6px 1px var(--bulb, var(--color-gold));
   animation: holiday-twinkle 2.6s ease-in-out infinite;
   animation-delay: calc(var(--i) * -0.37s);
 }
 .holiday-bulb:nth-child(4n + 1) { --bulb: #E0414A; }
-.holiday-bulb:nth-child(4n + 2) { --bulb: #D9B14A; }
+.holiday-bulb:nth-child(4n + 2) { --bulb: var(--color-gold); }
 .holiday-bulb:nth-child(4n + 3) { --bulb: #4FA36A; }
 .holiday-bulb:nth-child(4n + 4) { --bulb: #5FA8D3; }
 @keyframes holiday-twinkle {
@@ -13743,7 +13778,7 @@ button.mm-badge {
   align-items: center;
   justify-content: center;
   gap: 4px;
-  border: 2px solid var(--holiday-gold, #D9B14A);
+  border: 2px solid var(--holiday-gold, var(--color-gold));
   border-radius: var(--radius-medium);
   background-color: var(--color-accent, #B3262E);
   color: #FBF7EC;
@@ -13790,11 +13825,11 @@ button.mm-badge {
 .advent-door.is-open .fa-solid { font-size: 20px; color: var(--color-accent); }
 .advent-door.is-open .advent-door-num { font-size: 15px; }
 .advent-door.is-today:not(.is-open) {
-  box-shadow: 0 0 0 3px var(--holiday-gold, #D9B14A), 0 0 18px 2px rgba(217, 177, 74, 0.7);
+  box-shadow: 0 0 0 3px var(--holiday-gold, var(--color-gold)), 0 0 18px 2px rgba(217, 177, 74, 0.7);
   animation: advent-glow 1.8s ease-in-out infinite;
 }
 @keyframes advent-glow {
-  50% { box-shadow: 0 0 0 3px var(--holiday-gold, #D9B14A), 0 0 6px 0 rgba(217, 177, 74, 0.4); }
+  50% { box-shadow: 0 0 0 3px var(--holiday-gold, var(--color-gold)), 0 0 6px 0 rgba(217, 177, 74, 0.4); }
 }
 .advent-door.is-opening {
   animation: advent-open 0.42s var(--ease-in-out) forwards;
@@ -13826,7 +13861,7 @@ button.mm-badge {
   font-size: 24px;
   box-shadow: 0 0 0 4px var(--color-accent-soft);
 }
-.advent-door-card.is-eve .advent-door-icon { background-color: var(--color-primary); box-shadow: 0 0 0 4px var(--holiday-gold, #D9B14A); }
+.advent-door-card.is-eve .advent-door-icon { background-color: var(--color-primary); box-shadow: 0 0 0 4px var(--holiday-gold, var(--color-gold)); }
 .advent-door-date {
   font-family: var(--font-mono);
   font-size: var(--fs-sm);
@@ -13975,7 +14010,7 @@ button.mm-badge {
   font-size: var(--fs-sm);
   letter-spacing: 0.12em;
   text-transform: uppercase;
-  color: #D9B14A;
+  color: var(--color-gold);
 }
 .yr-big {
   font-family: var(--font-display);
@@ -14020,7 +14055,7 @@ button.mm-badge {
 .yr-bars li { display: grid; grid-template-columns: 110px 1fr 70px; align-items: center; gap: 10px; font-size: var(--fs-md); }
 .yr-bar-label { text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .yr-bar { height: 10px; border-radius: var(--radius-pill); background: rgba(255, 255, 255, 0.12); overflow: hidden; }
-.yr-bar span { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #B3262E, #D9B14A); }
+.yr-bar span { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #B3262E, var(--color-gold)); }
 .yr-bar-val { text-align: left; font-family: var(--font-mono); font-size: var(--fs-sm); }
 
 .yr-slide--card { background: transparent; padding: 0; }
@@ -14041,7 +14076,7 @@ button.mm-badge {
   text-align: left;
 }
 .yr-card-head { display: flex; align-items: baseline; gap: 14px; padding-top: 8px; }
-.yr-card-year { font-family: var(--font-display); font-weight: 800; font-size: 64px; line-height: 1; color: #D9B14A; }
+.yr-card-year { font-family: var(--font-display); font-weight: 800; font-size: 64px; line-height: 1; color: var(--color-gold); }
 .yr-card-farm { font-family: var(--font-display); font-weight: 800; font-size: 26px; text-transform: uppercase; }
 .yr-card-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px 18px; }
 .yr-card-fact { display: flex; flex-direction: column; gap: 2px; }
@@ -14055,7 +14090,7 @@ button.mm-badge {
   border-top: 1px solid rgba(251, 247, 236, 0.25);
   font-size: var(--fs-md);
 }
-.yr-card-brand { font-family: var(--font-display); font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; color: #D9B14A; }
+.yr-card-brand { font-family: var(--font-display); font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; color: var(--color-gold); }
 
 .yr-dots { display: flex; justify-content: center; gap: 6px; margin-top: 12px; }
 .yr-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--color-border-strong); }
@@ -14095,7 +14130,7 @@ button.mm-badge {
   padding: 14px 30px;
   border-radius: var(--radius-pill);
   background: rgba(18, 36, 31, 0.82);
-  border: 2px solid #D9B14A;
+  border: 2px solid var(--color-gold);
   color: #FBF7EC;
   font-family: var(--font-display);
   font-weight: 800;
@@ -14120,7 +14155,7 @@ button.mm-badge {
   padding: 6px 16px;
   border-radius: var(--radius-pill);
   background: #8A1C23;
-  border: 1.5px solid #D9B14A;
+  border: 1.5px solid var(--color-gold);
   color: #FBF7EC;
   font-family: var(--font-mono);
   font-weight: 600;

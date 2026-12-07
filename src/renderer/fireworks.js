@@ -155,8 +155,16 @@ function fireworksTick() {
     fireworks.lastLeft = left;
 }
 
+// A window or the tutorial is open (the language window at the first start):
+// the fireworks wait for it instead of covering it.
+function fireworksBlocked() {
+    if (typeof tut !== 'undefined' && tut.active) return true;
+    return [...document.querySelectorAll('.modal')].some(m => m.style.display === 'flex');
+}
+
 function fireworksCheckStart() {
     if (!holidayIsOn()) return;
+    if (fireworksBlocked()) { setTimeout(fireworksCheckStart, 2000); return; }
     const now = holidayNow();
     if (fireworks.sessionYear === now.getFullYear()) return;
     if (fireworksDueAtStart(now, HOLIDAY.preview ? null : getSetting('fireworksShown'))) fireworksShow();

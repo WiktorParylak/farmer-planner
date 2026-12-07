@@ -376,7 +376,8 @@ function renderFieldsTimeline(fields) {
         }).join('');
 
     const searching = !!fieldSearchQuery() && list.length > 0;
-    const body = rows || (searching ? `<tr class="fields-search-empty"><td colspan="${months + 1}">${escapeHtml(t('fieldsSearchNone'))}</td></tr>` : '');
+    const body = rows || (searching ? `<tr class="fields-search-empty"><td colspan="${months + 1}">${escapeHtml(t('fieldsSearchNone'))}</td></tr>`
+        : (!isEditMode && typeof fieldsEmptyStateHtml === 'function' ? fieldsEmptyStateHtml(getCurrentFarm(), months + 1) : ''));
     const swatch = (cls, key) => `<span class="timeline-legend-item"><span class="timeline-swatch ${cls}"></span>${escapeHtml(t(key))}</span>`;
     const scroller = box.querySelector('.timeline-scroll');
     const scrollLeft = scroller ? scroller.scrollLeft : 0;

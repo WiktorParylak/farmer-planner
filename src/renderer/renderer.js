@@ -72,7 +72,12 @@ const CONFIG_KEY_TUTORIAL_DONE = 'farmer_planner_tutorial_done';
 
 // Languages the app is translated into (TRANSLATIONS keys); anything else -> en.
 const APP_LANGUAGES = ['en', 'pl', 'de'];
-let currentLang = APP_LANGUAGES.includes(getSetting(CONFIG_KEY_LANG)) ? getSetting(CONFIG_KEY_LANG) : 'en';
+// Before a language is picked: the system's, when the app speaks it.
+function systemLanguage() {
+    const sys = String((typeof navigator !== 'undefined' && navigator.language) || '').slice(0, 2).toLowerCase();
+    return APP_LANGUAGES.includes(sys) ? sys : 'en';
+}
+let currentLang = APP_LANGUAGES.includes(getSetting(CONFIG_KEY_LANG)) ? getSetting(CONFIG_KEY_LANG) : systemLanguage();
 
 function translateMonth(monthEn) {
     if (!monthEn) return monthEn;
@@ -164,9 +169,11 @@ function t(key) {
     return TRANSLATIONS.en[key] !== undefined ? TRANSLATIONS.en[key] : key;
 }
 
-function applyLanguage(lang) {
+// save: false shows the language without keeping it (first start, before
+// the player picks one).
+function applyLanguage(lang, { save = true } = {}) {
     currentLang = APP_LANGUAGES.includes(lang) ? lang : 'en';
-    setSetting(CONFIG_KEY_LANG, currentLang);
+    if (save) setSetting(CONFIG_KEY_LANG, currentLang);
     document.documentElement.setAttribute('lang', currentLang);
 
     document.querySelectorAll('[data-i18n]').forEach(el => {
@@ -1065,6 +1072,27 @@ function getMonthlyHistory(farm) {
     }
     return rows;
 }
+
+// Controls drawn from HTML strings name what they do (data-click /
+// data-change) instead of carrying inline code: one listener per event runs
+// it, and nothing from the farm's data ever lands inside an attribute as code.
+const UI_ACTIONS = {
+    'field-delete': el => window.deleteFieldRow(el),
+    'field-append-number': el => window.appendFieldNumber(el),
+    'field-crop': el => window.onCropChange(el),
+    'field-sow': el => window.onSowChange(el),
+    'field-catch-crop': el => window.onCatchCropChange(el),
+    'field-add-row': () => window.addNewFieldRow(),
+    'barn-capacity': el => window.updateBuildingCapacity(el),
+    'note-check': el => window.toggleNoteChecklistItem(el.dataset.note, Number(el.dataset.idx), el),
+    'note-add': () => window.openNoteEditModal(null)
+};
+['click', 'change'].forEach(type => document.addEventListener(type, e => {
+    const el = e.target && e.target.closest && e.target.closest(`[data-${type}]`);
+    if (!el) return;
+    const run = UI_ACTIONS[el.dataset[type]];
+    if (run) run(el);
+}));
 
 // Adds a "-" separator to a field-number input so the person can keep
 // typing the next number without reaching for the dash key themselves —
@@ -2226,7 +2254,7 @@ window.openHubPanel = function (type) {
                     const feedTypesLabel = building.food.map(f => feedFillTypeName(f.fillType)).join(' + ');
                     const capInput = `<input type="text" class="feed-capacity-input" value="${combinedCap || ''}" placeholder="?"
                                 data-building="${building.id}" data-filltype="${ANIMAL_FEED_CAPACITY_KEY}" aria-label="${escapeHtml(t('barnTroughCapacity'))}"
-                                onchange="updateBuildingCapacity(this)">`;
+                                data-change="barn-capacity">`;
                     card += supplyTile('feed', 'FOOD', gauge.days, `
                         <div class="barn-supply-level"><strong>${num(combinedFoodLevel)} l</strong>${combinedCap ? ` / ${num(combinedCap)} l` : ''}</div>
                         <div class="feed-gauge"${barTitle ? ` title="${escapeHtml(barTitle)}"` : ''}>
@@ -2878,6 +2906,11 @@ function escapeHtml(str) {
     }[ch]));
 }
 
+// File sizes in the mod manager and the map scaling tool.
+function fmtMb(bytes) {
+    return (bytes / 1e6).toFixed(bytes < 1e7 ? 1 : 0) + ' MB';
+}
+
 function notesPath(farm) {
     if (!farm) return null;
     return path.join(farmDir(farm), 'notes.json');
@@ -2992,7 +3025,7 @@ function renderNoteCard(note, currentMonth) {
             <div class="note-checklist-progress">${doneCount}/${checklist.length}</div>
             ${checklist.map((item, idx) => `
                 <label class="note-checklist-item">
-                    <input type="checkbox" ${checklistItemDone(item, year) ? 'checked' : ''} onchange="window.toggleNoteChecklistItem('${note.id}', ${idx}, this)">
+                    <input type="checkbox" ${checklistItemDone(item, year) ? 'checked' : ''} data-change="note-check" data-note="${escapeHtml(note.id)}" data-idx="${idx}">
                     <span class="${checklistItemDone(item, year) ? 'is-done' : ''}">${escapeHtml(item.text)}</span>
                 </label>`).join('')}
         </div>` : '';
@@ -3146,12 +3179,12 @@ function renderNotesPanel(titleEl, bodyEl, modalEl) {
 
     bodyEl.innerHTML = `
         <div class="notes-toolbar">
-            <button type="button" class="notes-add-btn" onclick="window.openNoteEditModal(null)">${t('notesAdd')}</button>
-            <select id="notes-filter-month" class="notes-filter-select">${monthOptionsHtml}</select>
-            ${allTags.length ? `<select id="notes-filter-tag" class="notes-filter-select">${tagOptionsHtml}</select>` : ''}
-            ${noteFields.length ? `<select id="notes-filter-field" class="notes-filter-select">${fieldOptionsHtml}</select>` : ''}
+            <button type="button" class="notes-add-btn" data-click="note-add">${t('notesAdd')}</button>
+            <select id="notes-filter-month" class="notes-filter-select" aria-label="${escapeHtml(t('notesFilterMonth'))}">${monthOptionsHtml}</select>
+            ${allTags.length ? `<select id="notes-filter-tag" class="notes-filter-select" aria-label="${escapeHtml(t('notesFilterTag'))}">${tagOptionsHtml}</select>` : ''}
+            ${noteFields.length ? `<select id="notes-filter-field" class="notes-filter-select" aria-label="${escapeHtml(t('notesFilterField'))}">${fieldOptionsHtml}</select>` : ''}
             ${currentMonth ? `<button type="button" id="notes-filter-thismonth" class="notes-filter-thismonth-btn" data-month="${currentMonth}">${t('notesThisMonthFilter')}</button>` : ''}
-            <select id="notes-open-mode" class="notes-filter-select" title="${t('notesOpenModeHint')}">
+            <select id="notes-open-mode" class="notes-filter-select" title="${t('notesOpenModeHint')}" aria-label="${escapeHtml(t('notesOpenModeHint'))}">
                 ${NOTES_OPEN_MODES.map(m => `<option value="${m}" ${m === notesOpenMode() ? 'selected' : ''}>${t('notesOpenMode_' + m)}</option>`).join('')}
             </select>
         </div>
@@ -5435,8 +5468,23 @@ window.openPlanner = function (id) {
 
         startAutoSync(farm.id);
         updateDiscordPresence();
+        warnIfSaveMissing(farm);
     }
 };
+
+// The save linked to the farm is gone (moved, deleted, another computer
+// without it): said once a session, instead of every sync reading nothing.
+// A shared or fetched copy comes in later by itself, so it isn't warned about.
+const SAVE_MISSING_WARNED = new Set();
+function warnIfSaveMissing(farm) {
+    if (!farm || !farm.saveGamePath || ['shared', 'ftp'].includes(farm.saveSource)) return;
+    if (fs.existsSync(farm.saveGamePath) || SAVE_MISSING_WARNED.has(farm.id)) return;
+    SAVE_MISSING_WARNED.add(farm.id);
+    setTimeout(() => {
+        if (currentFarmId !== farm.id) return;
+        showNotice(t('saveMissingTitle'), t('saveMissingBody').replace('{path}', farm.saveGamePath), true);
+    }, 300);
+}
 
 // Weeds from the save (fields.xml weedState = the weed foliage state:
 // 0 none, 1-6 growing / alive, 7-9 dead after herbicide or weeding — see
@@ -6565,6 +6613,21 @@ document.querySelectorAll('#settings-modal .settings-tab').forEach(b => b.addEve
 
 // Live check of the savegame path: what's there, or why it won't work —
 // a wrong path used to be ignored without a word on save.
+// Is `file` a careerSavegame.xml of Farming Simulator 25?
+// -> { ok, reason: 'missing' | 'notSave' | 'otherGame', name, map, money }
+function checkCareerSavegame(file) {
+    if (!file || !fs.existsSync(file)) return { ok: false, reason: 'missing' };
+    let xml;
+    try { xml = fs.readFileSync(file, 'utf-8'); } catch (e) { return { ok: false, reason: 'notSave' }; }
+    if (!/<careerSavegame\b/.test(xml)) return { ok: false, reason: 'notSave' };
+    // Saves of the older games sit in their own My Games folders.
+    if (/[\\/]FarmingSimulator20(1\d|2[0-2])[\\/]/i.test(file)) return { ok: false, reason: 'otherGame' };
+    const tag = name => decodeXmlEntities((xml.match(new RegExp('<' + name + '>([^<]*)</' + name + '>')) || [])[1] || '');
+    return { ok: true, name: tag('savegameName'), map: tag('mapTitle'), money: parseFloat(tag('money')), date: tag('saveDate') };
+}
+
+const SAVE_CHECK_TEXT = { missing: 'savePathMissing', notSave: 'savePathNotSave', otherGame: 'savePathOtherGame' };
+
 function checkSavePathInput() {
     const input = document.getElementById('game-save-path');
     const out = document.getElementById('save-path-check');
@@ -6573,19 +6636,15 @@ function checkSavePathInput() {
     if (p && fs.existsSync(p) && fs.statSync(p).isDirectory()) p = path.join(p, 'careerSavegame.xml');
     out.classList.remove('is-ok', 'is-bad');
     if (!p) { out.textContent = ''; return; }
-    if (!fs.existsSync(p)) { out.textContent = t('savePathMissing'); out.classList.add('is-bad'); return; }
-    try {
-        const xml = fs.readFileSync(p, 'utf-8');
-        const tag = name => decodeXmlEntities((xml.match(new RegExp('<' + name + '>([^<]*)</' + name + '>')) || [])[1] || '');
-        if (!/<careerSavegame\b/.test(xml)) throw new Error('not a career savegame');
-        const money = parseFloat(tag('money'));
-        out.textContent = t('savePathFound').replace('{name}', tag('savegameName') || '?').replace('{map}', tag('mapTitle') || '?')
-            .replace('{money}', isNaN(money) ? '–' : finMoney(money));
-        out.classList.add('is-ok');
-    } catch (e) {
-        out.textContent = t('savePathNotSave');
+    const check = checkCareerSavegame(p);
+    if (!check.ok) {
+        out.textContent = t(SAVE_CHECK_TEXT[check.reason]) + ' ' + t('savePathNotKept');
         out.classList.add('is-bad');
+        return;
     }
+    out.textContent = t('savePathFound').replace('{name}', check.name || '?').replace('{map}', check.map || '?')
+        .replace('{money}', isNaN(check.money) ? '–' : finMoney(check.money));
+    out.classList.add('is-ok');
 }
 const gameSavePathField = document.getElementById('game-save-path');
 if (gameSavePathField) gameSavePathField.addEventListener('input', checkSavePathInput);
@@ -7036,7 +7095,8 @@ function applyFarmSettings(target) {
     if (gameSavePathInput && SETTINGS_SAVE_IDS.includes(id)) {
         let pathToFile = gameSavePathInput.value.trim().replace(/"/g, '');
         if (pathToFile && fs.existsSync(pathToFile) && fs.statSync(pathToFile).isDirectory()) pathToFile = path.join(pathToFile, 'careerSavegame.xml');
-        if (pathToFile && fs.existsSync(pathToFile)) {
+        // Only a save of this game is kept; the line under the field says what's wrong.
+        if (pathToFile && checkCareerSavegame(pathToFile).ok) {
             const allFarms = getAllFarms();
             const idx = allFarms.findIndex(f => f.id === currentFarmId);
             if (idx > -1) {
@@ -7139,6 +7199,8 @@ if (farmListClickEl) farmListClickEl.addEventListener('click', e => {
 function renderFarmList(farms) {
     const container = document.querySelector('.farm-list');
     if (!container) return;
+    // The year review's button shows only with farms to look back on.
+    if (typeof yearReviewRenderButtons === 'function') yearReviewRenderButtons();
     container.innerHTML = "";
     if (!farms.length) {
         container.innerHTML = `<div class="farm-list-empty">
@@ -7431,21 +7493,22 @@ if (importBackupBtn) importBackupBtn.addEventListener('click', () => { window.im
 // map (and the farm name when it's still empty); the new farm opens linked to it.
 let newFarmSavePath = '';
 
-function listGameSaves() {
+// unreadable: gets the savegameN folders whose careerSavegame.xml can't be read.
+function listGameSaves(unreadable) {
     const gameDir = LOCAL_GAME_DIR;
     let names = [];
     try { names = fs.readdirSync(gameDir).filter(n => /^savegame\d+$/.test(n)); } catch (e) { return []; }
     return names.map(n => {
         const file = path.join(gameDir, n, 'careerSavegame.xml');
-        try {
-            const xml = fs.readFileSync(file, 'utf-8');
-            const tag = name => decodeXmlEntities((xml.match(new RegExp('<' + name + '>([^<]*)</' + name + '>')) || [])[1] || '');
-            return { file, slot: parseInt(n.replace('savegame', ''), 10), name: tag('savegameName'), map: tag('mapTitle'), money: parseFloat(tag('money')), date: tag('saveDate') };
-        } catch (e) {
-            return null;
-        }
+        if (!fs.existsSync(file)) return null;   // an empty slot
+        const check = checkCareerSavegame(file);
+        if (!check.ok) { if (unreadable) unreadable.push(n); return null; }
+        return { file, slot: parseInt(n.replace('savegame', ''), 10), name: check.name, map: check.map, money: check.money, date: check.date };
     }).filter(Boolean).sort((a, b) => a.slot - b.slot);
 }
+
+// Saves picked with Browse… in the new farm window (outside the game's folder).
+let newFarmOtherSaves = [];
 
 function decodeXmlEntities(s) {
     return String(s).replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
@@ -7454,20 +7517,46 @@ function decodeXmlEntities(s) {
 function renderNewFarmSaves() {
     const box = document.getElementById('new-farm-saves');
     if (!box) return;
-    const saves = listGameSaves();
+    const unreadable = [];
+    const saves = listGameSaves(unreadable).concat(newFarmOtherSaves.filter(o => fs.existsSync(o.file)));
     const item = (pathValue, title, sub) => `<button type="button" class="save-choice${pathValue === newFarmSavePath ? ' is-selected' : ''}" data-path="${escapeHtml(pathValue)}">
         <span class="save-choice-title">${escapeHtml(title)}</span>${sub ? `<span class="save-choice-sub">${escapeHtml(sub)}</span>` : ''}</button>`;
     box.innerHTML = item('', t('newFarmNoSave'), t('newFarmNoSaveHint'))
         + saves.map(s => item(s.file, `${s.name || t('newFarmSaveUnnamed')} · ${s.map || '?'}`,
             [`savegame${s.slot}`, isNaN(s.money) ? '' : finMoney(s.money), s.date].filter(Boolean).join(' · '))).join('');
+    box.insertAdjacentHTML('beforeend', `<button type="button" class="save-choice save-choice--browse" data-browse="1">
+        <span class="save-choice-title"><i class="fa-solid fa-folder-open" aria-hidden="true"></i> ${t('newFarmBrowseSave')}</span>
+        <span class="save-choice-sub">${t('newFarmBrowseSaveHint')}</span></button>`);
     if (!saves.length) box.insertAdjacentHTML('beforeend', `<p class="settings-hint">${t('newFarmNoSavesFound')}</p>`);
+    if (unreadable.length) box.insertAdjacentHTML('beforeend', `<p class="settings-hint">${escapeHtml(t('newFarmSavesUnreadable').replace('{list}', unreadable.join(', ')))}</p>`);
     box.dataset.saves = JSON.stringify(saves.map(s => ({ file: s.file, name: s.name, map: s.map })));
 }
 
 const newFarmSavesBox = document.getElementById('new-farm-saves');
+// Browse…: a save outside the game's folder (another Documents folder, a copy).
+async function browseNewFarmSave() {
+    const result = await ipcRenderer.invoke('show-open-dialog', {
+        title: t('newFarmBrowseSave'),
+        properties: ['openFile'],
+        filters: [{ name: 'careerSavegame.xml', extensions: ['xml'] }]
+    });
+    if (result.canceled || !result.filePaths || !result.filePaths.length) return;
+    const file = result.filePaths[0];
+    const check = checkCareerSavegame(file);
+    if (!check.ok) { await showNotice(t('newFarmBrowseSave'), t(SAVE_CHECK_TEXT[check.reason]), true); return; }
+    if (!newFarmOtherSaves.some(o => o.file === file)) {
+        newFarmOtherSaves.push({ file, slot: 0, name: check.name, map: check.map, money: check.money, date: path.basename(path.dirname(file)) });
+    }
+    newFarmSavePath = file;
+    if (newFarmMapInput && check.map) newFarmMapInput.value = check.map;
+    if (newFarmInput && !newFarmInput.value.trim() && check.name) newFarmInput.value = check.name;
+    renderNewFarmSaves();
+}
+
 if (newFarmSavesBox) newFarmSavesBox.addEventListener('click', e => {
     const btn = e.target.closest('.save-choice');
     if (!btn) return;
+    if (btn.dataset.browse) { browseNewFarmSave(); return; }
     newFarmSavePath = btn.dataset.path;
     let saves = [];
     try { saves = JSON.parse(newFarmSavesBox.dataset.saves || '[]'); } catch (err) { /* none */ }
@@ -7481,6 +7570,8 @@ if (newFarmSavesBox) newFarmSavesBox.addEventListener('click', e => {
 
 if (addFarmBtn) addFarmBtn.addEventListener('click', () => {
     newFarmSavePath = '';
+    newFarmOtherSaves = [];
+    showNewFarmNameError('');
     if (typeof mpResetNewFarmShare === 'function') mpResetNewFarmShare();
     renderNewFarmSaves();
     openModal(addFarmModal);
@@ -7488,17 +7579,47 @@ if (addFarmBtn) addFarmBtn.addEventListener('click', () => {
 });
 if (cancelAddBtn) cancelAddBtn.addEventListener('click', () => { closeModal(addFarmModal); if (newFarmInput) newFarmInput.value = ""; if (newFarmMapInput) newFarmMapInput.value = ""; });
 
+function showNewFarmNameError(text) {
+    const el = document.getElementById('new-farm-name-error');
+    if (el) { el.textContent = text; el.hidden = !text; }
+    if (newFarmInput) newFarmInput.setAttribute('aria-invalid', text ? 'true' : 'false');
+}
+
+if (newFarmInput) {
+    newFarmInput.addEventListener('input', () => showNewFarmNameError(''));
+    // Enter adds the farm, like the Add button.
+    newFarmInput.addEventListener('keydown', e => { if (e.key === 'Enter' && confirmAddBtn) { e.preventDefault(); confirmAddBtn.click(); } });
+}
+
 if (confirmAddBtn) {
     confirmAddBtn.addEventListener('click', () => {
         if (!newFarmInput) return;
         const farmName = newFarmInput.value.trim();
-        if (farmName) {
+        if (!farmName) {
+            showNewFarmNameError(t('newFarmNameMissing'));
+            newFarmInput.focus();
+            return;
+        }
+        const mapName = newFarmMapInput ? newFarmMapInput.value.trim() : '';
+        const same = s => String(s || '').trim().toLowerCase();
+        if (getAllFarms().some(f => same(f.name) === same(farmName) && same(f.mapName) === same(mapName))) {
+            showNewFarmNameError(t('newFarmNameTaken'));
+            newFarmInput.focus();
+            return;
+        }
+        {
             // Folder is named after the id, not the display name — see
             // migrateFarmFolderToId() for why. The id (a timestamp) is
             // already unique, so there's no sanitizing or collision
             // counter needed here at all.
             const newId = Date.now().toString();
-            fs.mkdirSync(path.join(appDataDir, newId));
+            try {
+                fs.mkdirSync(path.join(appDataDir, newId), { recursive: true });
+            } catch (err) {
+                console.error('Could not create the farm folder', err);
+                showNotice(t('noticeErrorTitle'), t('newFarmFolderError').replace('{dir}', appDataDir), true);
+                return;
+            }
 
             const newFarm = {
                 id: newId,
@@ -8039,17 +8160,25 @@ function askFirstLanguage() {
     const modal = document.getElementById('first-lang-modal');
     if (!modal) return Promise.resolve();
     return new Promise(resolve => {
-        modal.querySelectorAll('.lang-btn').forEach(btn => {
-            btn.classList.remove('is-selected');   // no language preselected
-            btn.addEventListener('click', () => {
-                applyLanguage(btn.getAttribute('data-lang'));
-                modal.style.display = 'none';
-                resolve();
-            }, { once: true });
+        const buttons = [...modal.querySelectorAll('.lang-btn')];
+        const done = btn => {
+            buttons.forEach(b => b.removeEventListener('click', b._pick));
+            applyLanguage(btn.getAttribute('data-lang'));
+            // Picked together with the language: closing the app at this
+            // window leaves a first start, not an update to tell about.
+            setSetting(CONFIG_KEY_LAST_VERSION, APP_VERSION);
+            modal.style.display = 'none';
+            resolve();
+        };
+        buttons.forEach(btn => {
+            // The system's language is marked; nothing counts until a click.
+            btn.classList.toggle('is-selected', btn.getAttribute('data-lang') === currentLang);
+            btn._pick = () => done(btn);
+            btn.addEventListener('click', btn._pick);
         });
         modal.style.display = 'flex';
-        const first = modal.querySelector('.lang-btn');
-        if (first) first.focus();
+        const preselected = buttons.find(b => b.classList.contains('is-selected')) || buttons[0];
+        if (preselected) preselected.focus();
     });
 }
 
@@ -8057,7 +8186,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     // Crop calendar / animal-needs are per-farm now — loaded by loadFarmConfigs()
     // when a farm is opened, not here (no farm is active on the dashboard).
     const languageChosen = !!getSetting(CONFIG_KEY_LANG);
-    applyLanguage(currentLang);
+    // Not kept before the player picks it (closing the app at the language window).
+    applyLanguage(currentLang, { save: languageChosen });
     // News (news.js) loads while the start-up dialogs are up.
     const newsLoading = loadNews();
 
@@ -8080,6 +8210,10 @@ document.addEventListener('DOMContentLoaded', async () => {
     await showWhatsNewAfterUpdate(!languageChosen);
     // Not on the very first start, and not before the tutorial.
     if (languageChosen && getSetting(CONFIG_KEY_TUTORIAL_DONE) === '1') await showNewsAtStart(newsLoading);
-    if (getSetting(CONFIG_KEY_TUTORIAL_DONE) !== '1') startTutorial();
-    else if (isUpdateCheckEnabled()) setTimeout(() => checkForUpdates(), 1500);
+    if (getSetting(CONFIG_KEY_TUTORIAL_DONE) !== '1') {
+        startTutorial();
+        // The first session checks for updates too, once the tutorial is closed.
+        // (Not in npm test, which never goes online.)
+        tut.onEnd = () => { if (isUpdateCheckEnabled() && !process.env.FP_TEST_TMP) setTimeout(() => checkForUpdates(), 1500); };
+    } else if (isUpdateCheckEnabled()) setTimeout(() => checkForUpdates(), 1500);
 });

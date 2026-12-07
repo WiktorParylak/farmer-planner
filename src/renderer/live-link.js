@@ -363,8 +363,11 @@ function applyLiveBirths(farm, animals, session) {
     const mods = animalModsKey(farm);
     let changed = false;
     animals.births.forEach(e => {
-        const key = [session, e.barn, e.period, e.subType].join('|');
-        if (seen.includes(key)) return;
+        // The mod's period never repeats within a game, so it names a birth
+        // without the session: loading an older save again doesn't count its
+        // births a second time. (Keys saved with the session still match.)
+        const key = [e.barn, e.period, e.subType].join('|');
+        if (seen.includes(key) || seen.includes(session + '|' + key)) return;
         seen.push(key);
         changed = true;
         if (e.capped) return;

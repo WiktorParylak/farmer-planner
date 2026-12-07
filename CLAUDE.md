@@ -52,7 +52,7 @@ Wymaga Node.js 20+ i Gita. Tożsamość gita: `Wiktor Parylak <parylakw@gmail.co
 | Komenda | Co robi |
 |---|---|
 | `npm start` | uruchamia aplikację (`tools/start.js`): z głównego folderu repo odpala worktree z najnowszą gałęzią `dev/vX.Y.Z` z `.claude/worktrees/`, w innym wypadku `electron .` |
-| `npm test` | testy logiki w prawdziwej aplikacji (ukryte okno, ok. 2,5 min): lista prac, płodozmian, sezony, edycja pola, tłumaczenia, cały samouczek krok po kroku (`tutorial.test.js`: każdy krok ma element i tekst w en/pl/de). Każdy `console.error` aplikacji = porażka — test, który celowo wywołuje błąd, przechwytuje go sam. `FP_TEST_ONLY=tutorial npm test` = tylko pliki z tą nazwą |
+| `npm test` | testy logiki w prawdziwej aplikacji (ukryte okno, ok. 7 min; limit przebiegu 10 min): lista prac, płodozmian, sezony, edycja pola, tłumaczenia, cały samouczek krok po kroku (`tutorial.test.js`: każdy krok ma element i tekst w en/pl/de). Każdy `console.error` aplikacji = porażka — test, który celowo wywołuje błąd, przechwytuje go sam. `FP_TEST_ONLY=tutorial npm test` = tylko pliki z tą nazwą |
 | `npm run test:screens` | przegląd ekranów: wszystkie główne ekrany farmy testowej w en/pl/de, sprawdzenie i zdjęcia do `test-output/screens/index.html` (widoczne okno, ok. 1,5 min, nie klikaj w nie) |
 | `npm run build` | electron-builder (NSIS → `dist/payload/`), potem `tools/build-installer.js` → własny instalator `dist/Farmer Planner Setup X.Y.Z.exe` |
 | `node tools/build-link-mod.js` | pakuje `link-mod/` w `build-cache/link-mod/FS25_FarmerPlannerLink.zip` (robi to też `npm run build` i aplikacja przy `npm start`) |
@@ -124,6 +124,12 @@ src/renderer/dds.js             dekoder DDS (DXT1/3/5, RGBA) dla ikon modów
 src/renderer/afc-editor.js      edytor AFC: krzywe pobierania/produkcji ras w animals.xml moda AnimalFoodCalculator; z planera hodowli, gdy zapis ma AFC (w ustawieniach tylko przy IS_DEV_BUILD) (PO mod-manager.js)
 src/renderer/afc-editor-core.js logika edytora AFC bez DOM-u: parsowanie krzywych, podmiana tylko linii <key>, zapis do zipa z kopią
 src/renderer/news.js            aktualności z farmerplanner.pl/news.json: okno przy starcie, przycisk na ekranie startowym, ankiety (PO mod-manager.js)
+src/renderer/holiday.js         wygląd świąteczny 6.12–15.01: kolory, śnieg, czapka na logo, powitanie; HOLIDAY_EXTRAS = haki dodatków (PO news.js)
+src/renderer/holiday-scene.js   scena ekranu startowego w okresie świątecznym: traktor z choinką
+src/renderer/advent.js          kalendarz adwentowy 6–24.12 na ekranie startowym (okienko dziennie, porada + „Pokaż”)
+src/renderer/year-review.js     „Twój rok na farmie” 27.12–15.01: karty z monthly.json i farmy, zapis jako obraz
+src/renderer/fireworks.js       Nowy Rok: odliczanie od 23:55 31.12, fajerwerki o północy (raz w roku, czekają na otwarte okna)
+src/renderer/tooltip.js         dymki w stylu aplikacji zamiast systemowych (title → data-fp-tip)
 src/renderer/style.css         style
 src/renderer/savegame-soil.js  gleby pól z Precision Farming (parsowanie GRLE); mapa z moda albo mapa podstawowa z folderu instalacji (mapy DLC są zaszyfrowane)
 src/renderer/game-install.js   folder instalacji gry (log.txt gry, biblioteki Steama, domyślne foldery) — tam leżą rozpakowane mapy podstawowe data/maps/mapUS…
@@ -131,6 +137,11 @@ src/renderer/map-crops.js      uprawy i kalendarz z moda mapy
 src/renderer/mod-locator.js    szukanie folderów modów (gameSettings.xml, FSG Mod Assistant)
 src/renderer/mod-files.js      czytanie plików z modów (folder/zip)
 src/renderer/animal-mods.js    AnimalFoodCalculator, EnhancedAnimalSystem
+src/renderer/breeding-planner.js planer hodowli: ostatnia zakładka panelu Zwierzęta (PO breed-norms.js, PRZED renderer.js)
+src/renderer/crop-rotation-mod.js FS25_RealisticCropRotation: historia upraw i choroby z zapisu (tylko odczyt)
+src/renderer/moisture-mod.js    FS25_MoistureSystem: wilgotność pola z zapisu i moda, do prognozy plonu
+src/renderer/grassland-core.js  logika użytków zielonych bez DOM-u (wspólna z tools/generate-default-agronomy.js)
+src/renderer/splash.js          animacja startowa z Assets/Logo.svg (przed renderer.js, własny zasięg)
 src/renderer/animal-images.js  obrazki ras z modów
 src/renderer/translations.js   wszystkie teksty (TRANSLATIONS + słowniki nazw), en i pl
 src/renderer/translations-de.js teksty niemieckie (te same klucze), dołączane w translations.js

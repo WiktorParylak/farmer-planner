@@ -92,10 +92,6 @@ function msOutRoot(map) {
     return path.join(appDataDir, 'maps', tlSafeName(map.title || map.name));
 }
 
-function msFmtMb(bytes) {
-    return (bytes / 1e6).toFixed(bytes < 1e7 ? 1 : 0) + ' MB';
-}
-
 function msGroupOf(f) {
     return f.dem ? 'dem' : (f.pf ? 'pf' : f.kind);
 }
@@ -152,7 +148,7 @@ function msFileRowHtml(f) {
         <input type="checkbox" class="fp-check" data-rel="${escapeHtml(f.rel)}"${ms.sel.has(f.rel) ? ' checked' : ''}${off ? ' disabled' : ''}>
         <span class="ms-file-name" title="${escapeHtml(f.out)}">${escapeHtml(f.out)}</span>
         <span class="ms-file-size">${size}</span>
-        <span class="ms-file-mb">${msFmtMb(f.bytes)}</span>
+        <span class="ms-file-mb">${fmtMb(f.bytes)}</span>
         ${note ? `<span class="ms-file-note">${escapeHtml(note)}</span>` : ''}
     </label>`;
 }
@@ -209,7 +205,7 @@ function msSideHtml(busy) {
             <button type="button" class="tl-link" data-ms="none"${ms.running ? ' disabled' : ''}>${escapeHtml(t('msSelectNone'))}</button>
         </div>`;
         if (dem) html += `<p class="settings-hint ms-warn">${escapeHtml(fromSave ? t('msSaveDemNote') : t('msDemNote').replace('{i3d}', info.i3dRel).replace('{from}', info.upp).replace('{to}', info.upp / 2))}</p>`;
-        html += `<p class="ms-total">${escapeHtml(t('msTotal').replace('{n}', picked.length).replace('{mb}', msFmtMb(bytes)))}</p>`;
+        html += `<p class="ms-total">${escapeHtml(t('msTotal').replace('{n}', picked.length).replace('{mb}', fmtMb(bytes)))}</p>`;
         html += ms.running
             ? `<button type="button" class="settings-btn" data-ms="cancel">${escapeHtml(t('msCancel'))}</button>`
             : `<button type="button" class="edit-season-btn ms-start" data-ms="start"${picked.length ? '' : ' disabled'}>${escapeHtml(t('msStart').replace('{n}', picked.length))}</button>`;
@@ -233,7 +229,7 @@ function msResultHtml() {
             <button type="button" class="settings-btn" data-ms="open-scaled"><i class="fa-solid fa-folder-open" aria-hidden="true"></i> ${escapeHtml(t('msOpenScaled'))}</button>
             <button type="button" class="settings-btn" data-ms="open-backup"><i class="fa-solid fa-box-archive" aria-hidden="true"></i> ${escapeHtml(t('msOpenBackup'))}</button>
         </div>
-        <ul class="ms-done-list">${r.files.map(f => `<li><span>${escapeHtml(f.out)}</span><span class="ms-file-size">${f.w} px · ${msFmtMb(f.bytes)}</span></li>`).join('')}</ul>
+        <ul class="ms-done-list">${r.files.map(f => `<li><span>${escapeHtml(f.out)}</span><span class="ms-file-size">${f.w} px · ${fmtMb(f.bytes)}</span></li>`).join('')}</ul>
     </section>`;
 }
 

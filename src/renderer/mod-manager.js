@@ -67,10 +67,6 @@ function mmCountMods(dir) {
     catch { return null; }
 }
 
-function mmFmtMb(bytes) {
-    return (bytes / 1e6).toFixed(bytes < 1e7 ? 1 : 0) + ' MB';
-}
-
 function mmTitle(mod) {
     const tt = mod.title || {};
     return tt[currentLang] || tt.en || tt.de || Object.values(tt)[0] || mod.name;
@@ -248,7 +244,7 @@ function mmModRowHtml(mod) {
             <span class="mm-mod-badges">${mmBadgesHtml(mod)}</span>
         </span>
         <span class="mm-mod-ver">${escapeHtml(mod.version || '–')}</span>
-        <span class="mm-mod-size">${mmFmtMb(mod.size)}</span>
+        <span class="mm-mod-size">${fmtMb(mod.size)}</span>
         ${zipBtn}
     </div>`;
 }
@@ -285,7 +281,7 @@ function mmModsHtml() {
     const mods = mmVisibleMods();
     const total = mm.scan.mods.reduce((s, m) => s + m.size, 0);
     return tools + mmPickBarHtml()
-        + `<p class="ms-total">${escapeHtml(t('mmTotal').replace('{n}', mm.scan.mods.length).replace('{mb}', mmFmtMb(total)))}</p>`
+        + `<p class="ms-total">${escapeHtml(t('mmTotal').replace('{n}', mm.scan.mods.length).replace('{mb}', fmtMb(total)))}</p>`
         + `<div class="mm-mods">${mods.length ? mods.map(mmModRowHtml).join('') : `<p class="settings-hint">${escapeHtml(t('mmNothingFound'))}</p>`}</div>`;
 }
 
@@ -355,11 +351,11 @@ function mmCompareHtml() {
     const unused = r.unused.map(m => `<div class="ms-file mm-cmp mm-cmp-pick${mm.picked.has(m.file) ? ' is-picked' : ''}">
         <input type="checkbox" class="fp-check" data-pick="${escapeHtml(m.file)}"${mm.picked.has(m.file) ? ' checked' : ''} aria-label="${escapeHtml(mmTitle(m))}">
         <span class="ms-file-name">${escapeHtml(mmTitle(m))} <span class="mm-mod-file">${escapeHtml(m.file)}</span></span>
-        <span class="ms-file-mb">${mmFmtMb(m.size)}</span>
+        <span class="ms-file-mb">${fmtMb(m.size)}</span>
     </div>`);
     const unusedMb = r.unused.reduce((sum, m) => sum + m.size, 0);
     const summary = all
-        ? t('mmCompareSummaryAll').replace('{n}', mm.scan.mods.filter(m => m.hasModDesc).length).replace('{used}', r.used.size).replace('{unused}', r.unused.length).replace('{mb}', mmFmtMb(unusedMb))
+        ? t('mmCompareSummaryAll').replace('{n}', mm.scan.mods.filter(m => m.hasModDesc).length).replace('{used}', r.used.size).replace('{unused}', r.unused.length).replace('{mb}', fmtMb(unusedMb))
         : t('mmCompareSummary').replace('{used}', r.usedIn.size).replace('{n}', chosen[0].mods.filter(s => !/^pdlc_/i.test(s.name)).length);
     const unusedHead = `<p class="settings-hint">${escapeHtml(t(all ? 'mmUnusedHint' : 'mmUnusedHintOne'))}</p>
         <div class="tl-row"><button type="button" class="tl-link" data-mm="pick-unused">${escapeHtml(t('mmPickUnused'))}</button></div>

@@ -38,6 +38,9 @@ const VIEWS = {
     'yields-prices-past': `document.querySelector('.sidebar-item[data-view="yieldforecast"]').click(); document.querySelector('.yield-season-arrow[data-season]').click()`,
     'plan-past-season': `viewedSeason = getCurrentFarm().currentSeason - 1; renderSeasonView(); document.querySelector('tr.fields-carried-head').scrollIntoView({ block: 'center' })`,
     'notes': `document.querySelector('.sidebar-item[data-view="notes"]').click()`,
+    // A farm with no fields yet (drawn only, the farm keeps its fields).
+    'plan-no-fields': `viewedSeason = getCurrentFarm().currentSeason || 1; renderFieldsTable([])`,
+    'timeline-no-fields': `(() => { viewedSeason = getCurrentFarm().currentSeason || 1; const b = document.querySelector('#fields-view-switch [data-view="timeline"]'); if (b) b.click(); setTimeout(() => renderFieldsTable([]), 150); })()`,
     'animals': `livestockLastView = 'animals'; document.querySelector('.sidebar-item[data-view="livestock"]').click()`,
     'livestock-barn': `setSetting('barnBalancePeriod', 'day'); showPlannerView('livestock'); document.querySelector('#livestock-tabs [data-tab="barn"]').click()`,
     'livestock-barn-year': `setSetting('barnBalancePeriod', 'year'); showPlannerView('livestock'); document.querySelector('#livestock-tabs [data-tab="barn"]').click(); setTimeout(() => document.querySelector('#hub-panel-body .barn-balance-section').scrollIntoView({ block: 'center' }), 50)`,
@@ -70,6 +73,7 @@ const VIEWS = {
     'room-join': `(() => { const was = mpRoomClipboardText; mpRoomClipboardText = () => ''; mpRoomJoinDialog(); mpRoomClipboardText = was; })()`,
     'room-join-pasted': `(() => { const was = mpRoomClipboardText; mpRoomClipboardText = () => t('mpRoomInviteText').replace('{room}', 'K7M-2QX').replace('{name}', 'Green Valley').replace('{password}', 'kq7m-2fxa-p9wd'); mpRoomJoinDialog(); mpRoomClipboardText = was; })()`,
     'new-farm-join': `exitBtn.click(); setTimeout(() => document.querySelector('.add-farm-btn').click(), 100)`,
+    'new-farm-name-missing': `exitBtn.click(); setTimeout(() => { document.querySelector('.add-farm-btn').click(); document.getElementById('confirm-btn').click(); }, 100)`,
     'app-settings': `exitBtn.click(); setTimeout(() => document.getElementById('app-settings-btn').click(), 100)`,
     'app-settings-bottom': `exitBtn.click(); setTimeout(() => { document.getElementById('app-settings-btn').click(); document.getElementById('dev-farm-setting').hidden = false; setTimeout(() => { const c = document.querySelector('#app-settings-modal .modal-content'); c.scrollTop = c.scrollHeight; }, 50); }, 100)`,
     'news-badge': `FT.fakeNews(); setSetting('newsSeen', '[]'); renderNewsBadge(); exitBtn.click()`,

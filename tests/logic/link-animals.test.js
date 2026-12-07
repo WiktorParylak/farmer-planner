@@ -57,8 +57,9 @@ test('link animals: the birth log sums into the farm once, without full barns', 
         assert.deepStrictEqual([m.mothers, m.young, m.births, m.mods, m.source], [10, 100, 1, 'base', 'link'], 'the capped one left out');
         assert.strictEqual(applyLiveBirths(farm, a, 's1'), false, 'the same file read again');
         assert.strictEqual(farm.offspringCalibration.PIG_LANDRACE.births, 1);
-        // Another game session: new events.
-        applyLiveBirths(farm, { births: [{ barn: 'barnA', subType: 'PIG_LANDRACE', mothers: 10, young: 90, period: 5 }] }, 's2');
+        assert.strictEqual(applyLiveBirths(farm, a, 's-reloaded'), false, 'the same births after loading the save again');
+        // Another game session: new events (a new period; the same one is the same birth).
+        applyLiveBirths(farm, { births: [{ barn: 'barnA', subType: 'PIG_LANDRACE', mothers: 10, young: 90, period: 7 }] }, 's2');
         applyLiveBirths(farm, { births: [{ barn: 'barnA', subType: 'PIG_LANDRACE', mothers: 10, young: 110, period: 9 }] }, 's2');
         m = farm.offspringCalibration.PIG_LANDRACE;
         assert.deepStrictEqual([m.mothers, m.young, m.births], [30, 300, 3]);

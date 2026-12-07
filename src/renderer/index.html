@@ -572,7 +572,8 @@
             <div class="modal-content">
                 <h3 id="farm-modal-title" data-i18n="addNewFarmTitle">Add new farm</h3>
                 <label for="new-farm-name" class="modal-field-label" data-i18n="farmNameLabel">Farm name:</label>
-                <input type="text" id="new-farm-name" data-i18n-placeholder="farmNamePlaceholder" placeholder="Farm name (e.g. Riverbend)">
+                <input type="text" id="new-farm-name" data-i18n-placeholder="farmNamePlaceholder" placeholder="Farm name (e.g. Riverbend)" aria-describedby="new-farm-name-error">
+                <p id="new-farm-name-error" class="settings-hint save-path-check is-bad" role="alert" hidden></p>
                 <label for="new-farm-map" class="modal-field-label" data-i18n="farmMapLabel">Map for this farm:</label>
                 <input type="text" id="new-farm-map" data-i18n-placeholder="farmMapPlaceholder" placeholder="e.g. Solek, Zielonka, Riverbend">
                 <span class="modal-field-label" data-i18n="newFarmSaveLabel">Savegame:</span>
@@ -637,11 +638,11 @@
             <div class="modal-content">
                 <h3 id="note-edit-modal-title" data-i18n="notesNewTitle">New note</h3>
 
-                <p data-i18n="notesTitleLabel">Title</p>
-                <input type="text" id="note-edit-title" data-i18n-placeholder="notesTitlePlaceholder" placeholder="e.g. Fertilize field 3">
+                <p id="note-edit-title-label" data-i18n="notesTitleLabel">Title</p>
+                <input type="text" id="note-edit-title" aria-labelledby="note-edit-title-label" data-i18n-placeholder="notesTitlePlaceholder" placeholder="e.g. Fertilize field 3">
 
-                <p data-i18n="notesBodyLabel">Details (optional)</p>
-                <textarea id="note-edit-body" data-i18n-placeholder="notesBodyPlaceholder" placeholder="Any extra detail..."></textarea>
+                <p id="note-edit-body-label" data-i18n="notesBodyLabel">Details (optional)</p>
+                <textarea id="note-edit-body" aria-labelledby="note-edit-body-label" data-i18n-placeholder="notesBodyPlaceholder" placeholder="Any extra detail..."></textarea>
 
                 <p data-i18n="notesMonthsLabel">Months</p>
                 <div id="note-edit-months" class="note-edit-months-grid"></div>
@@ -649,8 +650,8 @@
                 <p data-i18n="notesFieldsLabel">Fields (optional)</p>
                 <div id="note-edit-fields" class="note-edit-months-grid note-edit-fields-grid"></div>
 
-                <p data-i18n="notesTagsLabel">Tags</p>
-                <input type="text" id="note-edit-tag-input" data-i18n-placeholder="notesTagsPlaceholder" placeholder="Type a tag and press Enter">
+                <p id="note-edit-tags-label" data-i18n="notesTagsLabel">Tags</p>
+                <input type="text" id="note-edit-tag-input" aria-labelledby="note-edit-tags-label" data-i18n-placeholder="notesTagsPlaceholder" placeholder="Type a tag and press Enter">
                 <div id="note-edit-tags" class="note-chip-row note-chip-row--editable"></div>
 
                 <p data-i18n="notesChecklistLabel">Checklist</p>

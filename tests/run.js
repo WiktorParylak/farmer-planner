@@ -9,7 +9,8 @@ const path = require('path');
 const { spawn } = require('child_process');
 
 const mode = process.argv[2] === 'screens' ? 'screens' : 'logic';
-const LIMIT_MS = mode === 'screens' ? 20 * 60000 : 5 * 60000;
+// The logic run is past 5 minutes on a busy machine; 10 still catches a hang.
+const LIMIT_MS = mode === 'screens' ? 20 * 60000 : 10 * 60000;
 const electron = require('electron');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'fp-test-'));
 

@@ -357,12 +357,12 @@ function withOverride(xml, dir) {
     if (m) {
         let tag = setAttr(m[0], 'active', dir ? 'true' : 'false');
         if (dir) tag = setAttr(tag, 'directory', dir);
-        return xml.replace(m[0], tag);
+        return xml.replace(m[0], () => tag);   // a function: "$" in a path stays as it is
     }
     if (!dir) return xml;
     if (!/<\/gameSettings>/.test(xml)) throw Object.assign(new Error('No </gameSettings>'), { code: 'MM_BAD_SETTINGS' });
     const indent = (xml.match(/\n([ \t]+)<\w/) || [, '    '])[1];
-    return xml.replace(/(\s*)<\/gameSettings>/, `\n${indent}<modsDirectoryOverride active="true" directory="${xmlAttr(dir)}"/>$1</gameSettings>`);
+    return xml.replace(/(\s*)<\/gameSettings>/, (all, space) => `\n${indent}<modsDirectoryOverride active="true" directory="${xmlAttr(dir)}"/>${space}</gameSettings>`);
 }
 
 function backupStamp() {
@@ -760,6 +760,9 @@ function httpGet(url, redirects = 5) {
             res.on('error', e => reject(Object.assign(e, { code: 'MM_MODHUB_NET' })));
         });
         req.on('timeout', () => req.destroy(Object.assign(new Error('Timeout'), { code: 'MM_MODHUB_NET' })));
+        // The whole download, not only the wait between packets.
+        const deadline = setTimeout(() => req.destroy(Object.assign(new Error('Timeout'), { code: 'MM_MODHUB_NET' })), 120000);
+        req.on('close', () => clearTimeout(deadline));
         req.on('error', e => reject(Object.assign(e, { code: e.code && String(e.code).startsWith('MM_') ? e.code : 'MM_MODHUB_NET' })));
     });
 }

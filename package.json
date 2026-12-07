@@ -47,7 +47,13 @@
       "!build-cache${/*}",
       "!promo-*.png",
       "!**/*.pdf",
-      "!Assets/ikona.png"
+      "!Assets/ikona.png",
+      "!graphify-out${/*}",
+      "!*.zip",
+      "!*.tmp",
+      "!Assets/*.{ai,vectorcraft,tmp}",
+      "!Assets/~*",
+      "!AUDIT_REPORT.md"
     ]
   },
   "devDependencies": {

@@ -2164,6 +2164,7 @@ function renderFieldsTable(fields) {
     if (searching && !shownCount) {
         htmlString = `<tr class="fields-search-empty"><td colspan="7">${escapeHtml(t('fieldsSearchNone'))}</td></tr>`;
     }
+    if (!isPastSeason && !isEditMode && !(fields && fields.length)) htmlString = fieldsEmptyStateHtml(farm, 7);
     fieldsBody.innerHTML = htmlString;
     renderFieldsTimeline(fields);
     renderBulkBar();
@@ -2345,39 +2346,39 @@ function buildFieldEditCard(field, opts) {
             <td colspan="7">
                 <div class="field-card">
                     <label class="field-card-select" title="${t('bulkSelectCard')}"><input type="checkbox" class="edit-bulk-check fp-check" aria-label="${t('bulkSelectCard')}"></label>
-                    <button type="button" class="delete-row-btn field-card-delete" onclick="deleteFieldRow(this)" title="${t('delete')}" aria-label="${t('delete')}"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+                    <button type="button" class="delete-row-btn field-card-delete" data-click="field-delete" title="${t('delete')}" aria-label="${t('delete')}"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
                     <div class="field-card-row">
                         <div class="fc-cell fc-cell--num">
                             <span class="fc-label">${t('thFieldNo')}</span>
                             <span class="field-num-group">
-                                <input type="text" class="edit-input field-number" value="${field.number || ''}" placeholder="#" title="${t('combineNumbersHint')}">
-                                <button type="button" class="field-number-add-btn" onclick="appendFieldNumber(this)" title="${t('combineNumbersHint')}" aria-label="${t('combineNumbersHint')}">+</button>
+                                <input aria-label="${t('thFieldNo')}" type="text" class="edit-input field-number" value="${field.number || ''}" placeholder="#" title="${t('combineNumbersHint')}">
+                                <button type="button" class="field-number-add-btn" data-click="field-append-number" title="${t('combineNumbersHint')}" aria-label="${t('combineNumbersHint')}">+</button>
                             </span>
                         </div>
                         <div class="fc-cell fc-cell--area">
                             <span class="fc-label">${t('thFieldHa')}</span>
-                            <input type="text" class="edit-input field-area" value="${field.area || ''}" data-orig="${escapeHtml(String(field.area || ''))}" placeholder="0.00">
+                            <input aria-label="${t('thFieldHa')}" type="text" class="edit-input field-area" value="${field.area || ''}" data-orig="${escapeHtml(String(field.area || ''))}" placeholder="0.00">
                         </div>
                     </div>
                     <div class="field-card-row field-card-row--grid">
                         <div class="fc-cell">
                             <span class="fc-label">${t('thCrop')}</span>
-                            <select class="edit-input field-crop" onchange="onCropChange(this)">${cropOptions}</select>
+                            <select aria-label="${t('thCrop')}" class="edit-input field-crop" data-change="field-crop">${cropOptions}</select>
                         </div>
                         <div class="fc-cell">
                             <span class="fc-label">${t('thSowingMth')}</span>
-                            <select class="edit-input field-sow" onchange="onSowChange(this)">${monthOptions}</select>
+                            <select aria-label="${t('thSowingMth')}" class="edit-input field-sow" data-change="field-sow">${monthOptions}</select>
                         </div>
                     </div>
                     <div class="fc-sow-pick">${sowPickChipsHtml(isNew ? '' : field.sowingMonth, field.crop)}</div>
                     <div class="field-card-row field-card-row--grid field-card-row--catch">
                         <div class="fc-cell">
                             <span class="fc-label" title="${t('catchCropHint')}">${t('thCatchCrop')}</span>
-                            <select class="edit-input field-catch-crop" onchange="onCatchCropChange(this)">${catchCropOptions}</select>
+                            <select aria-label="${t('thCatchCrop')}" class="edit-input field-catch-crop" data-change="field-catch-crop">${catchCropOptions}</select>
                         </div>
                         <div class="fc-cell fc-cell--catch-sow"${field.catchCrop ? '' : ' hidden'}>
                             <span class="fc-label">${t('thCatchSowingMth')}</span>
-                            <select class="edit-input field-catch-sow">${catchMonthOptions}</select>
+                            <select aria-label="${t('thCatchSowingMth')}" class="edit-input field-catch-sow">${catchMonthOptions}</select>
                         </div>
                         <div class="fc-cell">
                             <span class="fc-label">${t('leaseLabel')}</span>
@@ -2385,11 +2386,11 @@ function buildFieldEditCard(field, opts) {
                         </div>
                         <div class="fc-cell fc-cell--lease-detail"${lease ? '' : ' hidden'}>
                             <span class="fc-label">${t('leaseSeasons')}</span>
-                            <input type="number" min="1" max="50" step="1" class="edit-input field-lease-seasons" value="${lease ? lease.seasons || '' : ''}" placeholder="–">
+                            <input aria-label="${t('leaseSeasons')}" type="number" min="1" max="50" step="1" class="edit-input field-lease-seasons" value="${lease ? lease.seasons || '' : ''}" placeholder="–">
                         </div>
                         <div class="fc-cell fc-cell--lease-detail"${lease ? '' : ' hidden'}>
                             <span class="fc-label">${t('leaseThen')}</span>
-                            <select class="edit-input field-lease-then">
+                            <select aria-label="${t('leaseThen')}" class="edit-input field-lease-then">
                                 <option value="return" ${lease && lease.then === 'return' ? 'selected' : ''}>${t('leaseReturn')}</option>
                                 <option value="buy" ${lease && lease.then === 'buy' ? 'selected' : ''}>${t('leaseBuy')}</option>
                             </select>
@@ -2425,7 +2426,7 @@ function renderEditTableWithDropdowns(fields) {
 
     htmlString += `
         <tr class="add-field-tr">
-            <td colspan="7" class="add-row-trigger" onclick="addNewFieldRow()" title="${t('addRowSplitHint')}">
+            <td colspan="7" class="add-row-trigger" data-click="field-add-row" title="${t('addRowSplitHint')}">
                 ${t('addNewField')}
             </td>
         </tr>
@@ -2738,6 +2739,34 @@ if (restoreFieldsBtn) restoreFieldsBtn.addEventListener('click', () => restoreFi
 // summed for joined numbers like "12-13"); a row whose planned crop is what's
 // growing in the game is marked sown. A hand-typed area stays — it overrides.
 // The planned crop itself is never touched: planning is the point.
+// A farm with no fields yet (every new farm): what to do next, instead of an
+// empty table. With a save: load its fields; without: link one, or add by hand.
+function fieldsEmptyStateHtml(farm, colspan) {
+    const hasSave = !!(farm && farm.saveGamePath && fs.existsSync(farm.saveGamePath));
+    const btn = (action, icon, text, primary) => `<button type="button" class="settings-btn${primary ? ' save-btn' : ''}" data-empty-action="${action}"><i class="fa-solid ${icon}" aria-hidden="true"></i> ${escapeHtml(text)}</button>`;
+    return `<tr class="fields-empty-state"><td colspan="${colspan}"><div class="fields-empty">
+        <p class="fields-empty-title">${escapeHtml(t('fieldsEmptyTitle'))}</p>
+        <p class="fields-empty-text">${escapeHtml(t(hasSave ? 'fieldsEmptyWithSave' : 'fieldsEmptyNoSave'))}</p>
+        <div class="fields-empty-actions">
+            ${hasSave ? btn('load', 'fa-file-import', t('fieldsEmptyLoad'), true) : btn('settings', 'fa-link', t('fieldsEmptyLinkSave'), true)}
+            ${btn('edit', 'fa-pen', t('fieldsEmptyAddByHand'), false)}
+        </div>
+    </div></td></tr>`;
+}
+
+document.addEventListener('click', e => {
+    const btn = e.target.closest && e.target.closest('[data-empty-action]');
+    if (!btn) return;
+    const action = btn.dataset.emptyAction;
+    if (action === 'load') loadFieldsFromGame();
+    else if (action === 'edit') { const edit = document.getElementById('edit-season-btn'); if (edit) edit.click(); }
+    else if (action === 'settings') {
+        const open = document.getElementById('settings-btn');
+        if (open) open.click();
+        if (typeof showSettingsTab === 'function') showSettingsTab('save');
+    }
+});
+
 async function loadFieldsFromGame() {
     const allFarms = getAllFarms();
     const farm = allFarms.find(f => f.id === currentFarmId);

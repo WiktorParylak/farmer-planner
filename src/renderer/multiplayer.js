@@ -839,6 +839,10 @@ if (mpSettingsBox) {
     });
     mpSettingsBox.addEventListener('change', e => {
         if (e.target.id === 'mp-player-name') setSetting('mpPlayerName', e.target.value.trim().slice(0, 40));
+        if (e.target.id === 'mp-ftp-secure') {
+            const plain = document.getElementById('mp-ftp-plain');
+            if (plain) plain.hidden = e.target.checked;
+        }
     });
 }
 
@@ -1067,6 +1071,7 @@ function mpFtpSettingsHtml(farm, bare = false) {
             ${field('mp-ftp-minutes', 'mpFtpMinutes', f.minutes || MP_FTP_DEFAULT_MINUTES, 'number', `min="${MP_FTP_MIN_MINUTES}" max="120"`)}
         </div>
         <label class="settings-check"><input type="checkbox" id="mp-ftp-secure" ${f.secure ? 'checked' : ''}><span><span>${escapeHtml(t('mpFtpSecure'))}</span><small>${escapeHtml(t('mpFtpSecureHint'))}</small></span></label>
+        <p id="mp-ftp-plain" class="settings-hint save-path-check is-bad" ${f.secure || !f.host ? 'hidden' : ''}>${escapeHtml(t('mpFtpPlainWarning'))}</p>
         <div id="mp-ftp-found" class="mp-ftp-found-list"></div>
         <div class="mp-actions">
             <button type="button" class="settings-btn mp-btn-quiet" id="mp-ftp-test">${escapeHtml(t('mpFtpTest'))}</button>

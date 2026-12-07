@@ -43,6 +43,9 @@ const newsNet = {
                 res.on('error', reject);
             });
             req.on('timeout', () => req.destroy(new Error('Timeout')));
+            // A server sending a byte now and then never hits the idle timeout above.
+            const deadline = setTimeout(() => req.destroy(new Error('Timeout')), NEWS_TIMEOUT_MS * 3);
+            req.on('close', () => clearTimeout(deadline));
             req.on('error', reject);
             if (body) req.write(JSON.stringify(body));
             req.end();

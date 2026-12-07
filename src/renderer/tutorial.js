@@ -788,7 +788,7 @@ function positionTutorialStep() {
     if (tutorialHint && step) {
         const missing = !!step.target && !rect;
         tutorialHint.classList.toggle('is-missing', missing);
-        tutorialHint.innerHTML = missing ? escapeTutText(t('tutHintMissing')) : tutHintText(step);
+        tutorialHint.innerHTML = missing ? escapeHtml(t('tutHintMissing')) : tutHintText(step);
         if (tutorialShowMeBtn) tutorialShowMeBtn.style.display = (step.type !== 'info' || missing) ? '' : 'none';
     }
 
@@ -836,22 +836,18 @@ function positionTutorialStep() {
     tutorialBubble.style.left = bLeft + 'px';
 }
 
-function escapeTutText(str) {
-    return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-}
-
 // Tutorial copy refers to on-screen icons by symbol (◀ ▶ ⟳ ✕); render those
 // as the matching Font Awesome icons so the text matches what the user sees.
 const TUT_TEXT_ICONS = { '◀': 'chevron-left', '▶': 'chevron-right', '⟳': 'rotate', '✕': 'xmark' };
 function tutRichText(str) {
-    return escapeTutText(str).replace(/[◀▶⟳✕]/g, ch => `<i class="fa-solid fa-${TUT_TEXT_ICONS[ch]}" aria-hidden="true"></i>`);
+    return escapeHtml(str).replace(/[◀▶⟳✕]/g, ch => `<i class="fa-solid fa-${TUT_TEXT_ICONS[ch]}" aria-hidden="true"></i>`);
 }
 
 function tutHintText(step) {
-    if (step.type === 'click') return '<i class="fa-solid fa-hand-pointer" aria-hidden="true"></i> ' + escapeTutText(t('tutHintClick'));
+    if (step.type === 'click') return '<i class="fa-solid fa-hand-pointer" aria-hidden="true"></i> ' + escapeHtml(t('tutHintClick'));
     if (step.type === 'input') {
         const el = tutResolveTargets(step.target)[0];
-        return '<i class="fa-solid fa-pen" aria-hidden="true"></i> ' + escapeTutText(t(el && el.tagName === 'SELECT' ? 'tutHintSelect' : 'tutHintType'));
+        return '<i class="fa-solid fa-pen" aria-hidden="true"></i> ' + escapeHtml(t(el && el.tagName === 'SELECT' ? 'tutHintSelect' : 'tutHintType'));
     }
     return '';
 }
@@ -1024,7 +1020,9 @@ function startTutorial() {
     showTutorialMenu();
 }
 
-function endTutorial() {
+// forLater: closed with Esc before the tutorial was ever finished or closed
+// with its button: it comes back at the next start instead of being gone.
+function endTutorial({ forLater = false } = {}) {
     if (!tut.active) return;
     tutLeaveStep();
     tut.active = false;
@@ -1033,7 +1031,10 @@ function endTutorial() {
     tut.mode = null;
     clearInterval(tut.timer);
     if (tutorialOverlay) tutorialOverlay.style.display = 'none';
-    setSetting(CONFIG_KEY_TUTORIAL_DONE, '1');
+    if (!forLater) setSetting(CONFIG_KEY_TUTORIAL_DONE, '1');
+    const onEnd = tut.onEnd;
+    tut.onEnd = null;
+    if (typeof onEnd === 'function') onEnd();
     tutCloseModals();
     tutGoToDashboard();
     removeDemoFarm();
@@ -1045,7 +1046,7 @@ if (tutorialPrevBtn) tutorialPrevBtn.addEventListener('click', tutorialPrev);
 if (tutorialShowMeBtn) tutorialShowMeBtn.addEventListener('click', tutorialShowMe);
 if (tutorialMenuBtn) tutorialMenuBtn.addEventListener('click', showTutorialMenu);
 if (tutorialRunAllBtn) tutorialRunAllBtn.addEventListener('click', () => startTutorialChapter(0, true));
-if (tutorialCloseBtn) tutorialCloseBtn.addEventListener('click', endTutorial);
+if (tutorialCloseBtn) tutorialCloseBtn.addEventListener('click', () => endTutorial());
 window.addEventListener('resize', positionTutorialStep);
 
 // Capture phase + a short delay so the app's own handlers run before we check.
@@ -1060,7 +1061,7 @@ document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
         e.preventDefault();
         e.stopPropagation();
-        if (tut.mode === 'menu') endTutorial(); else showTutorialMenu();
+        if (tut.mode === 'menu') endTutorial({ forLater: getSetting(CONFIG_KEY_TUTORIAL_DONE) !== '1' }); else showTutorialMenu();
         return;
     }
     const step = tutCurrentStep();
