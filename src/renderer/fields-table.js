@@ -1718,7 +1718,17 @@ if (fieldsBody) fieldsBody.addEventListener('click', async e => {
         return;
     }
     const btn = e.target.closest('.state-toggle, .rolling-toggle, .lime-toggle, .weeds-toggle');
-    if (!btn || isEditMode) return;
+    if (!btn) {
+        // Anywhere else on a row (not a control, not selecting text) opens the
+        // field, as its number does.
+        if (isEditMode || tut.active || e.target.closest('button, a, input, select, textarea, label, [role="button"], [contenteditable]')) return;
+        if (String(window.getSelection ? window.getSelection() : '').trim()) return;
+        const row = e.target.closest('tr');
+        const open = row && row.querySelector('.field-open');
+        if (open) openFieldModal(parseInt(open.dataset.idx, 10));
+        return;
+    }
+    if (isEditMode) return;
     const allFarms = getAllFarms();
     const farm = allFarms.find(f => f.id === currentFarmId);
     const idx = parseInt(btn.dataset.idx, 10);

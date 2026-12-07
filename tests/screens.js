@@ -58,6 +58,12 @@ const VIEWS = {
     'supplies': `setSetting('suppliesTab', 'seed'); document.querySelector('.sidebar-item[data-view="supplies"]').click()`,
     'supplies-fertilizer': `setSetting('suppliesTab', 'fert'); document.querySelector('.sidebar-item[data-view="supplies"]').click()`,
     'finance': `document.querySelector('.sidebar-item[data-view="finance"]').click()`,
+    // A panel of a farm without a save and with nothing to show (drawn only).
+    'panel-link-save': `document.querySelector('.sidebar-item[data-view="storage"]').click(); document.getElementById('hub-panel-body').innerHTML = linkSaveCtaHtml()`,
+    // The farm settings' list of the game's saves (a save in the test game folder).
+    'settings-save-list': `FT.fakeSave(); document.getElementById('settings-btn').click()`,
+    'first-start-welcome': `exitBtn.click(); setTimeout(() => showFirstStartWelcome(), 100)`,
+    'app-settings-shortcuts': `exitBtn.click(); setTimeout(() => { document.getElementById('app-settings-btn').click(); document.querySelector('#app-settings-modal .shortcut-list').scrollIntoView({ block: 'center' }); }, 100)`,
     'season-summary': `document.querySelector('.sidebar-item[data-view="seasonsummary"]').click()`,
     'field-soil-list': `showPlannerView('fieldsoil')`,
     'settings': `document.getElementById('settings-btn').click()`,
@@ -73,7 +79,7 @@ const VIEWS = {
     'room-join': `(() => { const was = mpRoomClipboardText; mpRoomClipboardText = () => ''; mpRoomJoinDialog(); mpRoomClipboardText = was; })()`,
     'room-join-pasted': `(() => { const was = mpRoomClipboardText; mpRoomClipboardText = () => t('mpRoomInviteText').replace('{room}', 'K7M-2QX').replace('{name}', 'Green Valley').replace('{password}', 'kq7m-2fxa-p9wd'); mpRoomJoinDialog(); mpRoomClipboardText = was; })()`,
     'new-farm-join': `exitBtn.click(); setTimeout(() => document.querySelector('.add-farm-btn').click(), 100)`,
-    'new-farm-name-missing': `exitBtn.click(); setTimeout(() => { document.querySelector('.add-farm-btn').click(); document.getElementById('confirm-btn').click(); }, 100)`,
+    'new-farm-name-missing': `exitBtn.click(); setTimeout(() => { document.querySelector('.add-farm-btn').click(); document.getElementById('new-farm-name').value = ''; document.getElementById('confirm-btn').click(); }, 100)`,
     'app-settings': `exitBtn.click(); setTimeout(() => document.getElementById('app-settings-btn').click(), 100)`,
     'app-settings-bottom': `exitBtn.click(); setTimeout(() => { document.getElementById('app-settings-btn').click(); document.getElementById('dev-farm-setting').hidden = false; setTimeout(() => { const c = document.querySelector('#app-settings-modal .modal-content'); c.scrollTop = c.scrollHeight; }, 50); }, 100)`,
     'news-badge': `FT.fakeNews(); setSetting('newsSeen', '[]'); renderNewsBadge(); exitBtn.click()`,

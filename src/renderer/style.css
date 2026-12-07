@@ -14954,3 +14954,128 @@ details:not(.gen-need) > summary:not(:has([class*="chevron"]))::before {
 details[open]:not(.gen-need) > summary:not(:has([class*="chevron"]))::before {
   transform: rotate(45deg);
 }
+
+/* --- First steps: the farm's save under its name, the link-the-save note, shortcuts --- */
+.planner-title-block {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 0;
+}
+
+.planner-save-status {
+  font-family: var(--font-body);
+  font-size: var(--fs-sm);
+  color: var(--color-ink-soft);
+  overflow-wrap: anywhere;
+}
+
+.planner-save-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-primary-dark);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.planner-save-link:hover {
+  color: var(--color-primary);
+}
+
+.planner-save-link:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+  border-radius: var(--radius-small);
+}
+
+.save-cta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  margin: 0 0 16px;
+  padding: 12px 16px;
+  border: 1px solid var(--color-border-strong);
+  border-left: 4px solid var(--color-primary);
+  border-radius: var(--radius-medium);
+  background: var(--color-surface-soft);
+}
+
+.save-cta-icon {
+  color: var(--color-primary);
+}
+
+.save-cta-text {
+  flex: 1 1 30ch;
+  margin: 0;
+  font-family: var(--font-body);
+  font-size: var(--fs-base);
+  color: var(--color-ink);
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+/* A row opens its field (fields-table.js); the controls in it keep their own. */
+#fields-body tr:has(.field-open) {
+  cursor: pointer;
+}
+
+.settings-save-choices {
+  max-height: 200px;
+  margin-top: 6px;
+}
+
+.settings-save-choices[hidden] {
+  display: none;
+}
+
+.welcome-steps {
+  margin: 8px 0 12px;
+  padding-left: 22px;
+  text-align: left;
+}
+
+.welcome-steps li {
+  margin: 4px 0;
+}
+
+.shortcut-list {
+  display: grid;
+  grid-template-columns: minmax(0, 15em) minmax(0, 1fr);
+  gap: 8px 16px;
+  margin: 4px 0 0;
+  font-size: var(--fs-sm);
+}
+
+.shortcut-list dt {
+  font-weight: 600;
+  color: var(--color-ink);
+  overflow-wrap: anywhere;
+}
+
+.shortcut-list dd {
+  margin: 0;
+  color: var(--color-ink-soft);
+  overflow-wrap: anywhere;
+}
+
+.shortcut-list kbd {
+  display: inline-block;
+  min-width: 1.6em;
+  padding: 1px 6px;
+  border: 1px solid var(--color-border-strong);
+  border-bottom-width: 2px;
+  border-radius: var(--radius-small);
+  background: var(--color-surface);
+  font-family: var(--font-body);
+  font-size: var(--fs-xs);
+  text-align: center;
+}

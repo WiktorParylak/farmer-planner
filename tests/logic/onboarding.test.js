@@ -85,3 +85,139 @@ test('onboarding: a damaged settings.json is kept aside', async () => {
     assert.strictEqual(settings.get('farmer_planner_lang'), null, 'starts from defaults');
     assert.ok(fs.readdirSync(dir).some(n => /^settings\.broken-\d+\.json$/.test(n)), 'the damaged file is kept');
 });
+
+// A save in the game's own folder (where the new farm window and the farm
+// settings look), its file dated `ahead` ms from now.
+function gameFolderSave(slot, name, ahead) {
+    const dir = path.join(LOCAL_GAME_DIR, 'savegame' + slot);
+    fs.mkdirSync(dir, { recursive: true });
+    const file = path.join(dir, 'careerSavegame.xml');
+    fs.writeFileSync(file, saveXml(name, 'Elmcreek'));
+    const when = new Date(Date.now() + ahead);
+    fs.utimesSync(file, when, when);
+    return file;
+}
+
+test('onboarding: a new farm starts linked to the newest save no farm uses, and keeps what was typed', async () => {
+    const farm = await freshFarm();
+    const used = gameFolderSave(48, 'Taken', 120000);
+    const free = gameFolderSave(47, 'Newest free', 60000);
+    farm.saveGamePath = used;
+    saveFarmData(farm, { undo: false });
+    const name = document.getElementById('new-farm-name');
+    const map = document.getElementById('new-farm-map');
+    try {
+        document.querySelector('.add-farm-btn').click();
+        assert.strictEqual(newFarmSavePath, free, 'the newest save no farm uses is picked');
+        assert.strictEqual(name.value, 'Newest free');
+        assert.strictEqual(map.value, 'Elmcreek');
+        const choices = () => [...document.querySelectorAll('#new-farm-saves .save-choice')];
+        assert.ok(choices().find(b => b.dataset.path === free).classList.contains('is-selected'));
+        const none = choices()[choices().length - 1];
+        assert.strictEqual(none.dataset.path, '', 'planning without a save is the last choice');
+
+        none.click();
+        assert.strictEqual(newFarmSavePath, '');
+        assert.strictEqual(name.value, '', 'the name the save filled in goes with it');
+        assert.strictEqual(map.value, '');
+
+        name.value = 'My own name';
+        choices().find(b => b.dataset.path === free).click();
+        assert.strictEqual(name.value, 'My own name', 'a typed name stays');
+        assert.strictEqual(map.value, 'Elmcreek');
+    } finally {
+        document.getElementById('cancel-btn').click();
+        const now = getCurrentFarm();
+        delete now.saveGamePath;
+        saveFarmData(now, { undo: false });
+        [47, 48].forEach(n => fs.rmSync(path.join(LOCAL_GAME_DIR, 'savegame' + n), { recursive: true, force: true }));
+    }
+    assert.strictEqual(name.value, '', 'Cancel empties the window');
+});
+
+test('onboarding: farm settings list the game\'s saves and mark the linked one', async () => {
+    const farm = await freshFarm();
+    const file = gameFolderSave(49, 'Listed', 0);
+    try {
+        document.getElementById('settings-btn').click();
+        const tile = [...document.querySelectorAll('#settings-save-choices .save-choice')].find(b => b.dataset.path === file);
+        assert.ok(tile, 'the save is on the list');
+        assert.ok(!tile.classList.contains('is-selected'), 'a farm without a save marks none');
+        const input = document.getElementById('game-save-path');
+        input.value = file;
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        assert.ok(tile.classList.contains('is-selected'), 'its path in the box marks it');
+        assert.strictEqual(tile.getAttribute('aria-pressed'), 'true');
+        input.value = farm.saveGamePath || '';
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        assert.ok(!tile.classList.contains('is-selected'));
+    } finally {
+        closeModal(document.getElementById('settings-modal'));
+        fs.rmSync(path.join(LOCAL_GAME_DIR, 'savegame49'), { recursive: true, force: true });
+    }
+});
+
+test('onboarding: a farm without a save offers to link one in the header and in empty panels', async () => {
+    const id = 'onboarding-' + Date.now();
+    fs.mkdirSync(path.join(appDataDir, id), { recursive: true });
+    saveFarmData({ id, name: 'Nothing linked', mapName: '', folderName: id, lastEdited: new Date().toISOString(), balance: 0, currentSeason: 1, yearNumber: 1, fields: [], fieldSizes: {} });
+    try {
+        openPlanner(id);
+        await wait(1100);
+        assert.ok(document.querySelector('#planner-save-status [data-empty-action="settings"]'), 'the header links a save');
+        for (const view of SAVE_FED_VIEWS) {
+            showPlannerView(view);
+            assert.ok(document.querySelector('#hub-panel-body > .save-cta [data-empty-action="settings"]'), view + ' links a save');
+        }
+        showPlannerView('plan');
+
+        const farm = getCurrentFarm();
+        farm.saveGamePath = writeSave('FarmingSimulator2025/savegame6', saveXml('Linked', 'Elmcreek'));
+        saveFarmData(farm, { undo: false });
+        refreshPlannerHeader(getCurrentFarm());
+        const status = document.getElementById('planner-save-status');
+        assert.ok(!status.querySelector('button'), 'with a save: no link');
+        assert.ok(status.textContent.startsWith(t('headerSaveTime').split('{time}')[0]), 'with a save: when the game wrote it');
+    } finally {
+        await freshFarm();
+        fs.rmSync(path.join(appDataDir, id), { recursive: true, force: true });
+        renderFarmList(getAllFarms());
+    }
+});
+
+test('onboarding: a click anywhere on a field\'s row opens the field', async () => {
+    await freshFarm();
+    renderSeasonView();
+    const open = document.querySelector('#fields-body tr .field-open');
+    assert.ok(open, 'the plan has a field');
+    const cell = [...open.closest('tr').cells].find(td => !td.querySelector('button, input, select, a, label') && td.textContent.trim());
+    assert.ok(cell, 'a plain cell to click');
+    cell.click();
+    const modal = document.getElementById('field-modal');
+    assert.notStrictEqual(getComputedStyle(modal).display, 'none', 'the field window is open');
+    document.getElementById('field-modal-close').click();
+    await wait(60);
+});
+
+test('onboarding: the first start offers the tour or starting alone', async () => {
+    const was = getSetting(CONFIG_KEY_TUTORIAL_DONE);
+    try {
+        setSetting(CONFIG_KEY_TUTORIAL_DONE, '0');
+        const alone = showFirstStartWelcome();
+        await waitFor(dialogOpen, 'the welcome');
+        assert.strictEqual(document.getElementById('app-dialog-title').textContent, t('welcomeTitle'));
+        assert.strictEqual(document.querySelectorAll('#app-dialog-html .welcome-steps li').length, 3);
+        document.getElementById('app-dialog-cancel').click();
+        assert.strictEqual(await alone, false);
+        assert.strictEqual(getSetting(CONFIG_KEY_TUTORIAL_DONE), '1', 'starting alone counts the tutorial as seen');
+
+        setSetting(CONFIG_KEY_TUTORIAL_DONE, '0');
+        const tour = showFirstStartWelcome();
+        await waitFor(dialogOpen, 'the welcome');
+        document.getElementById('app-dialog-confirm').click();
+        assert.strictEqual(await tour, true);
+        assert.strictEqual(getSetting(CONFIG_KEY_TUTORIAL_DONE), '0', 'the tour marks it when it ends');
+    } finally {
+        setSetting(CONFIG_KEY_TUTORIAL_DONE, was || '1');
+    }
+});

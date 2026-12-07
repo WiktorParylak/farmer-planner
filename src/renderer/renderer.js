@@ -2528,6 +2528,8 @@ window.openHubPanel = function (type) {
         return;
     }
 
+    if (saveCtaNeeded(type, getCurrentFarm(), bodyEl)) bodyEl.insertAdjacentHTML('afterbegin', linkSaveCtaHtml());
+
     setActiveSidebarItem(type);
     if (LIVESTOCK_VIEWS.includes(type)) titleEl.textContent = t('livestockTitle');
     renderLivestockTabs();
@@ -2879,6 +2881,8 @@ if (plannerYear) {
         farm.yearNumber = n;
         saveFarmData(farm);
     });
+    // The mouse wheel over a focused number box would change the year by accident.
+    plannerYear.addEventListener('wheel', () => { if (document.activeElement === plannerYear) plannerYear.blur(); }, { passive: true });
 }
 
 const editSeasonBtn = document.getElementById('edit-season-btn');
@@ -5761,7 +5765,47 @@ function refreshPlannerHeader(farm) {
         plannerYear.title = fromGame ? t('yearFromGameHint') : t('yearManualHint');
     }
     refreshNotesBadge(farm);
+    renderPlannerSaveStatus(farm);
+}
 
+// Under the farm's name: when the game last wrote the linked save (the planner
+// is only as fresh as that), or a way to link one. Its button is handled with
+// the empty plan's (data-empty-action, fields-table.js).
+function renderPlannerSaveStatus(farm) {
+    const el = document.getElementById('planner-save-status');
+    if (!el) return;
+    el.removeAttribute('title');
+    if (!farm.saveGamePath) {
+        el.innerHTML = `<button type="button" class="planner-save-link" data-empty-action="settings"><i class="fa-solid fa-link" aria-hidden="true"></i> ${escapeHtml(t('fieldsEmptyLinkSave'))}</button>`;
+        return;
+    }
+    let mtime = null;
+    try { mtime = fs.statSync(farm.saveGamePath).mtime; } catch (e) { /* gone: said below */ }
+    if (!mtime) {
+        el.textContent = t('headerSaveMissing');
+        el.title = farm.saveGamePath;
+        return;
+    }
+    const when = mtime.toLocaleString(currentLang, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+    el.textContent = t('headerSaveTime').replace('{time}', when);
+    el.title = t('headerSaveTimeHint') + '\n' + farm.saveGamePath;
+}
+
+// A panel fed by the game's save, on a farm without one and with nothing to
+// show: what's missing and the way to link it, at the top of the panel.
+const SAVE_FED_VIEWS = ['finance', 'animals', 'storage', 'seasonsummary', 'feedplan'];
+function saveCtaNeeded(type, farm, bodyEl) {
+    if (!farm || farm.saveGamePath || !SAVE_FED_VIEWS.includes(type)) return false;
+    if (type === 'finance') return !getMonthlyHistory(farm).length;
+    if (type === 'animals' || type === 'feedplan') return !(farm.animalBuildings || []).length;
+    return !bodyEl.textContent.trim();   // storage, season summary: nothing to show
+}
+function linkSaveCtaHtml() {
+    return `<div class="save-cta" role="note">
+        <i class="fa-solid fa-link save-cta-icon" aria-hidden="true"></i>
+        <p class="save-cta-text">${escapeHtml(t('saveCtaText'))}</p>
+        <button type="button" class="settings-btn save-btn" data-empty-action="settings">${escapeHtml(t('fieldsEmptyLinkSave'))}</button>
+    </div>`;
 }
 
 // =============================================================
@@ -5883,7 +5927,7 @@ function showAutoSyncToast(text, ms = 2500) {
     }, ms);
 }
 
-if (exitBtn) exitBtn.addEventListener('click', async () => { if (!(await discardEditsIfConfirmed())) return; clearFarmUndo(); stopAutoSync(); clearFarmConfigs(); plannerView.style.display = 'none'; dashboardView.style.display = 'flex'; currentFarmId = null; renderFarmList(getAllFarms()); updateDiscordPresence(); });
+if (exitBtn) exitBtn.addEventListener('click', async () => { if (!(await discardEditsIfConfirmed())) return; clearFarmUndo(); stopAutoSync(); clearFarmConfigs(); plannerView.style.display = 'none'; dashboardView.style.display = 'flex'; currentFarmId = null; renderFarmList(getAllFarms()); updateDiscordPresence(); if (!tut.active) askDiscordOnce(); });
 
 // Fields of one season: the archive (seasons/season_N.json) for a past
 // season, the live farm.fields for the current one. [] if the archive is
@@ -6647,7 +6691,42 @@ function checkSavePathInput() {
     out.classList.add('is-ok');
 }
 const gameSavePathField = document.getElementById('game-save-path');
-if (gameSavePathField) gameSavePathField.addEventListener('input', checkSavePathInput);
+if (gameSavePathField) gameSavePathField.addEventListener('input', () => { checkSavePathInput(); markSettingsSaveChoice(); });
+
+// Farm settings: the game's saves to pick from, as in the new farm window.
+// A shared or FTP copy is the multiplayer section's business, so no list then.
+function renderSettingsSaveChoices(farm) {
+    const box = document.getElementById('settings-save-choices');
+    if (!box) return;
+    if (!farm || ['shared', 'ftp'].includes(farm.saveSource)) { box.hidden = true; box.innerHTML = ''; return; }
+    const saves = listGameSaves();
+    box.hidden = !saves.length;
+    box.innerHTML = saves.map(s => `<button type="button" class="save-choice" data-path="${escapeHtml(s.file)}">
+        <span class="save-choice-title">${escapeHtml(`${s.name || t('newFarmSaveUnnamed')} · ${s.map || '?'}`)}</span>
+        <span class="save-choice-sub">${escapeHtml([`savegame${s.slot}`, isNaN(s.money) ? '' : finMoney(s.money), s.date].filter(Boolean).join(' · '))}</span></button>`).join('');
+    markSettingsSaveChoice();
+}
+function markSettingsSaveChoice() {
+    const box = document.getElementById('settings-save-choices');
+    const input = document.getElementById('game-save-path');
+    if (!box || !input) return;
+    const now = input.value.trim().replace(/"/g, '');
+    const same = p => !!now && path.resolve(p).toLowerCase() === path.resolve(now).toLowerCase();
+    box.querySelectorAll('.save-choice').forEach(b => {
+        const on = same(b.dataset.path);
+        b.classList.toggle('is-selected', on);
+        b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+}
+const settingsSaveChoices = document.getElementById('settings-save-choices');
+if (settingsSaveChoices) settingsSaveChoices.addEventListener('click', e => {
+    const btn = e.target.closest('.save-choice');
+    if (!btn || !gameSavePathInput) return;
+    gameSavePathInput.value = btn.dataset.path;
+    checkSavePathInput();
+    markSettingsSaveChoice();
+    applyFarmSettings(gameSavePathInput);
+});
 
 function renderGameFarmChoice(farm) {
     const row = document.getElementById('game-farm-row');
@@ -6756,6 +6835,7 @@ if (settingsBtn) {
         renderGameFarmChoice(farm);
         refreshUndoSeasonButton(farm);
         showSettingsTab('save');
+        renderSettingsSaveChoices(farm);
         checkSavePathInput();
         renderFieldBackupChoice(farm);
         const grassLimitInput = document.getElementById('grassland-limit-input');
@@ -6817,13 +6897,14 @@ if (browseSaveBtn && gameSavePathInput) {
     browseSaveBtn.addEventListener('click', async (e) => {
         e.preventDefault();
         const result = await ipcRenderer.invoke('show-open-dialog', {
-            title: t('gameSavePathLabel'),
+            title: t('settingsSavePick'),
             properties: ['openFile'],
             filters: [{ name: 'careerSavegame.xml', extensions: ['xml'] }, { name: 'All files', extensions: ['*'] }]
         });
         if (result.canceled || !result.filePaths || result.filePaths.length === 0) return;
         gameSavePathInput.value = result.filePaths[0];
         checkSavePathInput();
+        markSettingsSaveChoice();
         applyFarmSettings(gameSavePathInput);
     });
 }
@@ -7521,15 +7602,41 @@ function renderNewFarmSaves() {
     const saves = listGameSaves(unreadable).concat(newFarmOtherSaves.filter(o => fs.existsSync(o.file)));
     const item = (pathValue, title, sub) => `<button type="button" class="save-choice${pathValue === newFarmSavePath ? ' is-selected' : ''}" data-path="${escapeHtml(pathValue)}">
         <span class="save-choice-title">${escapeHtml(title)}</span>${sub ? `<span class="save-choice-sub">${escapeHtml(sub)}</span>` : ''}</button>`;
-    box.innerHTML = item('', t('newFarmNoSave'), t('newFarmNoSaveHint'))
-        + saves.map(s => item(s.file, `${s.name || t('newFarmSaveUnnamed')} · ${s.map || '?'}`,
+    // The game's saves first; planning without one is the last choice.
+    box.innerHTML = saves.map(s => item(s.file, `${s.name || t('newFarmSaveUnnamed')} · ${s.map || '?'}`,
             [`savegame${s.slot}`, isNaN(s.money) ? '' : finMoney(s.money), s.date].filter(Boolean).join(' · '))).join('');
     box.insertAdjacentHTML('beforeend', `<button type="button" class="save-choice save-choice--browse" data-browse="1">
         <span class="save-choice-title"><i class="fa-solid fa-folder-open" aria-hidden="true"></i> ${t('newFarmBrowseSave')}</span>
         <span class="save-choice-sub">${t('newFarmBrowseSaveHint')}</span></button>`);
+    box.insertAdjacentHTML('beforeend', item('', t('newFarmNoSave'), t('newFarmNoSaveHint')));
     if (!saves.length) box.insertAdjacentHTML('beforeend', `<p class="settings-hint">${t('newFarmNoSavesFound')}</p>`);
     if (unreadable.length) box.insertAdjacentHTML('beforeend', `<p class="settings-hint">${escapeHtml(t('newFarmSavesUnreadable').replace('{list}', unreadable.join(', ')))}</p>`);
     box.dataset.saves = JSON.stringify(saves.map(s => ({ file: s.file, name: s.name, map: s.map })));
+}
+
+// The save a new farm starts linked to: the most recently saved one that no
+// farm on the list uses yet ('' when there's none — the player picks).
+function newFarmDefaultSave(saves) {
+    const used = new Set(getAllFarms().map(f => f.saveGamePath).filter(Boolean).map(p => path.resolve(p).toLowerCase()));
+    const mtime = file => { try { return fs.statSync(file).mtimeMs; } catch (e) { return 0; } };
+    const free = saves.filter(s => !used.has(path.resolve(s.file).toLowerCase()));
+    if (!free.length) return null;
+    return free.reduce((best, s) => (mtime(s.file) > mtime(best.file) ? s : best));
+}
+
+// The name and map a picked save filled in: picking another save (or none)
+// replaces them, but never what the player typed.
+let newFarmAutoFill = { name: '', map: '' };
+function fillNewFarmFromSave(save) {
+    const fill = (input, key, value) => {
+        if (!input) return;
+        const now = input.value.trim();
+        if (now && now !== newFarmAutoFill[key]) return;
+        input.value = value || '';
+        newFarmAutoFill[key] = value || '';
+    };
+    fill(newFarmInput, 'name', save && save.name);
+    fill(newFarmMapInput, 'map', save && save.map);
 }
 
 const newFarmSavesBox = document.getElementById('new-farm-saves');
@@ -7548,8 +7655,7 @@ async function browseNewFarmSave() {
         newFarmOtherSaves.push({ file, slot: 0, name: check.name, map: check.map, money: check.money, date: path.basename(path.dirname(file)) });
     }
     newFarmSavePath = file;
-    if (newFarmMapInput && check.map) newFarmMapInput.value = check.map;
-    if (newFarmInput && !newFarmInput.value.trim() && check.name) newFarmInput.value = check.name;
+    fillNewFarmFromSave({ name: check.name, map: check.map });
     renderNewFarmSaves();
 }
 
@@ -7560,11 +7666,7 @@ if (newFarmSavesBox) newFarmSavesBox.addEventListener('click', e => {
     newFarmSavePath = btn.dataset.path;
     let saves = [];
     try { saves = JSON.parse(newFarmSavesBox.dataset.saves || '[]'); } catch (err) { /* none */ }
-    const save = saves.find(s => s.file === newFarmSavePath);
-    if (save) {
-        if (newFarmMapInput && save.map) newFarmMapInput.value = save.map;
-        if (newFarmInput && !newFarmInput.value.trim() && save.name) newFarmInput.value = save.name;
-    }
+    fillNewFarmFromSave(saves.find(s => s.file === newFarmSavePath) || null);
     newFarmSavesBox.querySelectorAll('.save-choice').forEach(b => b.classList.toggle('is-selected', b === btn));
 });
 
@@ -7573,6 +7675,14 @@ if (addFarmBtn) addFarmBtn.addEventListener('click', () => {
     newFarmOtherSaves = [];
     showNewFarmNameError('');
     if (typeof mpResetNewFarmShare === 'function') mpResetNewFarmShare();
+    // Linked to the game from the start: the newest save no farm uses yet is
+    // picked, with its name and map. Not in the tutorial, whose farm is a demo.
+    newFarmAutoFill = { name: '', map: '' };
+    const preset = !tut.active && newFarmDefaultSave(listGameSaves());
+    if (preset) {
+        newFarmSavePath = preset.file;
+        fillNewFarmFromSave(preset);
+    }
     renderNewFarmSaves();
     openModal(addFarmModal);
     if (newFarmInput) newFarmInput.focus();
@@ -8204,13 +8314,14 @@ document.addEventListener('DOMContentLoaded', async () => {
         await askFirstLanguage();
         renderFarmList(getAllFarms());
     }
-    await askDiscordOnce();
+    // A new player is asked once they've seen a farm (back on the farm list), not before anything else.
+    if (getAllFarms().length) await askDiscordOnce();
     await flushDataProblems();
     await reportUnfinishedUpdate();
     await showWhatsNewAfterUpdate(!languageChosen);
     // Not on the very first start, and not before the tutorial.
     if (languageChosen && getSetting(CONFIG_KEY_TUTORIAL_DONE) === '1') await showNewsAtStart(newsLoading);
-    if (getSetting(CONFIG_KEY_TUTORIAL_DONE) !== '1') {
+    if (getSetting(CONFIG_KEY_TUTORIAL_DONE) !== '1' && await showFirstStartWelcome()) {
         startTutorial();
         // The first session checks for updates too, once the tutorial is closed.
         // (Not in npm test, which never goes online.)

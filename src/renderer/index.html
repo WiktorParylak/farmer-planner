@@ -118,7 +118,10 @@
         </div>
         <div class="planner-view" id="planner-view">
             <div class="planner-header">
-                <h1 id="planner-farm-name" class="save-name"></h1>
+                <div class="planner-title-block">
+                    <h1 id="planner-farm-name" class="save-name"></h1>
+                    <span id="planner-save-status" class="planner-save-status"></span>
+                </div>
                 <span id="live-link-badge" class="live-link-badge" role="status" hidden></span>
                 <button type="button" id="mp-badge" class="mp-badge" hidden></button>
                 <div class="header-info">
@@ -191,8 +194,8 @@
                         <span class="sidebar-item-label" data-i18n="settings">Settings</span>
                     </button>
                     <button type="button" id="exit-btn" class="sidebar-item sidebar-item--util" data-i18n-title="exit">
-                        <span class="sidebar-item-icon" aria-hidden="true"><i class="fa-solid fa-arrow-right-from-bracket" aria-hidden="true"></i></span>
-                        <span class="sidebar-item-label" data-i18n="exit">Exit</span>
+                        <span class="sidebar-item-icon" aria-hidden="true"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i></span>
+                        <span class="sidebar-item-label" data-i18n="exit">My farms</span>
                     </button>
                 </div>
             </nav>
@@ -200,7 +203,7 @@
                 <div class="planner-details">
                     <div class="planner-main-table">
                         <div class="main-table-header">
-                            <h1 class="season-number">Season 1</h1>
+                            <h1 class="season-number" data-i18n-title="seasonExplainHint" title="A season is the planner's sowing year, July to June">Season 1</h1>
                             <label class="fields-search" id="fields-search-wrap">
                                 <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
                                 <input type="search" id="fields-search" data-i18n-placeholder="fieldsSearchPlaceholder" placeholder="Search fields…" data-i18n-title="fieldsSearchHint" title="Number, name or crop · Ctrl+F" autocomplete="off" spellcheck="false">
@@ -297,12 +300,12 @@
                 <h3 id="settings-title" data-i18n="settingsTitle">Settings</h3>
 
                 <div class="settings-tabs" role="tablist">
-                    <button type="button" class="settings-tab" data-tab="save" data-i18n="settingsGroupSave">Savegame</button>
-                    <button type="button" class="settings-tab" data-tab="planner" data-i18n="settingsGroupPlanner">Planner</button>
-                    <button type="button" class="settings-tab" data-tab="multiplayer" data-i18n="settingsTabMultiplayer">Multiplayer</button>
-                    <button type="button" class="settings-tab" data-tab="mods" data-i18n="settingsTabMods">Mods</button>
-                    <button type="button" class="settings-tab" data-tab="rates" data-i18n="settingsTabRates">Rates</button>
-                    <button type="button" class="settings-tab" data-tab="advanced" data-i18n="settingsTabAdvanced">Advanced</button>
+                    <button type="button" class="settings-tab" data-tab="save" data-i18n="settingsGroupSave" data-i18n-title="settingsTabSaveHint">Savegame</button>
+                    <button type="button" class="settings-tab" data-tab="planner" data-i18n="settingsGroupPlanner" data-i18n-title="settingsTabPlannerHint">Planner</button>
+                    <button type="button" class="settings-tab" data-tab="multiplayer" data-i18n="settingsTabMultiplayer" data-i18n-title="settingsTabMultiplayerHint">Multiplayer</button>
+                    <button type="button" class="settings-tab" data-tab="mods" data-i18n="settingsTabMods" data-i18n-title="settingsTabModsHint">Mods</button>
+                    <button type="button" class="settings-tab" data-tab="rates" data-i18n="settingsTabRates" data-i18n-title="settingsTabRatesHint">Rates</button>
+                    <button type="button" class="settings-tab" data-tab="advanced" data-i18n="settingsTabAdvanced" data-i18n-title="settingsTabAdvancedHint">Advanced</button>
                 </div>
 
                 <section class="settings-group" data-settings-tab="save">
@@ -312,10 +315,12 @@
                         <input type="text" id="settings-map-name" data-i18n-placeholder="farmMapPlaceholder" placeholder="e.g. Solek, Zielonka, Riverbend">
                     </label>
                     <div class="settings-field">
-                        <span data-i18n="gameSavePathLabel">Game Save Path (careerSavegame.xml):</span>
+                        <span data-i18n="settingsSavePick">This farm's savegame:</span>
+                        <div id="settings-save-choices" class="new-farm-saves settings-save-choices"></div>
+                        <span class="settings-hint" data-i18n="gameSavePathLabel">Or the path to its careerSavegame.xml:</span>
                         <div class="settings-path-row">
-                            <input type="text" id="game-save-path" data-i18n-placeholder="gameSavePathPlaceholder" placeholder="Path to careerSavegame.xml">
-                            <button id="browse-save-btn" class="settings-btn settings-browse" type="button" title="Browse…" aria-label="Browse…" data-i18n-title="browsePick" data-i18n-aria-label="browsePick">...</button>
+                            <input type="text" id="game-save-path" data-i18n-placeholder="gameSavePathPlaceholder" placeholder="Path to careerSavegame.xml" data-i18n-aria-label="gameSavePathLabel" aria-label="Or the path to its careerSavegame.xml:">
+                            <button id="browse-save-btn" class="settings-btn settings-browse" type="button" aria-label="Browse…" data-i18n-aria-label="browsePick" data-i18n="browsePick">Browse…</button>
                         </div>
                         <p id="save-path-check" class="settings-hint save-path-check"></p>
                         <p id="mods-dir-info" class="settings-hint"></p>
@@ -476,11 +481,25 @@
                     <h4 data-i18n="helpSettingLabel">Help</h4>
                     <p class="settings-hint" data-i18n="helpSettingHint">Something's wrong? Report it with a diagnostic file, so it can be reproduced.</p>
                     <div class="help-settings-actions">
+                        <button type="button" id="replay-tutorial-btn" class="replay-tutorial-btn" data-i18n="tutorialReplay">Show tutorial again</button>
                         <button type="button" id="diagnostics-btn" class="replay-tutorial-btn" data-i18n="diagSave">Save diagnostic file</button>
                         <button type="button" id="report-github-btn" class="replay-tutorial-btn" data-i18n="helpReportGithub">Report on GitHub</button>
                         <button type="button" id="report-contact-btn" class="replay-tutorial-btn" data-i18n="helpReportContact">Contact form</button>
-                        <button type="button" id="replay-tutorial-btn" class="replay-tutorial-btn" data-i18n="tutorialReplay">Show tutorial again</button>
                     </div>
+                </section>
+                <section class="settings-group">
+                    <h4 data-i18n="shortcutsTitle">Shortcuts and hidden clicks</h4>
+                    <dl class="shortcut-list">
+                        <dt><kbd>Ctrl</kbd> + <kbd>F</kbd></dt><dd data-i18n="shortcutFind">Search the fields of the plan</dd>
+                        <dt><kbd>Ctrl</kbd> + <kbd>Z</kbd></dt><dd data-i18n="shortcutUndo">Undo the last change to the farm</dd>
+                        <dt><kbd>Alt</kbd> + <kbd>&larr;</kbd></dt><dd data-i18n="shortcutBack">Back: close the window or go up one view (also the mouse's back button)</dd>
+                        <dt><kbd>Esc</kbd></dt><dd data-i18n="shortcutEsc">Close the open window</dd>
+                        <dt data-i18n="shortcutRowKey">Click a field</dt><dd data-i18n="shortcutRow">Open the field: crop, soil, fertilization, jobs and history</dd>
+                        <dt data-i18n="shortcutRightN">Right-click the N chip</dt><dd data-i18n="shortcutRightNText">The field's full fertilization plan</dd>
+                        <dt data-i18n="shortcutRightState">Right-click a job or state badge</dt><dd data-i18n="shortcutRightStateText">Take the field's last job back</dd>
+                        <dt><kbd>Shift</kbd> / <kbd>Ctrl</kbd> + <span data-i18n="shortcutClick">click</span></dt><dd data-i18n="shortcutMulti">In EDIT: select or deselect several fields to change them together</dd>
+                        <dt data-i18n="shortcutTimelineKey">Timeline</dt><dd data-i18n="shortcutTimeline">Drag a crop to move it; arrow keys move the selected one (with Shift by more); double-click opens its field</dd>
+                    </dl>
                 </section>
                 <section id="dev-farm-setting" class="settings-group settings-group--dev" hidden>
                     <h4 data-i18n="devFarmSettingLabel">Developer</h4>
@@ -571,13 +590,13 @@
         <div id="farm-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="farm-modal-title" data-esc="cancel-btn">
             <div class="modal-content">
                 <h3 id="farm-modal-title" data-i18n="addNewFarmTitle">Add new farm</h3>
+                <span class="modal-field-label" data-i18n="newFarmSaveLabel">Savegame:</span>
+                <div id="new-farm-saves" class="new-farm-saves"></div>
                 <label for="new-farm-name" class="modal-field-label" data-i18n="farmNameLabel">Farm name:</label>
                 <input type="text" id="new-farm-name" data-i18n-placeholder="farmNamePlaceholder" placeholder="Farm name (e.g. Riverbend)" aria-describedby="new-farm-name-error">
                 <p id="new-farm-name-error" class="settings-hint save-path-check is-bad" role="alert" hidden></p>
                 <label for="new-farm-map" class="modal-field-label" data-i18n="farmMapLabel">Map for this farm:</label>
                 <input type="text" id="new-farm-map" data-i18n-placeholder="farmMapPlaceholder" placeholder="e.g. Solek, Zielonka, Riverbend">
-                <span class="modal-field-label" data-i18n="newFarmSaveLabel">Savegame:</span>
-                <div id="new-farm-saves" class="new-farm-saves"></div>
                 <div class="new-farm-join">
                     <button type="button" id="new-farm-join-room" class="save-choice new-farm-join-btn">
                         <span class="save-choice-title"><i class="fa-solid fa-door-open" aria-hidden="true"></i> <span data-i18n="mpJoinRoomBtn">Join a room</span></span>

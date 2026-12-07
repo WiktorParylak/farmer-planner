@@ -1020,6 +1020,23 @@ function startTutorial() {
     showTutorialMenu();
 }
 
+// First start: what the planner needs, in three steps, and the tour on offer —
+// instead of a list of every chapter before the player has seen anything.
+// -> true for the tour. Starting alone counts the tutorial as seen; it stays
+// in the app settings.
+async function showFirstStartWelcome() {
+    const steps = ['welcomeStep1', 'welcomeStep2', 'welcomeStep3'].map(k => `<li>${escapeHtml(t(k))}</li>`).join('');
+    const tour = await showDialog({
+        title: t('welcomeTitle'),
+        bodyHtml: `<p>${escapeHtml(t('welcomeLead'))}</p><ol class="welcome-steps">${steps}</ol><p class="settings-hint">${escapeHtml(t('welcomeTutorialLater'))}</p>`,
+        confirmText: t('welcomeTour'),
+        cancelText: t('welcomeAlone'),
+        icon: 'fa-tractor'
+    });
+    if (tour !== true) setSetting(CONFIG_KEY_TUTORIAL_DONE, '1');
+    return tour === true;
+}
+
 // forLater: closed with Esc before the tutorial was ever finished or closed
 // with its button: it comes back at the next start instead of being gone.
 function endTutorial({ forLater = false } = {}) {
