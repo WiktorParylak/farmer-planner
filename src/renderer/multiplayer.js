@@ -244,8 +244,16 @@ async function mpTakeOver(farm) {
         const fresh = getAllFarms().find(f => f.id === farm.id) || farm;
         const me = mpMeId(fresh);
         // The sender first: an app that sees the new copy also sees whose it is.
+        const shareBefore = mpCore.readShare(fresh.shareDir);
         mpCore.setSender(fresh.shareDir, { id: me, name: mpPlayerName() });
-        const res = mpCore.copySaveToShare(path.dirname(file), fresh.shareDir, { by: mpPlayerName(), byId: me });
+        let res;
+        try {
+            res = mpCore.copySaveToShare(path.dirname(file), fresh.shareDir, { by: mpPlayerName(), byId: me });
+        } catch (e) {
+            // Not copied: whoever sent the save before still does, or nobody would.
+            if (shareBefore && shareBefore.sender) { try { mpCore.setSender(fresh.shareDir, shareBefore.sender); } catch (err) { /* told below */ } }
+            throw e;
+        }
         fresh.mpOwnSavePath = file;
         fresh.saveGamePath = file;
         fresh.saveSource = fresh.ftp && fresh.ftp.host && path.dirname(file) === mpFtpLocalDir(fresh) ? 'ftp' : 'local';
@@ -508,14 +516,24 @@ function mpConflictLabel(p) {
 
 async function mpTick() {
     if (mpBusy || isEditMode || currentFarmId == null || !plannerView || plannerView.style.display === 'none') return;
-    const farm = getCurrentFarm();
+    let farm = getCurrentFarm();
     if (!farm) return;
+    const farmId = farm.id;
     mpBusy = true;
     try {
-        if (farm.ftp && farm.ftp.host) await mpFtpMaybeFetch(farm);
+        if (farm.ftp && farm.ftp.host) {
+            await mpFtpMaybeFetch(farm);
+            // The network can take a while: the farm as it is now, not as it was.
+            farm = reloadFarm(farmId);
+            if (!farm || currentFarmId !== farmId) return;
+        }
         if (!farm.shareDir) return;
         // A room: what the others sent comes down first, what this tick wrote goes up right after.
-        if (farm.room && (await mpRoomSync(farm)) === 'removed') return;
+        if (farm.room) {
+            if ((await mpRoomSync(farm)) === 'removed') return;
+            farm = reloadFarm(farmId);
+            if (!farm || !farm.shareDir || currentFarmId !== farmId) return;
+        }
         let wrote = false;
         mpCheckSender(farm);
         if (mpRole(farm) === 'host' && farm.saveGamePath && fs.existsSync(farm.saveGamePath)) wrote = mpHostTick(farm);
@@ -753,7 +771,20 @@ async function mpStopSharing(farm) {
         confirmText: t('confirm')
     });
     if (!ok) return;
-    mpDetachShare(farm);
+    await mpDetachWhenIdle(farm);
+}
+
+// Leaving, from a click: waits for a tick that is still working (it may be
+// writing into the share or saving the farm), then detaches the farm as it is now.
+async function mpDetachWhenIdle(farm) {
+    while (mpBusy) await new Promise(r => setTimeout(r, 100));
+    mpBusy = true;
+    try {
+        const fresh = reloadFarm(farm.id);
+        if (fresh && fresh.shareDir) mpDetachShare(fresh);
+    } finally {
+        mpBusy = false;
+    }
 }
 
 // The farm goes on alone: a player keeps the last copy of the save it had.

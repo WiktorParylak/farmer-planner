@@ -27,6 +27,7 @@ const SAVE_DIR = 'save';
 const MANIFEST = 'manifest.json';
 const PLANS_DIR = 'plans';
 const HISTORY_KEEP = 20;
+const CONFLICTS_KEEP = 10;
 const ANCESTORS_KEEP = 200;     // hashes of earlier versions carried in rev.json
 
 // Every file of a save the app reads. A file the save doesn't have (no Precision
@@ -347,8 +348,14 @@ function writeHistory(dir, rev, files) {
 function writeConflictCopy(shareDir, gameFarmId, files, { by = '', now = Date.now() } = {}) {
     const stamp = new Date(now).toISOString().replace(/[:.]/g, '-');
     const name = stamp + '-' + String(by || 'player').replace(/[^\w.-]+/g, '_').slice(0, 40) + '.json';
-    const file = path.join(planDir(shareDir, gameFarmId), 'conflicts', name);
+    const dir = path.join(planDir(shareDir, gameFarmId), 'conflicts');
+    const file = path.join(dir, name);
     writeJsonAtomic(file, { by, at: new Date(now).toISOString(), files });
+    // Each copy is a whole plan: the newest few, so a room doesn't fill up.
+    try {
+        const all = fs.readdirSync(dir).filter(f => f.endsWith('.json')).sort();
+        all.slice(0, Math.max(0, all.length - CONFLICTS_KEEP)).forEach(f => fs.unlinkSync(path.join(dir, f)));
+    } catch (e) { /* the copies are a convenience */ }
     return file;
 }
 

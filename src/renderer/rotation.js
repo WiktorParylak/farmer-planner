@@ -749,7 +749,7 @@ function maybeFillFromRotation(farm, tries = 0) {
     if (!farm || rotationFillMode(farm) === 'off' || !farm.month) return;
     clearTimeout(rotationMonthTimer);
     rotationMonthTimer = setTimeout(async () => {
-        const live = getCurrentFarm();
+        let live = getCurrentFarm();
         if (!live || live.id !== farm.id) return;
         // Another dialog (e.g. the new-season question) or Edit first.
         const dialog = document.getElementById('app-dialog');
@@ -761,13 +761,20 @@ function maybeFillFromRotation(farm, tries = 0) {
         const key = season + ':' + live.month;
         if (live.rotationFillKey === key) return;
         live.rotationFillKey = key;
-        const fields = rotationMonthCandidates(live);
+        let fields = rotationMonthCandidates(live);
         // Only "this month is checked": no step, and the player's steps stay.
         if (!fields.length) { saveFarmData(live, { touch: false, keepUndo: true }); return; }
         let fill = true;
         if (rotationFillMode(live) === 'ask') {
             const preview = fields.map(f => `${f.number}: ${translateCropName(fieldRotationInfo(live, f).slot.crop)}`).join(', ');
             fill = (await showConfirm({ title: t('rotMonthFillTitle'), body: t('rotMonthFillAsk').replace('{list}', preview), confirmText: t('rotMonthFillConfirm'), icon: 'fa-arrows-spin' })) === true;
+            // While the question was open the game may have saved (auto-sync):
+            // the answer goes on the farm as it is now, to the fields asked about.
+            const asked = new Set(fields.map(f => String(f.number)));
+            live = reloadFarm(farm.id);
+            if (!live || live.id !== currentFarmId) return;
+            live.rotationFillKey = key;
+            fields = rotationMonthCandidates(live).filter(f => asked.has(String(f.number)));
         }
         fields.forEach(f => {
             const info = fieldRotationInfo(live, f);
@@ -856,14 +863,19 @@ function dropGeneratedEntries(field) {
 // A field with another crop planned (not sown yet) is asked about first: put
 // the step's crop on it, or keep its crop (it then shows as off its cycle).
 // ask: false (the generator and other code) never asks and keeps the crop.
+// -> the farm to save: the one given, or, after a question, the farm as it is
+// once answered (the cycle is saved before asking, so auto-sync or Link saving
+// meanwhile isn't written over by a copy read before the question).
 async function setFieldCycle(farm, field, rotId, { ask = true } = {}) {
     dropGeneratorPlan(field);
     const rot = rotationById(farm, rotId);
-    if (!rot) { delete field.rotation; return; }
+    if (!rot) { delete field.rotation; return farm; }
     setFieldRotationSlot(field, rot, detectRotationSlot(rot, field, loadSeasonHistory(farm, farm.currentSeason || 1), farm.currentSeason || 1));
-    if (fillEmptyFieldFromRotation(farm, field)) return;
+    if (fillEmptyFieldFromRotation(farm, field)) return farm;
     const info = fieldRotationInfo(farm, field);
-    if (!ask || !rotationCropDiffers(field, info)) return;
+    if (!ask || !rotationCropDiffers(field, info)) return farm;
+    const idx = farm.fields.indexOf(field);
+    saveFarmData(farm);
     const answer = await showConfirm({
         title: t('rotAdjustTitle').replace('{n}', field.number),
         body: t('rotAdjustAsk').replace('{n}', field.number).replace('{crop}', translateCropName(field.crop))
@@ -872,7 +884,14 @@ async function setFieldCycle(farm, field, rotId, { ask = true } = {}) {
         cancelText: t('rotAdjustKeep').replace('{crop}', translateCropName(field.crop)),
         icon: 'fa-arrows-spin'
     });
-    if (answer === true) putRotationCropOnField(farm, field, fieldRotationInfo(farm, field));
+    const now = reloadFarm(farm.id);
+    const nowField = now && sameFieldAt(now, idx, field);
+    if (!nowField) return now;
+    if (answer === true) {
+        const nowInfo = fieldRotationInfo(now, nowField);
+        if (nowInfo && nowInfo.slot.crop) putRotationCropOnField(now, nowField, nowInfo);
+    }
+    return now;
 }
 
 // The field has a crop planned, not sown yet, other than its step's crop (a fallow step asks nothing).
@@ -918,9 +937,10 @@ function placeRotationCrop(farm, field, info) {
 // Changes from the field view section (wired in fields-table.js). Resolves to
 // true when it handled the change (the cycle may ask a question first).
 async function handleRotationFieldViewChange(el, farm, field) {
-    if (el.classList.contains('field-view-rotation')) { await setFieldCycle(farm, field, el.value); return true; }
-    if (el.classList.contains('field-view-rotation-step')) { setFieldCycleStep(farm, field, el.value); return true; }
-    return false;
+    // -> the farm to save, or null when the change isn't a rotation's.
+    if (el.classList.contains('field-view-rotation')) return await setFieldCycle(farm, field, el.value);
+    if (el.classList.contains('field-view-rotation-step')) { setFieldCycleStep(farm, field, el.value); return farm; }
+    return null;
 }
 
 // ---------- the plan's two bulk buttons ----------
@@ -1381,8 +1401,8 @@ function addRotation(farm, rot) {
         if (el.classList.contains('rotation-plan-cycle')) {
             const field = farm.fields[+el.dataset.idx];
             if (!field) return;
-            await setFieldCycle(farm, field, el.value);
-            saveRotations(farm);
+            const now = await setFieldCycle(farm, field, el.value);
+            if (now) saveRotations(now);
             return;
         }
         if (el.classList.contains('rotation-template') && el.value) {

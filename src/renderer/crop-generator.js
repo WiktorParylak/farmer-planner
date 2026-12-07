@@ -524,7 +524,7 @@ function cropGeneratorHtml(farm) {
     // Footer: what applying does.
     const changedHa = changed.reduce((a, p) => a + p.area, 0);
     const stillShort = plan.needs.filter(n => !n.buyOnly && !n.fromFarm && plan.remaining(n) > 1);
-    const undo = farm.cropGenerator && farm.cropGenerator.undo;
+    const undo = cropGeneratorUndo(farm);
     html += `<div class="gen-footer">
         <span class="gen-footer-text"><strong>${t('genFooter').replace('{n}', changed.length).replace('{ha}', changedHa.toFixed(2))}</strong>
             ${stillShort.length ? `<span class="gen-footer-short">${t('genFooterShort').replace('{res}', stillShort.slice(0, 3).map(n => escapeHtml(genResourceLabel(n.res))).join(', ') + (stillShort.length > 3 ? '…' : ''))}</span>` : ''}</span>
@@ -748,7 +748,7 @@ function genYearsHtml(farm) {
 
     const changes = plans.reduce((s, plan) => s + plan.proposals.filter(p => p.changed).length, 0);
     const fieldCount = new Set(plans.flatMap(plan => plan.proposals.filter(p => p.changed).map(p => p.idx))).size;
-    const undo = farm.cropGenerator && farm.cropGenerator.undo;
+    const undo = cropGeneratorUndo(farm);
     html += `<div class="gen-footer">
         <span class="gen-footer-text"><strong>${t('genYearsFooter').replace('{n}', changes).replace('{f}', fieldCount)}</strong></span>
         ${undo ? `<button type="button" class="settings-btn gen-undo"><i class="fa-solid fa-rotate-left" aria-hidden="true"></i> ${t('genUndo')}</button>` : ''}
@@ -759,7 +759,7 @@ function genYearsHtml(farm) {
 }
 
 async function applyCropGeneratorYears(farm) {
-    const plans = buildCropGeneratorYears(farm);
+    let plans = buildCropGeneratorYears(farm);
     const season = farm.currentSeason || 1;
     const count = plan => plan.proposals.filter(p => p.changed).length;
     const total = plans.reduce((s, plan) => s + count(plan), 0);
@@ -770,10 +770,15 @@ async function applyCropGeneratorYears(farm) {
         confirmText: t('genConfirm'), cancelText: t('cancel'), icon: 'fa-wand-magic-sparkles'
     });
     if (ok !== true) return;
+    // The game may have saved while the preview was open: the plan is made
+    // again on the farm as it is now, so nothing synced meanwhile is lost.
+    farm = reloadFarm(farm.id);
+    if (!farm || (farm.currentSeason || 1) !== season) return;
+    plans = buildCropGeneratorYears(farm);
 
     writeFieldsBackup(farm, JSON.parse(JSON.stringify(farm.fields || [])), 'generator');
     const feedPlan = getFeedPlan(farm);
-    const undo = { at: new Date().toISOString(), mode: 'years', fields: [],
+    const undo = { at: new Date().toISOString(), season, mode: 'years', fields: [],
         fieldUse: JSON.parse(JSON.stringify(feedPlan.fieldUse || {})), strawFields: JSON.parse(JSON.stringify(feedPlan.strawFields || {})) };
     const remembered = new Set();
     plans.forEach((plan, i) => {
@@ -859,8 +864,9 @@ function genSetFeedUse(feedPlan, field, p, keepSet) {
 }
 
 async function applyCropGenerator(farm) {
-    const plan = buildCropGeneratorPlan(farm);
-    const changed = plan.proposals.filter(p => p.changed);
+    let plan = buildCropGeneratorPlan(farm);
+    let changed = plan.proposals.filter(p => p.changed);
+    const season = farm.currentSeason || 1;
     if (!changed.length) return;
     const ok = await showDialog({
         title: t('genPreviewTitle').replace('{n}', changed.length),
@@ -868,10 +874,16 @@ async function applyCropGenerator(farm) {
         confirmText: t('genConfirm'), cancelText: t('cancel'), icon: 'fa-wand-magic-sparkles'
     });
     if (ok !== true) return;
+    // Made again on the farm as it is now (see applyCropGeneratorYears).
+    farm = reloadFarm(farm.id);
+    if (!farm || (farm.currentSeason || 1) !== season) return;
+    plan = buildCropGeneratorPlan(farm);
+    changed = plan.proposals.filter(p => p.changed);
+    if (!changed.length) return;
 
     writeFieldsBackup(farm, JSON.parse(JSON.stringify(farm.fields || [])), 'generator');
     const feedPlan = getFeedPlan(farm);
-    const undo = { at: new Date().toISOString(), mode: plan.mode, fields: [],
+    const undo = { at: new Date().toISOString(), season, mode: plan.mode, fields: [],
         fieldUse: JSON.parse(JSON.stringify(feedPlan.fieldUse || {})), strawFields: JSON.parse(JSON.stringify(feedPlan.strawFields || {})) };
     changed.forEach(p => {
         const field = farm.fields[p.idx];
@@ -895,8 +907,17 @@ async function applyCropGenerator(farm) {
     showAutoSyncToast(t('genAppliedToast').replace('{n}', changed.length), 3000);
 }
 
+// The generator's undo belongs to the season it was applied in: after a new
+// season it would put last season's crops and states back, so it's gone.
+function cropGeneratorUndo(farm) {
+    const undo = farm && farm.cropGenerator && farm.cropGenerator.undo;
+    if (!undo) return null;
+    if (undo.season != null && undo.season !== (farm.currentSeason || 1)) return null;
+    return undo;
+}
+
 async function undoCropGenerator(farm) {
-    const undo = farm.cropGenerator && farm.cropGenerator.undo;
+    let undo = cropGeneratorUndo(farm);
     if (!undo) return;
     const ok = await showConfirm({
         title: t('genUndoTitle'),
@@ -904,6 +925,9 @@ async function undoCropGenerator(farm) {
         confirmText: t('genUndo')
     });
     if (ok !== true) return;
+    farm = reloadFarm(farm.id);
+    undo = cropGeneratorUndo(farm);
+    if (!undo) return;
     undo.fields.forEach(u => {
         const field = farm.fields[u.idx];
         if (!field || String(field.number) !== String(u.number)) return;

@@ -179,11 +179,16 @@ function isMarker(rel) {
     return rel === 'save/manifest.json' || /^plans\/\d{1,4}\/rev\.json$/.test(rel);
 }
 
+// A folder that can't be read now (OneDrive or antivirus holding it) stops
+// the round: its files would look deleted and go from the server for everyone.
 function walkMirror(dir) {
     const out = {};
     const walk = (abs, rel) => {
         let entries;
-        try { entries = fs.readdirSync(abs, { withFileTypes: true }); } catch (e) { return; }
+        try { entries = fs.readdirSync(abs, { withFileTypes: true }); } catch (e) {
+            if (e.code === 'ENOENT') return;   // not there (yet): nothing in it
+            throw new RoomError('localread', 'Could not read ' + (rel || dir) + ': ' + e.code);
+        }
         entries.forEach(e => {
             const r = rel ? rel + '/' + e.name : e.name;
             if (e.isDirectory()) walk(path.join(abs, e.name), r);
@@ -331,7 +336,10 @@ async function mirrorStep(dir, client, roomKey) {
     out.list = list;
     const byKey = {};
     Object.entries(st.files).forEach(([rel, f]) => { byKey[f.key] = rel; });
-    const remote = list.files || {};
+    // An answer without the list (a proxy's page, another API) would look like
+    // every file is gone and delete them here.
+    if (!list || typeof list.files !== 'object' || list.files === null) throw new RoomError('badlist', 'The server sent no file list');
+    const remote = list.files;
     const later = [];
     for (const [key, info] of Object.entries(remote)) {
         if (!/^[0-9a-f]{32}$/.test(key)) continue;

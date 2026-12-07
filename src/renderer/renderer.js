@@ -4153,8 +4153,9 @@ function localizeSavePath(farm) {
 // undoStep: the save can be taken back (by default: a change the player made).
 // keepUndo: a save that is not a step but leaves the steps alone (the app's
 // own bookkeeping, nothing the player would want back).
-function saveFarmData(farmData, { touch = true, undo = true, restoring = false, undoStep = touch && undo, keepUndo = false } = {}) {
-    if (!farmData.folderName) return;
+// -> true when written. quiet: no notice on failure (the caller tells it).
+function saveFarmData(farmData, { touch = true, undo = true, restoring = false, undoStep = touch && undo, keepUndo = false, quiet = false } = {}) {
+    if (!farmData.folderName) return false;
     const filePath = path.join(appDataDir, farmData.folderName, 'data.json');
 
     if (touch) farmData.lastEdited = new Date().toISOString();
@@ -4170,8 +4171,13 @@ function saveFarmData(farmData, { touch = true, undo = true, restoring = false, 
         const st = fs.statSync(filePath);
         FARM_FILE_CACHE.set(filePath, { mtimeMs: st.mtimeMs, size: st.size, data: structuredClone(farmData) });
         if (!restoring) trackFarmUndo(farmData, before, undoStep, keepUndo);
+        return true;
     }
-    catch (err) { console.error('saveFarmData failed', err); showNotice(t('noticeErrorTitle'), t('saveDataError'), true); }
+    catch (err) {
+        console.error('saveFarmData failed', err);
+        if (!quiet) showNotice(t('noticeErrorTitle'), t('saveDataError'), true);
+        return false;
+    }
 }
 
 // --- Undo ------------------------------------------------------------------
@@ -4193,7 +4199,12 @@ function farmContent(farm) {
 function trackFarmUndo(farmData, before, byUser, keepUndo) {
     if (before && farmContent(before) === farmContent(farmData)) return;
     if (!byUser && keepUndo && farmData.id === currentFarmId) return;
-    if (!byUser || !before || farmData.id !== currentFarmId || tut.active) { clearFarmUndo(); return; }
+    if (!byUser || !before || farmData.id !== currentFarmId || tut.active) {
+        // A save from the game took the steps away: the next sync toast says so.
+        if (!byUser && farmUndoStack.length && farmData.id === currentFarmId) undoClearedByGame = true;
+        clearFarmUndo();
+        return;
+    }
     const now = Date.now();
     if (!farmUndoStack.length || now - farmUndoLastAt > FARM_UNDO_MERGE_MS) {
         farmUndoStack.push({ farmId: farmData.id, data: before });
@@ -4262,6 +4273,22 @@ function formatLastEdited(value) {
 
 function getCurrentFarm() {
     return getAllFarms().find(f => f.id === currentFarmId) || null;
+}
+
+// A farm read before an await (a dialog, the network) may be behind what was
+// saved meanwhile (auto-sync, Link, another player): saving that copy would
+// write over it. After an await, read the farm again and change that one.
+function reloadFarm(id) {
+    return getAllFarms().find(f => f.id === id) || null;
+}
+
+// The field `field` was at index `idx` of an older copy: the same field in
+// `farm` (by its place, or by its number when the list changed), or null.
+function sameFieldAt(farm, idx, field) {
+    const fields = (farm && farm.fields) || [];
+    const at = fields[idx];
+    if (at && String(at.number) === String(field.number)) return at;
+    return fields.find(f => String(f.number) === String(field.number)) || null;
 }
 
 // Crop calendar + animal-needs are per-farm now: each farm can be a different
@@ -5783,6 +5810,7 @@ function runAutoSyncTick() {
         refreshFarmlandInfo(farm);   // bought/sold land shows up in farmland.xml
         refreshPlannerHeader(farm);
         renderSeasonView();
+        if (typeof refreshOpenFieldModal === 'function') refreshOpenFieldModal();
         showAutoSyncToast();
         maybeSuggestNewSeason(getCurrentFarm());
         maybeFillFromRotation(getCurrentFarm());
@@ -5790,9 +5818,12 @@ function runAutoSyncTick() {
 }
 
 // text / ms: another message in the same toast (e.g. crops filled from the rotation).
+let undoClearedByGame = false;
 function showAutoSyncToast(text, ms = 2500) {
     if (!autoSyncToast) return;
-    autoSyncToast.textContent = text || t('autoSyncedToast');
+    autoSyncToast.textContent = text || (undoClearedByGame ? t('autoSyncedToast') + ' ' + t('undoClearedByGame') : t('autoSyncedToast'));
+    if (!text && undoClearedByGame) ms = Math.max(ms, 5000);
+    undoClearedByGame = false;
     autoSyncToast.hidden = false;
     // force reflow so the transition runs even on rapid re-triggers
     void autoSyncToast.offsetWidth;
@@ -6193,6 +6224,8 @@ async function runNewSeason({ intro = '' } = {}) {
         const farm = allFarms[farmIndex];
         const currentSeasonNum = parseInt(farm.currentSeason) || 1;
 
+        // What has been written so far, taken back if a later step fails.
+        let replacedPath = null, archiveWritten = null, undoWritten = null;
         try {
             const seasonsDirPath = path.join(appDataDir, farm.folderName, 'seasons');
             if (!fs.existsSync(seasonsDirPath)) fs.mkdirSync(seasonsDirPath, { recursive: true });
@@ -6218,7 +6251,8 @@ async function runNewSeason({ intro = '' } = {}) {
             // after an undo or a manual copy) — keep it under another name
             // instead of overwriting it.
             if (fs.existsSync(archivePath)) {
-                fs.renameSync(archivePath, archivePath.replace(/\.json$/, `_replaced_${Date.now()}.json`));
+                replacedPath = archivePath.replace(/\.json$/, `_replaced_${Date.now()}.json`);
+                fs.renameSync(archivePath, replacedPath);
             }
             // Everything needed to take this new season back.
             const undoData = {
@@ -6228,6 +6262,8 @@ async function runNewSeason({ intro = '' } = {}) {
                 finishedCrops: undoFinished,
                 seasonStartedGameYear: farm.seasonStartedGameYear ?? null,
                 seasonStartYear: farm.seasonStartYear ?? null,
+                // The archive this season set aside: the undo puts it back.
+                replacedArchive: replacedPath ? path.basename(replacedPath) : null,
                 createdAt: new Date().toISOString()
             };
             const archivedAvgHealth = avgHealthFromBuildings(farm.animalBuildings);
@@ -6251,16 +6287,22 @@ async function runNewSeason({ intro = '' } = {}) {
                 moisture: MOISTURE_DATA ? JSON.parse(JSON.stringify({ moisture: MOISTURE_DATA.moisture, boosts: MOISTURE_DATA.boosts, crops: MOISTURE_DATA.crops })) : null,
                 supplyRates: archivedSupplyRates()
             };
-            fs.writeFileSync(archivePath, JSON.stringify(archiveData, null, 2), 'utf-8');
+            writeFileSafely(archivePath, JSON.stringify(archiveData, null, 2));
+            archiveWritten = archivePath;
+            // The undo file before the farm: a season that moved on can always be taken back.
+            const undoPath = path.join(seasonsDirPath, 'undo_new_season.json');
+            writeFileSafely(undoPath, JSON.stringify(undoData, null, 2));
+            undoWritten = undoPath;
 
             farm.finishedCrops = [];
+            // The crop generator's undo was for the season that just ended.
+            if (farm.cropGenerator) delete farm.cropGenerator.undo;
             farm.currentSeason = currentSeasonNum + 1;
             farm.seasonStartedGameYear = parseInt(farm.yearNumber, 10) || null;
             // Started before July: the season that follows, not the one still running.
             const prevStart = parseInt(farm.seasonStartYear, 10) || 0;
             farm.seasonStartYear = Math.max(seasonStartYearOf(farm.yearNumber, getFarmCurrentMonth(farm)) || 0, prevStart + 1) || null;
-            saveFarmData(farm, { undo: false });
-            fs.writeFileSync(path.join(seasonsDirPath, 'undo_new_season.json'), JSON.stringify(undoData, null, 2), 'utf-8');
+            if (!saveFarmData(farm, { undo: false, quiet: true })) throw new Error('The farm could not be saved');
             refreshUndoSeasonButton(farm);
 
             setEditModeUi(false);
@@ -6272,6 +6314,10 @@ async function runNewSeason({ intro = '' } = {}) {
                 + (rotationFilled.length ? '\n\n' + t('rotNewSeasonDone').replace('{list}', rotationFilledList(rotationFilled)) : ''));
         } catch (err) {
             console.error(err);
+            // The farm wasn't saved: the files go back to how they were.
+            try { if (undoWritten) fs.rmSync(undoWritten, { force: true }); } catch (e) { /* stays */ }
+            try { if (archiveWritten) fs.rmSync(archiveWritten, { force: true }); } catch (e) { /* stays */ }
+            try { if (replacedPath && archiveWritten) fs.renameSync(replacedPath, archiveWritten); } catch (e) { /* stays aside */ }
             await showNotice(t('seasonModalErrorTitle'), t('newSeasonError'), true);
         }
     }
@@ -6305,8 +6351,8 @@ function refreshUndoSeasonButton(farm) {
 // number as they were; the archive written for it is removed. Work done in the
 // new season is lost, so it asks first.
 async function undoLastNewSeason() {
-    const farm = getCurrentFarm();
-    const undo = readUndoSeason(farm);
+    let farm = getCurrentFarm();
+    let undo = readUndoSeason(farm);
     if (!farm || !undo) return;
     const settingsModalEl = document.getElementById('settings-modal');
     if (settingsModalEl) settingsModalEl.style.display = 'none';
@@ -6321,6 +6367,10 @@ async function undoLastNewSeason() {
     });
     if (!ok) return;
     if (!(await discardEditsIfConfirmed())) return;
+    // Read again after the questions: auto-sync may have saved meanwhile.
+    farm = reloadFarm(farm.id);
+    undo = readUndoSeason(farm);
+    if (!farm || !undo) return;
     try {
         farm.fields = undo.fields;
         if (!farm.supplyRates) farm.supplyRates = {};
@@ -6329,9 +6379,13 @@ async function undoLastNewSeason() {
         farm.currentSeason = undo.season;
         farm.seasonStartedGameYear = undo.seasonStartedGameYear;
         farm.seasonStartYear = undo.seasonStartYear ?? null;
-        saveFarmData(farm, { undo: false });
-        const archivePath = path.join(appDataDir, farm.folderName, 'seasons', `season_${undo.season}.json`);
+        if (!saveFarmData(farm, { undo: false, quiet: true })) throw new Error('The farm could not be saved');
+        const seasonsDir = path.join(appDataDir, farm.folderName, 'seasons');
+        const archivePath = path.join(seasonsDir, `season_${undo.season}.json`);
         if (fs.existsSync(archivePath)) fs.rmSync(archivePath);
+        // The archive the new season had set aside comes back.
+        const replaced = undo.replacedArchive && path.join(seasonsDir, path.basename(undo.replacedArchive));
+        if (replaced && fs.existsSync(replaced)) fs.renameSync(replaced, archivePath);
         fs.rmSync(undoSeasonPath(farm));
         refreshUndoSeasonButton(farm);
         viewedSeason = farm.currentSeason;
@@ -6367,7 +6421,18 @@ function maybeSuggestNewSeason(farm) {
     farm.seasonHintSeason = season;
     saveFarmData(farm, { touch: false });
     const intro = t('newSeasonReadyHint').replace('{why}', info.why).replace('{n}', season + 1);
-    setTimeout(() => runNewSeason({ intro }), 600);
+    setTimeout(() => {
+        // Another farm opened meanwhile: this one asks again next time.
+        if (currentFarmId !== farm.id) {
+            const back = reloadFarm(farm.id);
+            if (back && back.seasonHintSeason === season) {
+                delete back.seasonHintSeason;
+                saveFarmData(back, { touch: false, keepUndo: true });
+            }
+            return;
+        }
+        runNewSeason({ intro });
+    }, 600);
 }
 
 // Farms from before crops stopped carrying over to the next season may still
@@ -7133,17 +7198,44 @@ function collectFarmFolderFiles(rootDir) {
     return out;
 }
 
+// -> the paths that couldn't be written (the rest is restored all the same).
 function writeFarmFolderFiles(rootDir, files) {
+    const failed = [];
     Object.entries(files || {}).forEach(([relPath, data]) => {
         // Guard against path traversal / absolute paths from a tampered backup.
         const normalized = String(relPath).replace(/\\/g, '/');
-        if (!normalized || normalized.startsWith('/') || normalized.split('/').some(seg => seg === '..' || seg === '')) return;
+        if (!normalized || normalized.startsWith('/') || /^[A-Za-z]:/.test(normalized) || normalized.split('/').some(seg => seg === '..' || seg === '')) return;
         try {
             const dest = path.join(rootDir, normalized);
             fs.mkdirSync(path.dirname(dest), { recursive: true });
             fs.writeFileSync(dest, JSON.stringify(data, null, 2), 'utf-8');
-        } catch (err) { /* non-fatal — restore the rest of the files */ }
+        } catch (err) { failed.push(normalized); }
     });
+    return failed;
+}
+
+// What a backup carries of a farm: not what ties it to this computer's
+// multiplayer (the FTP login, a room's keys, the shared folder and this
+// computer's member id in it). A farm that read its save from the shared
+// folder loses that path too: a restored farm must not join the share again.
+const BACKUP_LOCAL_KEYS = ['ftp', 'room', 'shareDir', 'mpMemberId', 'mpOwnSavePath'];
+function farmForBackup(farm) {
+    const out = { ...farm };
+    BACKUP_LOCAL_KEYS.forEach(k => delete out[k]);
+    if (out.saveSource === 'shared') {
+        delete out.saveSource;
+        delete out.saveGamePath;
+    }
+    return out;
+}
+
+// A backup's farm that is not a farm (a damaged or hand-edited file) is refused.
+function backupFarmLooksRight(farm) {
+    if (!farm || typeof farm !== 'object' || Array.isArray(farm)) return false;
+    if (farm.fields !== undefined && !Array.isArray(farm.fields)) return false;
+    if (Array.isArray(farm.fields) && farm.fields.some(f => !f || typeof f !== 'object')) return false;
+    if (farm.name !== undefined && typeof farm.name !== 'string') return false;
+    return true;
 }
 
 // Returns the saved file's path, or null. quiet: no "exported" notice (the
@@ -7155,7 +7247,7 @@ window.exportFarmBackup = async function (farmId, quiet = false) {
     const files = collectFarmFolderFiles(path.join(appDataDir, farm.folderName));
     // Make sure the bundle reflects any unsaved in-memory edits to the farm.
     // The FTP login and a room's keys stay on this computer; so does the sync state of a shared farm.
-    const { ftp, room, ...shareable } = farm;
+    const shareable = farmForBackup(farm);
     files['data.json'] = shareable;
     delete files['share-state.json'];
 
@@ -7266,7 +7358,9 @@ window.importFarmBackup = async function () {
         return;
     }
 
-    if (!bundle || bundle.exportFormat !== 'farmer-planner-backup' || !bundle.farm) {
+    const filesFarm = bundle && bundle.files && typeof bundle.files === 'object' ? bundle.files['data.json'] : undefined;
+    if (!bundle || bundle.exportFormat !== 'farmer-planner-backup' || !backupFarmLooksRight(bundle.farm)
+        || (filesFarm !== undefined && !backupFarmLooksRight(filesFarm))) {
         showNotice(t('noticeBackupTitle'), t('importErrorFormat'), true);
         return;
     }
@@ -7278,11 +7372,13 @@ window.importFarmBackup = async function () {
     // migrateFarmFolderToId().
     const newId = Date.now().toString();
     const newFolderPath = path.join(appDataDir, newId);
+    let failed = [];
+    try {
     fs.mkdirSync(newFolderPath, { recursive: true });
 
     if (bundle.files && typeof bundle.files === 'object') {
         // v2 backup — restore the whole folder as it was.
-        writeFarmFolderFiles(newFolderPath, bundle.files);
+        failed = writeFarmFolderFiles(newFolderPath, bundle.files).filter(f => f !== 'data.json');
     } else {
         // v1 backup — reconstruct from the old named sections.
         const seasonEntries = Object.entries(bundle.seasons || {});
@@ -7308,15 +7404,23 @@ window.importFarmBackup = async function () {
     // Rewrite data.json last so the restored farm gets a fresh id/folderName and
     // can't collide with a farm that's already there.
     const restoredFarm = {
-        ...bundle.farm,
+        ...farmForBackup(bundle.farm),
         id: newId,
         folderName: newId,
         lastEdited: new Date().toISOString()
     };
-    fs.writeFileSync(path.join(newFolderPath, 'data.json'), JSON.stringify(restoredFarm, null, 2), 'utf-8');
+    if (!Array.isArray(restoredFarm.fields)) restoredFarm.fields = [];
+    writeFileSafely(path.join(newFolderPath, 'data.json'), JSON.stringify(restoredFarm, null, 2));
+    } catch (err) {
+        console.error('Import failed', err);
+        // Half a farm is no farm: what was written goes, so it doesn't sit there unseen.
+        try { fs.rmSync(newFolderPath, { recursive: true, force: true }); } catch (e) { /* stays */ }
+        showNotice(t('noticeBackupTitle'), t('importErrorWrite'), true);
+        return;
+    }
 
     renderFarmList(getAllFarms());
-    showNotice(t('noticeBackupTitle'), t('importSuccess'));
+    showNotice(t('noticeBackupTitle'), t('importSuccess') + (failed.length ? '\n\n' + t('importPartial').replace('{list}', failed.join(', ')) : ''), failed.length > 0);
 };
 
 if (importBackupBtn) importBackupBtn.addEventListener('click', () => { window.importFarmBackup(); });

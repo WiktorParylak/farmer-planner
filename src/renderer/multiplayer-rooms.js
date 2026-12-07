@@ -361,7 +361,7 @@ async function mpRoomStop(farm) {
             }
         }
     }
-    mpDetachShare(farm);
+    await mpDetachWhenIdle(farm);
 }
 
 // --- Joining a room (new farm window) ------------------------------------------

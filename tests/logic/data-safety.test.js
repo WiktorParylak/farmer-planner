@@ -44,3 +44,21 @@ test('data safety: damaged notes are kept aside instead of being written over', 
     const text = await answerDialog();
     assert.ok(text.includes(kept[0]), text);
 });
+
+test('backup: a farm\'s multiplayer ties stay out of a backup and an import', async () => {
+    const farm = await freshFarm();
+    const tied = { ...farm, shareDir: 'C:\share', mpMemberId: 'abc', mpOwnSavePath: 'C:\own\careerSavegame.xml', ftp: { host: 'x' }, room: { room: 'K7M' }, saveSource: 'shared', saveGamePath: 'C:\share\save\careerSavegame.xml' };
+    const out = farmForBackup(tied);
+    ['shareDir', 'mpMemberId', 'mpOwnSavePath', 'ftp', 'room', 'saveSource', 'saveGamePath'].forEach(k => assert.ok(!(k in out), k));
+    assert.strictEqual(out.name, farm.name);
+    const local = farmForBackup({ ...farm, saveSource: 'local', saveGamePath: 'C:\game\careerSavegame.xml' });
+    assert.strictEqual(local.saveGamePath, 'C:\game\careerSavegame.xml', 'a save of this computer stays');
+});
+
+test('backup: a file that is not a farm is refused', () => {
+    assert.ok(backupFarmLooksRight({ name: 'A', fields: [] }));
+    assert.ok(!backupFarmLooksRight({ name: 'A', fields: 'oops' }));
+    assert.ok(!backupFarmLooksRight({ name: 'A', fields: [null] }));
+    assert.ok(!backupFarmLooksRight([]));
+    assert.ok(!backupFarmLooksRight({ name: 5 }));
+});

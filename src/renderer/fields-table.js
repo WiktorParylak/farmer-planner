@@ -538,6 +538,22 @@ function stateCellHtml(field, idx, isPastSeason, stateDisplay, month) {
 // nitrogen and the fertilization plan, feed use, cuts, work, and what grew
 // there in past seasons. Opened from the field number in the table.
 let fieldModalIdx = null;
+let fieldModalNumber = null;   // the open field's number, to find it again if the list changes
+
+// After a change from outside (auto-sync, Link, another player) the open field
+// window shows the farm as it is now, still on the same field.
+function refreshOpenFieldModal() {
+    const modal = document.getElementById('field-modal');
+    if (fieldModalIdx === null || !modal || modal.style.display !== 'flex') return;
+    const farm = getCurrentFarm();
+    const fields = (farm && farm.fields) || [];
+    if (!fields[fieldModalIdx] || String(fields[fieldModalIdx].number) !== String(fieldModalNumber)) {
+        const idx = fields.findIndex(f => String(f.number) === String(fieldModalNumber));
+        if (idx < 0) { closeModal(modal); fieldModalIdx = null; return; }
+        fieldModalIdx = idx;
+    }
+    rerenderKeepingFocus(renderFieldModal, modal.querySelector('.modal-content'));
+}
 // One-shot status line under the soil section after "Load from the game".
 let fieldViewSoilMsg = '';
 
@@ -821,6 +837,7 @@ async function changeFieldNumberFromView(idx, value) {
     const live = getCurrentFarm();
     const before = JSON.parse(JSON.stringify(live.fields));
     live.fields[idx].number = to;
+    if (idx === fieldModalIdx) fieldModalNumber = to;
     migrateFieldKeys(live, before, live.fields);
     saveFarmData(live);
     refresh();
@@ -829,6 +846,8 @@ async function changeFieldNumberFromView(idx, value) {
 window.openFieldModal = function (idx, tab) {
     markFieldViewKnown();
     fieldModalIdx = idx;
+    const openFarm = getCurrentFarm();
+    fieldModalNumber = openFarm && openFarm.fields[idx] ? openFarm.fields[idx].number : null;
     fieldViewTab = tab || 'crop';
     renderFieldModal();
     const modal = document.getElementById('field-modal');
@@ -852,8 +871,9 @@ window.openFieldModal = function (idx, tab) {
         const farm = getCurrentFarm();
         const field = farm && (farm.fields || [])[fieldModalIdx];
         if (!field) return;
-        if (await handleRotationFieldViewChange(el, farm, field)) {
-            saveFarmData(farm);
+        const rotated = await handleRotationFieldViewChange(el, farm, field);
+        if (rotated) {
+            saveFarmData(rotated);
             rerenderKeepingFocus(renderFieldModal, modal.querySelector('.modal-content'));
         } else if (el.classList.contains('field-view-number')) {
             changeFieldNumberFromView(fieldModalIdx, el.value);
@@ -3024,6 +3044,21 @@ function setEditModeUi(on) {
 
 // Leaves edit mode without saving. Asks first when something was changed.
 // Resolves false if the user chose to keep editing.
+// Closing the app with unsaved changes in Edit (the title bar's ×, Alt+F4):
+// asked first, like leaving Edit any other way.
+let editClosingApp = false;
+window.addEventListener('beforeunload', e => {
+    if (editClosingApp || !isEditMode) return;
+    const farm = getCurrentFarm();
+    if (!farm || editSnapshot === null || editTableSnapshot(farm) === editSnapshot) return;
+    e.returnValue = false;
+    setTimeout(async () => {
+        if (!(await discardEditsIfConfirmed())) return;
+        editClosingApp = true;
+        ipcRenderer.send('window-close');
+    }, 0);
+});
+
 async function discardEditsIfConfirmed() {
     if (!isEditMode) return true;
     const farm = getCurrentFarm();
