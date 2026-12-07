@@ -6015,6 +6015,7 @@ window.renderSeasonView = function () {
     if (editSeasonBtn) editSeasonBtn.style.display = displayStyle;
     if (loadFieldsBtn) loadFieldsBtn.hidden = isPastSeason || isEditMode || !farm.saveGamePath;
     if (newSeasonBtn) newSeasonBtn.style.display = isEditMode ? 'none' : displayStyle;
+    refreshUndoSeasonButton(farm);
 
     renderTodayPanel();
 
@@ -6402,8 +6403,17 @@ async function runNewSeason({ intro = '' } = {}) {
             renderSeasonView();
 
             const done = s => s.replace(/\{c\}/g, currentSeasonNum).replace(/\{n\}/g, farm.currentSeason);
-            await showNotice(done(t('newSeasonDoneTitle')), done(t('newSeasonDone'))
-                + (rotationFilled.length ? '\n\n' + t('rotNewSeasonDone').replace('{list}', rotationFilledList(rotationFilled)) : ''));
+            const answer = await showDialog({
+                title: done(t('newSeasonDoneTitle')),
+                body: done(t('newSeasonDone'))
+                    + (rotationFilled.length ? '\n\n' + t('rotNewSeasonDone').replace('{list}', rotationFilledList(rotationFilled)) : '')
+                    + '\n\n' + done(t('newSeasonUndoLater')),
+                confirmText: t('seasonModalOk'),
+                extraText: t('undoNewSeasonShort'),
+                extraQuiet: true,
+                icon: 'fa-circle-check'
+            });
+            if (answer === 'extra') await undoLastNewSeason();
         } catch (err) {
             console.error(err);
             // The farm wasn't saved: the files go back to how they were.
@@ -6432,11 +6442,22 @@ function readUndoSeason(farm) {
 }
 
 function refreshUndoSeasonButton(farm) {
-    const btn = document.getElementById('undo-season-btn');
-    if (!btn) return;
     const undo = readUndoSeason(farm);
-    btn.hidden = !undo;
-    if (undo) btn.textContent = t('undoNewSeason').replace('{n}', undo.season + 1).replace('{c}', undo.season);
+    const btn = document.getElementById('undo-season-btn');
+    if (btn) {
+        btn.hidden = !undo;
+        if (undo) btn.textContent = t('undoNewSeason').replace('{n}', undo.season + 1).replace('{c}', undo.season);
+    }
+    // Next to New season, while the season just started can still be taken back.
+    const head = document.getElementById('undo-season-header-btn');
+    if (head) {
+        head.hidden = !undo || isEditMode || viewedSeason !== (parseInt(farm.currentSeason, 10) || 1);
+        if (undo) {
+            const label = t('undoNewSeasonHint').replace(/{n}/g, undo.season + 1).replace(/{c}/g, undo.season);
+            head.setAttribute('aria-label', label);
+            head.title = label;
+        }
+    }
 }
 
 // Takes the last new season back: fields, fertilization plans and the season
@@ -6492,6 +6513,8 @@ async function undoLastNewSeason() {
 
 const undoSeasonBtn = document.getElementById('undo-season-btn');
 if (undoSeasonBtn) undoSeasonBtn.addEventListener('click', () => undoLastNewSeason());
+const undoSeasonHeaderBtn = document.getElementById('undo-season-header-btn');
+if (undoSeasonHeaderBtn) undoSeasonHeaderBtn.addEventListener('click', () => undoLastNewSeason());
 
 // Time for a new season (seasonEndInfo, today.js) — offer it,
 // once per season (farm.seasonHintSeason). The first sync only notes the year

@@ -20,6 +20,7 @@ Polska wersja listy zmian, pokazywana w aplikacji w oknie „Co nowego”. Wersj
 - **Pierwsze uruchomienie**: zamiast listy wszystkich rozdziałów samouczka okno powitalne mówi w trzech krokach, czego planer potrzebuje (dodaj farmę z zapisem gry, wczytaj pola, ustaw uprawy), i proponuje samouczek albo start na własną rękę. Samouczek zostaje pod zębatką na ekranie startowym, a pytanie o Discorda czeka, aż wrócisz z farmy na listę farm.
 - **Kiedy gra ostatnio zapisała**, pod nazwą farmy: planer jest tak aktualny jak ostatni zapis albo autozapis gry. Farma bez zapisu ma tam *Podłącz zapis gry*.
 - **Skróty i ukryte kliknięcia** w ustawieniach aplikacji: Ctrl+F, Ctrl+Z, Alt+←, prawy klik na chipie N i na plakietkach, Shift/Ctrl+klik w trybie edycji i przesuwanie upraw na osi czasu.
+- **Eksport planu do CSV**: przycisk pod tabelą planu zapisuje oglądany sezon jako plik arkusza — pole, nazwa, powierzchnia, uprawa, miesiąc siewu, stan, następna praca i międzyplon — który Excel, LibreOffice i Arkusze Google otwierają bez ustawiania (po polsku i niemiecku ze średnikiem i przecinkiem dziesiętnym).
 
 **Zmiany**
 - **Ustawienia farmy zapisują się od razu**, jak okno pola: zamiast *Zapisz i importuj* jest tylko *Zamknij*, a linia na dole mówi *Zapisano*. Wybrany folder upraw lub zwierząt jest wczytywany od razu, a zapis gry ponownie tylko po zmianie ścieżki albo farmy.
@@ -39,6 +40,7 @@ Polska wersja listy zmian, pokazywana w aplikacji w oknie „Co nowego”. Wersj
 - **Panele czytające zapis** (finanse, zwierzęta, pasza, magazyny, podsumowanie sezonu) na farmie bez zapisu i bez danych mówią to i jednym kliknięciem prowadzą do podłączenia zapisu.
 - **Czytelniejsze nazwy**: *Powierzchnia (ha)*, *Siew* i *Następna uprawa* w planie, *Wczytaj kopię farmy*, *Gra wieloosobowa* na ekranie startowym, *Moje farmy* (było *Wyjście*, co brzmiało jak zamknięcie aplikacji), *Pobierz z zapisu gry* w ścieżkach technologicznych. Zakładki ustawień farmy i *Sezon* mają podpowiedzi, kliknięcie w dowolne miejsce wiersza pola otwiera pole, a kółko myszy nie zmienia już przypadkiem roku.
 - **Samouczek** mówi, że ćwiczy się na farmie demo, którą na końcu usuwa.
+- **Cofnięcie nowego sezonu** nie jest już schowane w ustawieniach farmy: okno po rozpoczęciu sezonu ma *Cofnij*, a strzałka obok *Nowy sezon* cofa go aż do następnego sezonu (najpierw pyta).
 
 **Poprawki**
 - **Planer hodowli: nie dało się odznaczyć *Licz sprzedaż najwyżej po cenie kupna***: po zaznaczeniu pole wracało zaznaczone po każdym kliknięciu (i po ponownym uruchomieniu). Zwinięte sekcje *Przychody i koszty na sztukę* oraz *Skąd te liczby* miały ten sam problem z pozostaniem zamkniętymi.

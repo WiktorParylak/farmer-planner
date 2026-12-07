@@ -62,6 +62,10 @@ const VIEWS = {
     'panel-link-save': `document.querySelector('.sidebar-item[data-view="storage"]').click(); document.getElementById('hub-panel-body').innerHTML = linkSaveCtaHtml()`,
     // The farm settings' list of the game's saves (a save in the test game folder).
     'settings-save-list': `FT.fakeSave(); document.getElementById('settings-btn').click()`,
+    // The arrow next to New season (shown as after a new season; no files written).
+    'plan-undo-season': `(() => { const b = document.getElementById('undo-season-header-btn'); b.hidden = false; const l = t('undoNewSeasonHint').replace(/{n}/g, 3).replace(/{c}/g, 2); b.title = l; b.setAttribute('aria-label', l); b.scrollIntoView({ block: 'nearest' }); })()`,
+    'plan-footer-csv': `document.getElementById('export-csv-btn').scrollIntoView({ block: 'end' })`,
+    'new-season-done': `(() => { const d = s => s.replace(/{c}/g, 2).replace(/{n}/g, 3); showDialog({ title: d(t('newSeasonDoneTitle')), body: d(t('newSeasonDone')) + '\\n\\n' + d(t('newSeasonUndoLater')), confirmText: t('seasonModalOk'), extraText: t('undoNewSeasonShort'), extraQuiet: true, icon: 'fa-circle-check' }); })()`,
     'first-start-welcome': `exitBtn.click(); setTimeout(() => showFirstStartWelcome(), 100)`,
     'app-settings-shortcuts': `exitBtn.click(); setTimeout(() => { document.getElementById('app-settings-btn').click(); document.querySelector('#app-settings-modal .shortcut-list').scrollIntoView({ block: 'center' }); }, 100)`,
     'season-summary': `document.querySelector('.sidebar-item[data-view="seasonsummary"]').click()`,

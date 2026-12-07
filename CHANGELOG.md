@@ -20,6 +20,7 @@ All notable changes to Farmer Planner. Installers for every version are on the [
 - **First start**: instead of the list of every tutorial chapter, a welcome window says what the planner needs in three steps (add a farm with its save, load the fields, set the crops) and offers the tutorial or starting alone. The tutorial stays under the gear on the start screen, and the question about Discord waits until you're back on the farm list with a farm.
 - **When the game last saved**, under the farm's name: the planner is only as fresh as the game's last save or autosave. A farm without a save shows *Link the game's save* there instead.
 - **Shortcuts and hidden clicks** in the app settings: Ctrl+F, Ctrl+Z, Alt+←, right-clicks on the N chip and on badges, Shift/Ctrl+click in Edit, and moving crops on the timeline.
+- **Export the plan to CSV**: a button under the plan table saves the viewed season as a spreadsheet file — field, name, area, crop, sowing month, state, next job and catch crop — that Excel, LibreOffice and Google Sheets open as it is (in Polish and German with `;` and a decimal comma).
 
 **Changed**
 - **Farm settings save as you change them**, like the field window: there's no *Save & import* any more, only *Close*, and a line at the bottom says *Saved*. Picking a crop or animal folder reads it at once, and the game save is read again only when its path or farm changes.
@@ -39,6 +40,7 @@ All notable changes to Farmer Planner. Installers for every version are on the [
 - **Panels that read the save** (finance, livestock, feed, storage, season summary) on a farm without one and with nothing to show say so and link the save in one click.
 - **Clearer names**: *Area (ha)*, *Sowing* and *Next crop* in the plan, *Import farm backup*, *Multiplayer* on the start screen, *My farms* (it was *Exit*, which sounded like closing the app), *Take from a save* in tramlines. The farm settings' tabs and *Season* explain themselves on hover, a click anywhere on a field's row opens the field, and the mouse wheel no longer changes the year by accident.
 - **Tutorial**: says it practises on a demo farm that it removes at the end.
+- **Undo a new season** is no longer hidden in the farm settings: the window after a new season has *Undo*, and an arrow next to *New season* takes it back until the next season (it asks first).
 
 **Fixed**
 - **Breeding planner: *Count the sale at most at the buy price* couldn't be unticked**: once ticked, the box came back ticked after every click (and after a restart). The folded *Income and costs a head* and *Where the numbers come from* sections had the same trouble staying closed.

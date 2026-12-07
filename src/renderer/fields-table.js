@@ -2196,6 +2196,8 @@ function renderFieldsTable(fields) {
             farmlandSumEl.textContent = t('farmlandTotal').replace('{ha}', plotsHa.toFixed(2)).replace('{n}', owned.length);
         }
     }
+    const csvBtn = document.getElementById('export-csv-btn');
+    if (csvBtn) csvBtn.hidden = !(fields && fields.length);
 }
 
 // The sowing months to pick from: the crop's own, or with no crop yet every
@@ -3066,6 +3068,8 @@ function setEditModeUi(on) {
     if (loadBtn && on) loadBtn.hidden = true;
     // Starting a new season mid-edit would throw the edits away.
     if (newSeasonBtn) newSeasonBtn.style.display = on ? 'none' : '';
+    const undoSeasonHead = document.getElementById('undo-season-header-btn');
+    if (undoSeasonHead && on) undoSeasonHead.hidden = true;
     // Edit lists every field, so the search steps aside until it's done.
     const searchWrap = document.getElementById('fields-search-wrap');
     if (searchWrap) searchWrap.hidden = on;
@@ -3172,3 +3176,72 @@ if (cancelEditBtn) cancelEditBtn.addEventListener('click', () => { discardEditsI
 if (fieldsBody) fieldsBody.addEventListener('input', e => {
     if (e.target.classList && e.target.classList.contains('field-number')) e.target.classList.remove('is-invalid');
 });
+
+// --- The plan as a CSV file (for a spreadsheet or to print) ---------------
+// The viewed season's fields by number. Polish and German spreadsheets read
+// ';' with a decimal comma; English ones ',' with a point. A BOM keeps the
+// letters right in Excel, and a cell that starts like a formula (= + - @)
+// gets a ' so a field name can't run as one.
+function fieldsCsv(farm, seasonNum) {
+    const fields = loadSeasonFields(farm, seasonNum);
+    const isCurrent = seasonNum >= ((farm && farm.currentSeason) || 1);
+    const sep = currentLang === 'en' ? ',' : ';';
+    const num = v => {
+        const n = parseFloat(v);
+        if (isNaN(n)) return '';
+        const s = n.toFixed(2);
+        return sep === ';' ? s.replace('.', ',') : s;
+    };
+    const cell = v => {
+        let s = String(v == null ? '' : v);
+        if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
+        return /["\r\n]/.test(s) || s.includes(sep) ? '"' + s.replace(/"/g, '""') + '"' : s;
+    };
+    const order = f => { const n = parseInt(f.field.number, 10); return isNaN(n) ? Infinity : n; };
+    const rows = fields.map((field, idx) => ({ field, idx }))
+        .sort((a, b) => order(a) - order(b) || String(a.field.number || '').localeCompare(String(b.field.number || '')));
+    const head = [t('thFieldNo'), t('fieldName'), t('thFieldHa'), t('thCrop'), t('thSowingMth'), t('thState'), t('thPlanNext'), t('thCatchCrop'), t('csvCatchSowing')];
+    const lines = [head.map(cell).join(sep)];
+    rows.forEach(({ field, idx }) => {
+        let job = '';
+        if (isCurrent && field.crop && !isCutCrop(field.crop)) {
+            const { next } = nextWorkStep(field, idx, farm);
+            if (next) job = workStepLabel(field, next);
+        }
+        lines.push([
+            (field.number || '').toString().trim(),
+            fieldNameOf(farm, field.number),
+            num(field.area),
+            field.crop ? translateCropName(field.crop) : '',
+            field.crop && field.sowingMonth ? translateMonth(field.sowingMonth) : '',
+            field.crop ? t(field.state === 'Planted' ? 'planted' : 'toPlant') : '',
+            job,
+            field.catchCrop ? translateCropName(field.catchCrop) : '',
+            field.catchCrop && field.catchSowingMonth ? translateMonth(field.catchSowingMonth) : ''
+        ].map(cell).join(sep));
+    });
+    return '\uFEFF' + lines.join('\r\n') + '\r\n';
+}
+
+async function exportFieldsCsv() {
+    const farm = getCurrentFarm();
+    if (!farm) return;
+    const season = viewedSeason || farm.currentSeason || 1;
+    const safeName = (farm.name || 'farm').replace(/[/\\?%*:|"<>]/g, '-');
+    const result = await ipcRenderer.invoke('show-save-dialog', {
+        title: t('exportCsv'),
+        defaultPath: `${safeName} - ${t('season')} ${season}.csv`,
+        filters: [{ name: 'CSV', extensions: ['csv'] }]
+    });
+    if (result.canceled || !result.filePath) return;
+    try {
+        fs.writeFileSync(result.filePath, fieldsCsv(farm, season), 'utf-8');
+        showAutoSyncToast(t('exportCsvDone').replace('{file}', path.basename(result.filePath)), 4000);
+    } catch (err) {
+        console.warn('CSV export failed', err);
+        showNotice(t('noticeErrorTitle'), t('exportCsvError'), true);
+    }
+}
+
+const exportCsvBtn = document.getElementById('export-csv-btn');
+if (exportCsvBtn) exportCsvBtn.addEventListener('click', () => exportFieldsCsv());

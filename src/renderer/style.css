@@ -15079,3 +15079,53 @@ details[open]:not(.gen-need) > summary:not(:has([class*="chevron"]))::before {
   font-size: var(--fs-xs);
   text-align: center;
 }
+
+/* Takes back the season just started: a quiet square next to New season. */
+.main-table-header-btns > .undo-season-header-btn {
+  justify-content: center;
+  min-width: 40px;
+  padding-left: 10px;
+  padding-right: 10px;
+  background-color: transparent;
+  border-color: var(--color-border-strong);
+  color: var(--color-ink-soft);
+}
+
+.main-table-header-btns > .undo-season-header-btn:hover {
+  background-color: var(--color-surface-alt);
+  border-color: var(--color-ink-soft);
+  color: var(--color-ink);
+  box-shadow: none;
+  transform: none;
+}
+
+/* The plan as a spreadsheet file, last in the table's footer. */
+.export-csv-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: 12px;
+  padding: 4px 12px;
+  font-family: var(--font-body);
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  color: var(--color-ink-soft);
+  background: transparent;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-pill, 999px);
+  cursor: pointer;
+}
+
+.export-csv-btn:hover {
+  color: var(--color-ink);
+  background-color: var(--color-surface-alt);
+}
+
+.export-csv-btn:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.export-csv-btn[hidden] {
+  display: none;
+}
