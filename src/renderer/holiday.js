@@ -217,7 +217,9 @@ function holidaySnowUpdate() {
 
 // ---- Switching ----------------------------------------------------------------
 
-function applyHoliday() {
+// fromTimer: the minute tick, which runs the extras only when the period or
+// the day changed (the year review reads every farm to draw its buttons).
+function applyHoliday(fromTimer) {
     const period = holidayIsOn() ? holidayCurrentPeriod() : null;
     const root = document.documentElement;
     if (period) {
@@ -229,7 +231,11 @@ function applyHoliday() {
     const changed = HOLIDAY.applied !== period;
     HOLIDAY.applied = period;
     holidaySnowUpdate();
-    holidayExtrasUpdate(period);
+    const day = holidayNow().toDateString();
+    if (fromTimer !== true || changed || HOLIDAY.extrasDay !== day) {
+        HOLIDAY.extrasDay = day;
+        holidayExtrasUpdate(period);
+    }
     if (changed && typeof updateDiscordPresence === 'function') updateDiscordPresence();
     // The plan's timeline has a tree over December while it's on.
     if (changed && currentFarmId && plannerView && plannerView.style.display !== 'none' && !isEditMode) renderSeasonView();
@@ -295,7 +301,7 @@ function holidaySetPreview(on, isoDate) {
         applyHoliday();
     }));
     // Crossing into or out of the period (or Christmas into New Year) while open.
-    HOLIDAY.timer = setInterval(applyHoliday, 60 * 1000);
+    HOLIDAY.timer = setInterval(() => applyHoliday(true), 60 * 1000);
     document.addEventListener('DOMContentLoaded', () => {
         // Run from the code only: FP_HOLIDAY=12-15 (or 12-31T23:58, 01-01, or 1 for
         // today) starts with the developer preview on, at that date.

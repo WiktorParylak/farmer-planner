@@ -32,3 +32,10 @@ FS25_CropDependentRolling/
 
 # Installer build cache (downloaded fonts, generated XAML, the compiled uninstaller)
 build-cache/
+
+# Loose files in the repo folder (mods, editor temp files, promo images)
+*.zip
+*.tmp
+~*
+promo-*.png
+Assets/*.vectorcraft

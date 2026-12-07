@@ -538,6 +538,22 @@ function stateCellHtml(field, idx, isPastSeason, stateDisplay, month) {
 // nitrogen and the fertilization plan, feed use, cuts, work, and what grew
 // there in past seasons. Opened from the field number in the table.
 let fieldModalIdx = null;
+let fieldModalNumber = null;   // the open field's number, to find it again if the list changes
+
+// After a change from outside (auto-sync, Link, another player) the open field
+// window shows the farm as it is now, still on the same field.
+function refreshOpenFieldModal() {
+    const modal = document.getElementById('field-modal');
+    if (fieldModalIdx === null || !modal || modal.style.display !== 'flex') return;
+    const farm = getCurrentFarm();
+    const fields = (farm && farm.fields) || [];
+    if (!fields[fieldModalIdx] || String(fields[fieldModalIdx].number) !== String(fieldModalNumber)) {
+        const idx = fields.findIndex(f => String(f.number) === String(fieldModalNumber));
+        if (idx < 0) { closeModal(modal); fieldModalIdx = null; return; }
+        fieldModalIdx = idx;
+    }
+    rerenderKeepingFocus(renderFieldModal, modal.querySelector('.modal-content'));
+}
 // One-shot status line under the soil section after "Load from the game".
 let fieldViewSoilMsg = '';
 
@@ -637,6 +653,8 @@ function renderFieldModal() {
         ${field.catchCrop ? sel('field-view-catch-sow', t('thSowingMth'), generateMonthOptionsHtml(field.catchCrop, field.catchSowingMonth)) : ''}
     </div>`);
     tabs.crop += section(t('rotTitle'), rotationFieldViewHtml(farm, field));
+    const rcr = fieldRcrHtml(field);
+    if (rcr) tabs.crop += section(t('rcrTitle'), rcr);
 
     // Soil (editable — same data as the Field soil type view).
     const mix = (rates.fieldSoil && rates.fieldSoil[soilKey]) || {};
@@ -688,6 +706,7 @@ function renderFieldModal() {
                 <span class="fertplan-input-wrap"><input type="number" min="0" step="5" class="field-view-fert" data-key="orgN" value="${d.orgRate > 0 ? d.orgRate : ''}" placeholder="0"><span class="supply-unit">${kgN}</span></span>
             </label>
             ${fertOrgVolHtml(d, fmt)}
+            ${fertLegumeHtml(d, fmt)}
             <p class="details-category field-view-fert-result"><span>${t('fertPlanColMineralN')}</span><span class="details-category-value">${status}</span></p>
             <label class="fertplan-field fertplan-checkbox-field">
                 <span>${t('fertPlanManureApplied')}</span>
@@ -747,6 +766,31 @@ function renderFieldModal() {
         + Object.keys(tabs).map(id => `<div class="field-view-pane" data-pane="${id}" role="tabpanel"${fieldViewTab === id ? '' : ' hidden'}>${tabs[id]}</div>`).join('');
 }
 
+// Realistic Crop Rotation: what the mod knows about the field in the game — its
+// last crops, outbreaks the game shows and diseases left in the soil. '' without the mod.
+function fieldRcrHtml(field) {
+    const data = rcrFieldData(field).filter(d => d.rot || d.disease);
+    if (!data.length) return '';
+    const pct = v => Math.round(v * 100) + ' %';
+    const treat = g => {
+        const tr = (RCR_DATA.config.groups[g] || {}).treatment || 'NONE';
+        return tr === 'NONE' ? t('rcrTreatNone') : t('rcrTreat_' + tr);
+    };
+    return data.map(d => {
+        const vis = rcrVisibleDisease(RCR_DATA.config, d.disease);
+        return [
+            data.length > 1 ? `<div class="hub-panel-subtitle">${escapeHtml(t('rcrFieldHead').replace('{id}', d.id))}</div>` : '',
+            `<div class="rcr-field-row"><span class="rcr-field-label">${t('rcrHistory')}</span><div class="rcr-crops">${(d.rot && rcrChainHtml(d.rot)) || '–'}</div></div>`,
+            vis.infections.length
+                ? `<ul class="rotation-warnings">${vis.infections.map(i => `<li class="is-${i.severity >= 0.6 ? 'red' : 'yellow'}">${escapeHtml(t('rcrInfection').replace('{disease}', rcrDiseaseName(i.name)).replace('{pct}', pct(i.severity)).replace('{treat}', treat(i.name)))}</li>`).join('')}</ul>`
+                : `<p class="settings-hint">${t('rcrNoInfection')}</p>`,
+            vis.reservoir.length
+                ? `<div class="rcr-field-row"><span class="rcr-field-label">${t('rcrSoilRisk')}</span><div class="rcr-chips">${vis.reservoir.map(r => `<span class="rcr-chip is-soil"><i class="fa-solid fa-mound" aria-hidden="true"></i> ${escapeHtml(rcrDiseaseName(r.name))} ${pct(r.load)}</span>`).join('')}</div></div>`
+                : ''
+        ].join('');
+    }).join('') + `<p class="settings-hint">${t('rcrHint')}</p>`;
+}
+
 // Number, name, area and lease: above the tabs, saved as soon as they change.
 function fieldViewIdentityHtml(farm, field, num, name) {
     const shared = (farm.fields || []).filter(f => (f.number || '').toString().trim() === num).length > 1;
@@ -793,6 +837,7 @@ async function changeFieldNumberFromView(idx, value) {
     const live = getCurrentFarm();
     const before = JSON.parse(JSON.stringify(live.fields));
     live.fields[idx].number = to;
+    if (idx === fieldModalIdx) fieldModalNumber = to;
     migrateFieldKeys(live, before, live.fields);
     saveFarmData(live);
     refresh();
@@ -801,6 +846,8 @@ async function changeFieldNumberFromView(idx, value) {
 window.openFieldModal = function (idx, tab) {
     markFieldViewKnown();
     fieldModalIdx = idx;
+    const openFarm = getCurrentFarm();
+    fieldModalNumber = openFarm && openFarm.fields[idx] ? openFarm.fields[idx].number : null;
     fieldViewTab = tab || 'crop';
     renderFieldModal();
     const modal = document.getElementById('field-modal');
@@ -824,8 +871,9 @@ window.openFieldModal = function (idx, tab) {
         const farm = getCurrentFarm();
         const field = farm && (farm.fields || [])[fieldModalIdx];
         if (!field) return;
-        if (await handleRotationFieldViewChange(el, farm, field)) {
-            saveFarmData(farm);
+        const rotated = await handleRotationFieldViewChange(el, farm, field);
+        if (rotated) {
+            saveFarmData(rotated);
             rerenderKeepingFocus(renderFieldModal, modal.querySelector('.modal-content'));
         } else if (el.classList.contains('field-view-number')) {
             changeFieldNumberFromView(fieldModalIdx, el.value);
@@ -1251,9 +1299,9 @@ function renderWorkModal() {
     listEl.innerHTML += workListItemsHtml(field, list, (w, i) => `<li class="work-item${w.done ? ' is-done' : ''}">
         <label><input type="checkbox" class="work-check" data-i="${i}" ${w.done ? 'checked' : ''}> ${escapeHtml(workStepLabel(field, w))}${workStepTagHtml(field, w)}</label>
         <span class="work-item-btns">
-            <button type="button" class="work-move" data-i="${i}" data-dir="-1" ${i ? '' : 'disabled'} aria-label="${t('workUp')}"><i class="fa-solid fa-arrow-up" aria-hidden="true"></i></button>
-            <button type="button" class="work-move" data-i="${i}" data-dir="1" ${i < list.length - 1 ? '' : 'disabled'} aria-label="${t('workDown')}"><i class="fa-solid fa-arrow-down" aria-hidden="true"></i></button>
-            <button type="button" class="work-remove" data-i="${i}" aria-label="${t('workRemove')}"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+            <button type="button" class="feed-ration-tool work-move" data-i="${i}" data-dir="-1" ${i ? '' : 'disabled'} title="${t('workUp')}" aria-label="${t('workUp')}"><i class="fa-solid fa-arrow-up" aria-hidden="true"></i></button>
+            <button type="button" class="feed-ration-tool work-move" data-i="${i}" data-dir="1" ${i < list.length - 1 ? '' : 'disabled'} title="${t('workDown')}" aria-label="${t('workDown')}"><i class="fa-solid fa-arrow-down" aria-hidden="true"></i></button>
+            <button type="button" class="feed-ration-tool feed-ration-tool--danger work-remove" data-i="${i}" title="${t('workRemove')}" aria-label="${t('workRemove')}"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
         </span></li>`);
     // With a catch crop a new step goes in the part picked for it.
     const options = (part, steps) => steps.map(s => `<option value="${part}:${s}">${escapeHtml(workStepLabel(field, { step: s }))}</option>`).join('');
@@ -1670,7 +1718,17 @@ if (fieldsBody) fieldsBody.addEventListener('click', async e => {
         return;
     }
     const btn = e.target.closest('.state-toggle, .rolling-toggle, .lime-toggle, .weeds-toggle');
-    if (!btn || isEditMode) return;
+    if (!btn) {
+        // Anywhere else on a row (not a control, not selecting text) opens the
+        // field, as its number does.
+        if (isEditMode || tut.active || e.target.closest('button, a, input, select, textarea, label, [role="button"], [contenteditable]')) return;
+        if (String(window.getSelection ? window.getSelection() : '').trim()) return;
+        const row = e.target.closest('tr');
+        const open = row && row.querySelector('.field-open');
+        if (open) openFieldModal(parseInt(open.dataset.idx, 10));
+        return;
+    }
+    if (isEditMode) return;
     const allFarms = getAllFarms();
     const farm = allFarms.find(f => f.id === currentFarmId);
     const idx = parseInt(btn.dataset.idx, 10);
@@ -1947,6 +2005,31 @@ function markFieldViewKnown() {
     document.querySelectorAll('.field-open.has-callout').forEach(el => el.classList.remove('has-callout'));
 }
 
+// A past season's fields that gave nothing in it and went on to the next one:
+// greyed rows under the season's crops (not in its totals). An archive from
+// before they were kept says only that they went on.
+function carriedOverRowsHtml(farm, month) {
+    const archive = loadSeasonArchive(farm, viewedSeason);
+    if (!archive) return '';
+    const next = viewedSeason + 1;
+    const head = text => `<tr class="fields-carried-head"><td colspan="7">${escapeHtml(text)}</td></tr>`;
+    if (!Array.isArray(archive.carriedOver)) return head(t('seasonCarriedOld').replace('{n}', next));
+    const rows = sortFieldsForDisplay(archive.carriedOver, month).filter(f => fieldMatchesSearch(f, farm));
+    if (!rows.length) return '';
+    return head(t('seasonCarriedHead').replace('{n}', next)) + rows.map(field => {
+        const parts = String(field.number || '').split('-').map(n => n.trim()).filter(Boolean);
+        const chips = (parts.length ? parts : [field.number || '–']).map(n => `<span class="field-number-chip">${escapeHtml(String(n))}</span>`).join('<span class="field-number-sep">–</span>');
+        const name = fieldNameOf(farm, (field.number || '').toString().trim());
+        return `<tr class="field-carried-row">
+            <td class="field-number-cell"><span class="field-number-chips">${chips}</span>${name ? `<span class="field-name">${escapeHtml(name)}</span>` : ''}</td>
+            <td>${parseFloat(field.area || 0).toFixed(2)} ha</td>
+            <td class="crop-cell">${escapeHtml(translateCropName(field.crop))}</td>
+            <td>${field.sowingMonth ? translateMonth(field.sowingMonth) : '-'}</td>
+            <td colspan="3"><span class="field-carried-note">${escapeHtml(t('seasonCarriedTo').replace('{n}', next))}</span></td>
+        </tr>`;
+    }).join('');
+}
+
 function renderFieldsTable(fields) {
     updateFieldsSortHeaders();
     if (!fieldsBody) return;
@@ -1986,8 +2069,11 @@ function renderFieldsTable(fields) {
             const isSplit = group && group.count > 1;
 
             const isRotationRepeat = !!(field.crop && prevCropMap[key] && prevCropMap[key].some(c => cropOrderKey(c) === cropOrderKey(field.crop)));
-            const rotationBadge = isRotationRepeat
-                ? ` <span class="badge badge--rotation-warn" title="${t('rotationWarning')}"><i class="fa-solid fa-rotate" aria-hidden="true"></i></span>`
+            // Realistic Crop Rotation: the game's own history of the field (this season only).
+            const modRotation = isPastSeason ? [] : rcrRotationWarnings(field, field.crop);
+            const rotationTitle = [isRotationRepeat ? t('rotationWarning') : '', ...modRotation.map(w => w.text)].filter(Boolean).join('\n');
+            const rotationBadge = rotationTitle
+                ? ` <span class="badge badge--rotation-warn" title="${escapeHtml(rotationTitle)}"><i class="fa-solid fa-rotate" aria-hidden="true"></i></span>`
                 : '';
             const grassAge = grasslandAge(field, seasonHistory, viewedSeason, grassLimit);
 
@@ -2083,10 +2169,12 @@ function renderFieldsTable(fields) {
             `;
         });
     }
+    if (isPastSeason) htmlString += carriedOverRowsHtml(farm, currentFarmMonth);
     const searching = !!fieldSearchQuery() && fields && fields.length > 0;
     if (searching && !shownCount) {
         htmlString = `<tr class="fields-search-empty"><td colspan="7">${escapeHtml(t('fieldsSearchNone'))}</td></tr>`;
     }
+    if (!isPastSeason && !isEditMode && !(fields && fields.length)) htmlString = fieldsEmptyStateHtml(farm, 7);
     fieldsBody.innerHTML = htmlString;
     renderFieldsTimeline(fields);
     renderBulkBar();
@@ -2108,6 +2196,8 @@ function renderFieldsTable(fields) {
             farmlandSumEl.textContent = t('farmlandTotal').replace('{ha}', plotsHa.toFixed(2)).replace('{n}', owned.length);
         }
     }
+    const csvBtn = document.getElementById('export-csv-btn');
+    if (csvBtn) csvBtn.hidden = !(fields && fields.length);
 }
 
 // The sowing months to pick from: the crop's own, or with no crop yet every
@@ -2268,39 +2358,39 @@ function buildFieldEditCard(field, opts) {
             <td colspan="7">
                 <div class="field-card">
                     <label class="field-card-select" title="${t('bulkSelectCard')}"><input type="checkbox" class="edit-bulk-check fp-check" aria-label="${t('bulkSelectCard')}"></label>
-                    <button type="button" class="delete-row-btn field-card-delete" onclick="deleteFieldRow(this)" title="${t('delete')}"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+                    <button type="button" class="delete-row-btn field-card-delete" data-click="field-delete" title="${t('delete')}" aria-label="${t('delete')}"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
                     <div class="field-card-row">
                         <div class="fc-cell fc-cell--num">
                             <span class="fc-label">${t('thFieldNo')}</span>
                             <span class="field-num-group">
-                                <input type="text" class="edit-input field-number" value="${field.number || ''}" placeholder="#" title="${t('combineNumbersHint')}">
-                                <button type="button" class="field-number-add-btn" onclick="appendFieldNumber(this)" title="${t('combineNumbersHint')}">+</button>
+                                <input aria-label="${t('thFieldNo')}" type="text" class="edit-input field-number" value="${field.number || ''}" placeholder="#" title="${t('combineNumbersHint')}">
+                                <button type="button" class="field-number-add-btn" data-click="field-append-number" title="${t('combineNumbersHint')}" aria-label="${t('combineNumbersHint')}">+</button>
                             </span>
                         </div>
                         <div class="fc-cell fc-cell--area">
                             <span class="fc-label">${t('thFieldHa')}</span>
-                            <input type="text" class="edit-input field-area" value="${field.area || ''}" data-orig="${escapeHtml(String(field.area || ''))}" placeholder="0.00">
+                            <input aria-label="${t('thFieldHa')}" type="text" class="edit-input field-area" value="${field.area || ''}" data-orig="${escapeHtml(String(field.area || ''))}" placeholder="0.00">
                         </div>
                     </div>
                     <div class="field-card-row field-card-row--grid">
                         <div class="fc-cell">
                             <span class="fc-label">${t('thCrop')}</span>
-                            <select class="edit-input field-crop" onchange="onCropChange(this)">${cropOptions}</select>
+                            <select aria-label="${t('thCrop')}" class="edit-input field-crop" data-change="field-crop">${cropOptions}</select>
                         </div>
                         <div class="fc-cell">
                             <span class="fc-label">${t('thSowingMth')}</span>
-                            <select class="edit-input field-sow" onchange="onSowChange(this)">${monthOptions}</select>
+                            <select aria-label="${t('thSowingMth')}" class="edit-input field-sow" data-change="field-sow">${monthOptions}</select>
                         </div>
                     </div>
                     <div class="fc-sow-pick">${sowPickChipsHtml(isNew ? '' : field.sowingMonth, field.crop)}</div>
                     <div class="field-card-row field-card-row--grid field-card-row--catch">
                         <div class="fc-cell">
                             <span class="fc-label" title="${t('catchCropHint')}">${t('thCatchCrop')}</span>
-                            <select class="edit-input field-catch-crop" onchange="onCatchCropChange(this)">${catchCropOptions}</select>
+                            <select aria-label="${t('thCatchCrop')}" class="edit-input field-catch-crop" data-change="field-catch-crop">${catchCropOptions}</select>
                         </div>
                         <div class="fc-cell fc-cell--catch-sow"${field.catchCrop ? '' : ' hidden'}>
                             <span class="fc-label">${t('thCatchSowingMth')}</span>
-                            <select class="edit-input field-catch-sow">${catchMonthOptions}</select>
+                            <select aria-label="${t('thCatchSowingMth')}" class="edit-input field-catch-sow">${catchMonthOptions}</select>
                         </div>
                         <div class="fc-cell">
                             <span class="fc-label">${t('leaseLabel')}</span>
@@ -2308,11 +2398,11 @@ function buildFieldEditCard(field, opts) {
                         </div>
                         <div class="fc-cell fc-cell--lease-detail"${lease ? '' : ' hidden'}>
                             <span class="fc-label">${t('leaseSeasons')}</span>
-                            <input type="number" min="1" max="50" step="1" class="edit-input field-lease-seasons" value="${lease ? lease.seasons || '' : ''}" placeholder="–">
+                            <input aria-label="${t('leaseSeasons')}" type="number" min="1" max="50" step="1" class="edit-input field-lease-seasons" value="${lease ? lease.seasons || '' : ''}" placeholder="–">
                         </div>
                         <div class="fc-cell fc-cell--lease-detail"${lease ? '' : ' hidden'}>
                             <span class="fc-label">${t('leaseThen')}</span>
-                            <select class="edit-input field-lease-then">
+                            <select aria-label="${t('leaseThen')}" class="edit-input field-lease-then">
                                 <option value="return" ${lease && lease.then === 'return' ? 'selected' : ''}>${t('leaseReturn')}</option>
                                 <option value="buy" ${lease && lease.then === 'buy' ? 'selected' : ''}>${t('leaseBuy')}</option>
                             </select>
@@ -2348,7 +2438,7 @@ function renderEditTableWithDropdowns(fields) {
 
     htmlString += `
         <tr class="add-field-tr">
-            <td colspan="7" class="add-row-trigger" onclick="addNewFieldRow()" title="${t('addRowSplitHint')}">
+            <td colspan="7" class="add-row-trigger" data-click="field-add-row" title="${t('addRowSplitHint')}">
                 ${t('addNewField')}
             </td>
         </tr>
@@ -2661,6 +2751,34 @@ if (restoreFieldsBtn) restoreFieldsBtn.addEventListener('click', () => restoreFi
 // summed for joined numbers like "12-13"); a row whose planned crop is what's
 // growing in the game is marked sown. A hand-typed area stays — it overrides.
 // The planned crop itself is never touched: planning is the point.
+// A farm with no fields yet (every new farm): what to do next, instead of an
+// empty table. With a save: load its fields; without: link one, or add by hand.
+function fieldsEmptyStateHtml(farm, colspan) {
+    const hasSave = !!(farm && farm.saveGamePath && fs.existsSync(farm.saveGamePath));
+    const btn = (action, icon, text, primary) => `<button type="button" class="settings-btn${primary ? ' save-btn' : ''}" data-empty-action="${action}"><i class="fa-solid ${icon}" aria-hidden="true"></i> ${escapeHtml(text)}</button>`;
+    return `<tr class="fields-empty-state"><td colspan="${colspan}"><div class="fields-empty">
+        <p class="fields-empty-title">${escapeHtml(t('fieldsEmptyTitle'))}</p>
+        <p class="fields-empty-text">${escapeHtml(t(hasSave ? 'fieldsEmptyWithSave' : 'fieldsEmptyNoSave'))}</p>
+        <div class="fields-empty-actions">
+            ${hasSave ? btn('load', 'fa-file-import', t('fieldsEmptyLoad'), true) : btn('settings', 'fa-link', t('fieldsEmptyLinkSave'), true)}
+            ${btn('edit', 'fa-pen', t('fieldsEmptyAddByHand'), false)}
+        </div>
+    </div></td></tr>`;
+}
+
+document.addEventListener('click', e => {
+    const btn = e.target.closest && e.target.closest('[data-empty-action]');
+    if (!btn) return;
+    const action = btn.dataset.emptyAction;
+    if (action === 'load') loadFieldsFromGame();
+    else if (action === 'edit') { const edit = document.getElementById('edit-season-btn'); if (edit) edit.click(); }
+    else if (action === 'settings') {
+        const open = document.getElementById('settings-btn');
+        if (open) open.click();
+        if (typeof showSettingsTab === 'function') showSettingsTab('save');
+    }
+});
+
 async function loadFieldsFromGame() {
     const allFarms = getAllFarms();
     const farm = allFarms.find(f => f.id === currentFarmId);
@@ -2950,6 +3068,8 @@ function setEditModeUi(on) {
     if (loadBtn && on) loadBtn.hidden = true;
     // Starting a new season mid-edit would throw the edits away.
     if (newSeasonBtn) newSeasonBtn.style.display = on ? 'none' : '';
+    const undoSeasonHead = document.getElementById('undo-season-header-btn');
+    if (undoSeasonHead && on) undoSeasonHead.hidden = true;
     // Edit lists every field, so the search steps aside until it's done.
     const searchWrap = document.getElementById('fields-search-wrap');
     if (searchWrap) searchWrap.hidden = on;
@@ -2967,6 +3087,21 @@ function setEditModeUi(on) {
 
 // Leaves edit mode without saving. Asks first when something was changed.
 // Resolves false if the user chose to keep editing.
+// Closing the app with unsaved changes in Edit (the title bar's ×, Alt+F4):
+// asked first, like leaving Edit any other way.
+let editClosingApp = false;
+window.addEventListener('beforeunload', e => {
+    if (editClosingApp || !isEditMode) return;
+    const farm = getCurrentFarm();
+    if (!farm || editSnapshot === null || editTableSnapshot(farm) === editSnapshot) return;
+    e.returnValue = false;
+    setTimeout(async () => {
+        if (!(await discardEditsIfConfirmed())) return;
+        editClosingApp = true;
+        ipcRenderer.send('window-close');
+    }, 0);
+});
+
 async function discardEditsIfConfirmed() {
     if (!isEditMode) return true;
     const farm = getCurrentFarm();
@@ -3041,3 +3176,72 @@ if (cancelEditBtn) cancelEditBtn.addEventListener('click', () => { discardEditsI
 if (fieldsBody) fieldsBody.addEventListener('input', e => {
     if (e.target.classList && e.target.classList.contains('field-number')) e.target.classList.remove('is-invalid');
 });
+
+// --- The plan as a CSV file (for a spreadsheet or to print) ---------------
+// The viewed season's fields by number. Polish and German spreadsheets read
+// ';' with a decimal comma; English ones ',' with a point. A BOM keeps the
+// letters right in Excel, and a cell that starts like a formula (= + - @)
+// gets a ' so a field name can't run as one.
+function fieldsCsv(farm, seasonNum) {
+    const fields = loadSeasonFields(farm, seasonNum);
+    const isCurrent = seasonNum >= ((farm && farm.currentSeason) || 1);
+    const sep = currentLang === 'en' ? ',' : ';';
+    const num = v => {
+        const n = parseFloat(v);
+        if (isNaN(n)) return '';
+        const s = n.toFixed(2);
+        return sep === ';' ? s.replace('.', ',') : s;
+    };
+    const cell = v => {
+        let s = String(v == null ? '' : v);
+        if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
+        return /["\r\n]/.test(s) || s.includes(sep) ? '"' + s.replace(/"/g, '""') + '"' : s;
+    };
+    const order = f => { const n = parseInt(f.field.number, 10); return isNaN(n) ? Infinity : n; };
+    const rows = fields.map((field, idx) => ({ field, idx }))
+        .sort((a, b) => order(a) - order(b) || String(a.field.number || '').localeCompare(String(b.field.number || '')));
+    const head = [t('thFieldNo'), t('fieldName'), t('thFieldHa'), t('thCrop'), t('thSowingMth'), t('thState'), t('thPlanNext'), t('thCatchCrop'), t('csvCatchSowing')];
+    const lines = [head.map(cell).join(sep)];
+    rows.forEach(({ field, idx }) => {
+        let job = '';
+        if (isCurrent && field.crop && !isCutCrop(field.crop)) {
+            const { next } = nextWorkStep(field, idx, farm);
+            if (next) job = workStepLabel(field, next);
+        }
+        lines.push([
+            (field.number || '').toString().trim(),
+            fieldNameOf(farm, field.number),
+            num(field.area),
+            field.crop ? translateCropName(field.crop) : '',
+            field.crop && field.sowingMonth ? translateMonth(field.sowingMonth) : '',
+            field.crop ? t(field.state === 'Planted' ? 'planted' : 'toPlant') : '',
+            job,
+            field.catchCrop ? translateCropName(field.catchCrop) : '',
+            field.catchCrop && field.catchSowingMonth ? translateMonth(field.catchSowingMonth) : ''
+        ].map(cell).join(sep));
+    });
+    return '\uFEFF' + lines.join('\r\n') + '\r\n';
+}
+
+async function exportFieldsCsv() {
+    const farm = getCurrentFarm();
+    if (!farm) return;
+    const season = viewedSeason || farm.currentSeason || 1;
+    const safeName = (farm.name || 'farm').replace(/[/\\?%*:|"<>]/g, '-');
+    const result = await ipcRenderer.invoke('show-save-dialog', {
+        title: t('exportCsv'),
+        defaultPath: `${safeName} - ${t('season')} ${season}.csv`,
+        filters: [{ name: 'CSV', extensions: ['csv'] }]
+    });
+    if (result.canceled || !result.filePath) return;
+    try {
+        fs.writeFileSync(result.filePath, fieldsCsv(farm, season), 'utf-8');
+        showAutoSyncToast(t('exportCsvDone').replace('{file}', path.basename(result.filePath)), 4000);
+    } catch (err) {
+        console.warn('CSV export failed', err);
+        showNotice(t('noticeErrorTitle'), t('exportCsvError'), true);
+    }
+}
+
+const exportCsvBtn = document.getElementById('export-csv-btn');
+if (exportCsvBtn) exportCsvBtn.addEventListener('click', () => exportFieldsCsv());

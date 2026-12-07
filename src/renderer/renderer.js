@@ -10,10 +10,26 @@ const modFiles = require('./mod-files');
 const { readMapCrops, readModL10n, readPfSeedRates, readMapAnimalFood } = require('./map-crops');
 const { readAnimalMods, easFoodFactor, easMilkFactor, afcShearMonths, AFC_FIRST_SHEAR_AGE, parseEasSubTypeBody } = require('./animal-mods');
 const { readMoistureSystem, moistureYieldFactor } = require('./moisture-mod');
+const { readRealisticCropRotation, rcrCropsBefore, rcrReturnConflicts, rcrResidueNitrogen, rcrVisibleDisease, RCR_FALLOW } = require('./crop-rotation-mod');
 const grassCore = require('./grassland-core');
 const { DEV_FARM_ID, DEV_MAP_CROPS, buildDevFarm } = require('./dev-farm');
 const { TRANSLATIONS, MONTH_TRANSLATIONS, CROP_NAME_TRANSLATIONS, ANIMAL_SPECIES_TRANSLATIONS, PRODUCTION_FILLTYPE_TRANSLATIONS } = require('./translations');
 const diagnostics = require('./diagnostics');
+const { gameDirForSave, setDefaultGameDir } = require('./mod-locator');
+const { gameRunState } = require('./game-install');
+
+// Before anything writes to the game's files (tramlines, mods, the AFC zip,
+// gameSettings.xml): true while the game runs, and also when Windows couldn't
+// say (it's safer to wait). gameRunningText() then explains which it was.
+let gameCheckUnknown = false;
+async function gameIsRunning() {
+    const state = await gameRunState();
+    gameCheckUnknown = state === 'unknown';
+    return state !== 'closed';
+}
+function gameRunningText(key) {
+    return gameCheckUnknown ? t('gameCheckFailed') : t(key);
+}
 
 // Running from the repo (npm start) rather than from the installed app.
 const IS_DEV_BUILD = !__dirname.includes('app.asar');
@@ -36,6 +52,11 @@ if (!fs.existsSync(appDataDir)) {
     catch (err) { console.error("Could not create the data folder", err); }
 }
 
+// This computer's game folder: mods of a save copied from another player
+// (multiplayer) are found there.
+const LOCAL_GAME_DIR = path.join(path.dirname(appDataDir), 'My Games', 'FarmingSimulator2025');
+setDefaultGameDir(LOCAL_GAME_DIR);
+
 // App settings (settings.json in the data folder, see settings.js).
 const appSettings = require('./settings').createSettings(appDataDir, localStorage);
 function getSetting(key) { return appSettings.get(key); }
@@ -51,7 +72,12 @@ const CONFIG_KEY_TUTORIAL_DONE = 'farmer_planner_tutorial_done';
 
 // Languages the app is translated into (TRANSLATIONS keys); anything else -> en.
 const APP_LANGUAGES = ['en', 'pl', 'de'];
-let currentLang = APP_LANGUAGES.includes(getSetting(CONFIG_KEY_LANG)) ? getSetting(CONFIG_KEY_LANG) : 'en';
+// Before a language is picked: the system's, when the app speaks it.
+function systemLanguage() {
+    const sys = String((typeof navigator !== 'undefined' && navigator.language) || '').slice(0, 2).toLowerCase();
+    return APP_LANGUAGES.includes(sys) ? sys : 'en';
+}
+let currentLang = APP_LANGUAGES.includes(getSetting(CONFIG_KEY_LANG)) ? getSetting(CONFIG_KEY_LANG) : systemLanguage();
 
 function translateMonth(monthEn) {
     if (!monthEn) return monthEn;
@@ -143,9 +169,11 @@ function t(key) {
     return TRANSLATIONS.en[key] !== undefined ? TRANSLATIONS.en[key] : key;
 }
 
-function applyLanguage(lang) {
+// save: false shows the language without keeping it (first start, before
+// the player picks one).
+function applyLanguage(lang, { save = true } = {}) {
     currentLang = APP_LANGUAGES.includes(lang) ? lang : 'en';
-    setSetting(CONFIG_KEY_LANG, currentLang);
+    if (save) setSetting(CONFIG_KEY_LANG, currentLang);
     document.documentElement.setAttribute('lang', currentLang);
 
     document.querySelectorAll('[data-i18n]').forEach(el => {
@@ -156,6 +184,9 @@ function applyLanguage(lang) {
     });
     document.querySelectorAll('[data-i18n-title]').forEach(el => {
         el.setAttribute('title', t(el.getAttribute('data-i18n-title')));
+    });
+    document.querySelectorAll('[data-i18n-aria-label]').forEach(el => {
+        el.setAttribute('aria-label', t(el.getAttribute('data-i18n-aria-label')));
     });
 
     const farmListEl = document.querySelector('.farm-list');
@@ -297,6 +328,8 @@ ipcRenderer.on('window-maximized-change', (event, isMaximized) => {
     titlebarMaxBtn.innerHTML = isMaximized ? '<i class="fa-solid fa-window-restore" aria-hidden="true"></i>' : '<i class="fa-solid fa-window-maximize" aria-hidden="true"></i>';
     titlebarMaxBtn.dataset.i18nTitle = isMaximized ? 'titlebarRestore' : 'titlebarMaximize';
     titlebarMaxBtn.title = t(titlebarMaxBtn.dataset.i18nTitle);
+    titlebarMaxBtn.dataset.i18nAriaLabel = titlebarMaxBtn.dataset.i18nTitle;
+    titlebarMaxBtn.setAttribute('aria-label', titlebarMaxBtn.title);
 });
 
 // =============================================================
@@ -497,6 +530,8 @@ function openModal(el) {
     if (!el) return;
     if (el._closeTimer) { clearTimeout(el._closeTimer); el._closeTimer = null; }
     el.classList.remove('is-closing');
+    // Before its own code moves focus in: where focus goes back on closing.
+    if (el.style.display !== 'flex') el._openerFocus = document.activeElement;
     el.style.display = 'flex';
 }
 
@@ -526,6 +561,86 @@ function closeModal(el, after) {
     });
     el._closeTimer = setTimeout(finish, 400);   // in case animationend never comes
 }
+
+// Dialogs and the keyboard. Every .modal is watched, because most open by
+// setting style.display rather than through openModal. When one opens, focus
+// moves into it unless its own code already put it there; Tab and Shift+Tab
+// stay inside the top one; when it closes, focus goes back to what had it
+// before. Escape clicks the button named in data-esc when the dialog's own
+// code didn't take the key.
+const modalStack = [];
+const modalFocusHistory = [];
+function modalShown(el) {
+    return el.style.display === 'flex' && !el.classList.contains('is-closing');
+}
+function modalFocusables(el) {
+    return [...el.querySelectorAll('a[href], button, input, select, textarea, summary, [tabindex]:not([tabindex="-1"])')]
+        .filter(x => !x.disabled && x.type !== 'hidden' && x.getClientRects().length > 0 && getComputedStyle(x).visibility !== 'hidden');
+}
+function modalOpened(el) {
+    if (modalStack.includes(el)) return;
+    // What had focus outside this dialog: its own code may already have moved
+    // focus in (showDialog focuses its button at once).
+    const outside = x => x && x !== document.body && x.isConnected && !el.contains(x);
+    const active = document.activeElement;
+    el._returnFocus = [el._openerFocus, active, ...[...modalFocusHistory].reverse()].find(outside) || null;
+    el._openerFocus = null;
+    modalStack.push(el);
+    if (el.contains(document.activeElement)) return;
+    const content = el.querySelector('.modal-content') || el;
+    if (!content.hasAttribute('tabindex')) content.setAttribute('tabindex', '-1');
+    content.focus({ preventScroll: true });
+}
+function modalClosed(el) {
+    const i = modalStack.indexOf(el);
+    if (i < 0) return;
+    modalStack.splice(i, 1);
+    const back = el._returnFocus;
+    el._returnFocus = null;
+    const active = document.activeElement;
+    if (back && back.isConnected && back.getClientRects().length > 0
+        && (!active || active === document.body || el.contains(active))) back.focus({ preventScroll: true });
+}
+function topModal() {
+    for (let i = modalStack.length - 1; i >= 0; i--) if (modalShown(modalStack[i])) return modalStack[i];
+    return null;
+}
+document.addEventListener('focusin', e => {
+    modalFocusHistory.push(e.target);
+    if (modalFocusHistory.length > 8) modalFocusHistory.shift();
+});
+document.querySelectorAll('.modal').forEach(el => {
+    el._shown = modalShown(el);
+    if (el._shown) modalStack.push(el);
+});
+new MutationObserver(records => {
+    new Set(records.map(r => r.target)).forEach(el => {
+        if (!el.classList || !el.classList.contains('modal')) return;
+        const shown = modalShown(el);
+        if (shown === el._shown) return;
+        el._shown = shown;
+        if (shown) modalOpened(el); else modalClosed(el);
+    });
+}).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['style', 'class'] });
+document.addEventListener('keydown', e => {
+    if (e.key !== 'Tab' || e.defaultPrevented) return;
+    if (typeof tut !== 'undefined' && tut.active) return;   // the tour's bubble sits outside the dialog
+    const top = topModal();
+    if (!top) return;
+    const items = modalFocusables(top);
+    if (!items.length) { e.preventDefault(); return; }
+    const first = items[0], last = items[items.length - 1], a = document.activeElement;
+    if (!top.contains(a)) { e.preventDefault(); (e.shiftKey ? last : first).focus(); }
+    else if (e.shiftKey && (a === first || !items.includes(a))) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && a === last) { e.preventDefault(); first.focus(); }
+});
+window.addEventListener('keydown', e => {
+    if (e.key !== 'Escape' || e.defaultPrevented) return;
+    if (typeof tut !== 'undefined' && tut.active) return;
+    const top = topModal();
+    const btn = top && top.dataset.esc && document.getElementById(top.dataset.esc);
+    if (btn && !btn.disabled && !btn.hidden) { e.preventDefault(); btn.click(); }
+});
 
 // Replays the view-in motion on a view that just came up.
 function playViewEnter(el) {
@@ -652,19 +767,26 @@ function monthlyHistoryPath(farm) {
 function loadMonthlyHistory(farm) {
     const p = monthlyHistoryPath(farm);
     if (!p || !fs.existsSync(p)) return [];
+    let text;
+    try { text = fs.readFileSync(p, 'utf-8'); } catch (err) { return []; }
     try {
-        const arr = JSON.parse(fs.readFileSync(p, 'utf-8'));
-        return Array.isArray(arr) ? arr : [];
-    } catch (err) {
-        return []; // corrupt log — start fresh rather than break every chart
-    }
+        const arr = JSON.parse(text);
+        if (Array.isArray(arr)) return arr;
+    } catch (err) { /* damaged, below */ }
+    // Damaged: kept under another name, so the next save doesn't write over it.
+    const aside = setAsideBrokenFile(p);
+    reportDataProblem(t('monthlyFileBroken').replace('{file}', aside ? path.basename(aside) : 'monthly.json'));
+    return [];
 }
 
 function saveMonthlyHistory(farm, rows) {
     const p = monthlyHistoryPath(farm);
     if (!p) return;
-    try { fs.writeFileSync(p, JSON.stringify(rows, null, 2), 'utf-8'); }
-    catch (err) { console.error('Could not write monthly history:', err); }
+    try { writeFileSafely(p, JSON.stringify(rows, null, 2)); }
+    catch (err) {
+        console.error('Could not write monthly history:', err);
+        reportDataProblem(t('monthlySaveError'));
+    }
 }
 
 // Average health of the animals in these barns, weighted by head count
@@ -950,6 +1072,27 @@ function getMonthlyHistory(farm) {
     }
     return rows;
 }
+
+// Controls drawn from HTML strings name what they do (data-click /
+// data-change) instead of carrying inline code: one listener per event runs
+// it, and nothing from the farm's data ever lands inside an attribute as code.
+const UI_ACTIONS = {
+    'field-delete': el => window.deleteFieldRow(el),
+    'field-append-number': el => window.appendFieldNumber(el),
+    'field-crop': el => window.onCropChange(el),
+    'field-sow': el => window.onSowChange(el),
+    'field-catch-crop': el => window.onCatchCropChange(el),
+    'field-add-row': () => window.addNewFieldRow(),
+    'barn-capacity': el => window.updateBuildingCapacity(el),
+    'note-check': el => window.toggleNoteChecklistItem(el.dataset.note, Number(el.dataset.idx), el),
+    'note-add': () => window.openNoteEditModal(null)
+};
+['click', 'change'].forEach(type => document.addEventListener(type, e => {
+    const el = e.target && e.target.closest && e.target.closest(`[data-${type}]`);
+    if (!el) return;
+    const run = UI_ACTIONS[el.dataset[type]];
+    if (run) run(el);
+}));
 
 // Adds a "-" separator to a field-number input so the person can keep
 // typing the next number without reaching for the dash key themselves —
@@ -1372,7 +1515,7 @@ let CURRENCY_PREFIX = false;
 
 function readGameMoneyUnit(saveGamePath) {
     try {
-        const gameDir = path.dirname(path.dirname(saveGamePath));
+        const gameDir = gameDirForSave(saveGamePath);
         const gs = fs.readFileSync(path.join(gameDir, 'gameSettings.xml'), 'utf-8');
         const m = gs.match(/<units>[\s\S]*?<money>\s*(\d+)\s*<\/money>/);
         return m ? m[1] : null;
@@ -1397,10 +1540,10 @@ let currencyModCache = { key: null, value: null };
 
 function readAdditionalCurrencies(saveGamePath) {
     if (!saveGamePath) return null;
-    const dir = path.join(path.dirname(path.dirname(saveGamePath)), 'modSettings', ADDITIONAL_CURRENCIES_MOD);
+    const dir = path.join(gameDirForSave(saveGamePath), 'modSettings', ADDITIONAL_CURRENCIES_MOD);
     const settingsFile = path.join(dir, 'settings.xml'), customFile = path.join(dir, 'additionalCurrencies.xml');
     const stamp = p => { try { const s = fs.statSync(p); return s.mtimeMs + ':' + s.size; } catch (e) { return ''; } };
-    const gameSettings = path.join(path.dirname(path.dirname(saveGamePath)), 'gameSettings.xml');
+    const gameSettings = path.join(gameDirForSave(saveGamePath), 'gameSettings.xml');
     const key = [saveGamePath, ...[saveGamePath, gameSettings, settingsFile, customFile].map(stamp)].join('|');
     if (currencyModCache.key !== key) currencyModCache = { key, value: parseAdditionalCurrencies(saveGamePath, settingsFile, customFile) };
     return currencyModCache.value;
@@ -2111,7 +2254,7 @@ window.openHubPanel = function (type) {
                     const feedTypesLabel = building.food.map(f => feedFillTypeName(f.fillType)).join(' + ');
                     const capInput = `<input type="text" class="feed-capacity-input" value="${combinedCap || ''}" placeholder="?"
                                 data-building="${building.id}" data-filltype="${ANIMAL_FEED_CAPACITY_KEY}" aria-label="${escapeHtml(t('barnTroughCapacity'))}"
-                                onchange="updateBuildingCapacity(this)">`;
+                                data-change="barn-capacity">`;
                     card += supplyTile('feed', 'FOOD', gauge.days, `
                         <div class="barn-supply-level"><strong>${num(combinedFoodLevel)} l</strong>${combinedCap ? ` / ${num(combinedCap)} l` : ''}</div>
                         <div class="feed-gauge"${barTitle ? ` title="${escapeHtml(barTitle)}"` : ''}>
@@ -2384,6 +2527,8 @@ window.openHubPanel = function (type) {
     } else {
         return;
     }
+
+    if (saveCtaNeeded(type, getCurrentFarm(), bodyEl)) bodyEl.insertAdjacentHTML('afterbegin', linkSaveCtaHtml());
 
     setActiveSidebarItem(type);
     if (LIVESTOCK_VIEWS.includes(type)) titleEl.textContent = t('livestockTitle');
@@ -2702,7 +2847,6 @@ function rerenderKeepingFocus(render, scroller = hubView) {
 
 // Supplies, fertilization plan and supply rates: supplies.js (loaded before this file).
 
-const saveSettingsBtn = document.getElementById('save-settings-btn');
 const cancelSettingsBtn = document.getElementById('cancel-settings-btn');
 const gameSavePathInput = document.getElementById('game-save-path');
 const browseSaveBtn = document.getElementById('browse-save-btn');
@@ -2737,6 +2881,8 @@ if (plannerYear) {
         farm.yearNumber = n;
         saveFarmData(farm);
     });
+    // The mouse wheel over a focused number box would change the year by accident.
+    plannerYear.addEventListener('wheel', () => { if (document.activeElement === plannerYear) plannerYear.blur(); }, { passive: true });
 }
 
 const editSeasonBtn = document.getElementById('edit-season-btn');
@@ -2764,6 +2910,11 @@ function escapeHtml(str) {
     }[ch]));
 }
 
+// File sizes in the mod manager and the map scaling tool.
+function fmtMb(bytes) {
+    return (bytes / 1e6).toFixed(bytes < 1e7 ? 1 : 0) + ' MB';
+}
+
 function notesPath(farm) {
     if (!farm) return null;
     return path.join(farmDir(farm), 'notes.json');
@@ -2772,13 +2923,16 @@ function notesPath(farm) {
 function loadNotes(farm) {
     const p = notesPath(farm);
     if (!p || !fs.existsSync(p)) return [];
+    let text;
+    try { text = fs.readFileSync(p, 'utf-8'); } catch (err) { return []; }
     let arr;
-    try {
-        arr = JSON.parse(fs.readFileSync(p, 'utf-8'));
-    } catch (err) {
-        return []; // corrupt file — start fresh rather than break the panel
+    try { arr = JSON.parse(text); } catch (err) { arr = null; }
+    if (!Array.isArray(arr)) {
+        // Damaged: kept under another name, so a new note doesn't write over it.
+        const aside = setAsideBrokenFile(p);
+        reportDataProblem(t('notesFileBroken').replace('{file}', aside ? path.basename(aside) : 'notes.json'));
+        return [];
     }
-    if (!Array.isArray(arr)) return [];
     // Ticks saved before checklists reset yearly count as made this year.
     const year = farmGameYear(farm);
     let migrated = false;
@@ -2814,8 +2968,11 @@ function noteFieldLabel(farm, number) {
 function saveNotes(farm, notes) {
     const p = notesPath(farm);
     if (!p) return;
-    try { fs.writeFileSync(p, JSON.stringify(notes, null, 2), 'utf-8'); }
-    catch (err) { console.error('Could not write notes:', err); }
+    try { writeFileSafely(p, JSON.stringify(notes, null, 2)); }
+    catch (err) {
+        console.error('Could not write notes:', err);
+        showNotice(t('noticeErrorTitle'), t('notesSaveError'), true);
+    }
     if (farm.id === currentFarmId) { refreshNotesBadge(farm); renderTodayPanel(); }
 }
 
@@ -2872,7 +3029,7 @@ function renderNoteCard(note, currentMonth) {
             <div class="note-checklist-progress">${doneCount}/${checklist.length}</div>
             ${checklist.map((item, idx) => `
                 <label class="note-checklist-item">
-                    <input type="checkbox" ${checklistItemDone(item, year) ? 'checked' : ''} onchange="window.toggleNoteChecklistItem('${note.id}', ${idx}, this)">
+                    <input type="checkbox" ${checklistItemDone(item, year) ? 'checked' : ''} data-change="note-check" data-note="${escapeHtml(note.id)}" data-idx="${idx}">
                     <span class="${checklistItemDone(item, year) ? 'is-done' : ''}">${escapeHtml(item.text)}</span>
                 </label>`).join('')}
         </div>` : '';
@@ -2890,8 +3047,8 @@ function renderNoteCard(note, currentMonth) {
             <div class="note-card-header">
                 <h4 class="note-card-title">${hasDetails ? '<i class="fa-solid fa-chevron-right note-card-caret" aria-hidden="true"></i>' : ''}${escapeHtml(note.title)}${open ? '' : summary}</h4>
                 <div class="note-card-actions">
-                    <button type="button" class="note-card-action" title="${t('notesEdit')}" data-note-action="edit"><i class="fa-solid fa-pen" aria-hidden="true"></i></button>
-                    <button type="button" class="note-card-action note-card-action--danger" title="${t('notesDelete')}" data-note-action="delete"><i class="fa-solid fa-trash-can" aria-hidden="true"></i></button>
+                    <button type="button" class="note-card-action" title="${t('notesEdit')}" aria-label="${t('notesEdit')}" data-note-action="edit"><i class="fa-solid fa-pen" aria-hidden="true"></i></button>
+                    <button type="button" class="note-card-action note-card-action--danger" title="${t('notesDelete')}" aria-label="${t('notesDelete')}" data-note-action="delete"><i class="fa-solid fa-trash-can" aria-hidden="true"></i></button>
                 </div>
             </div>
             ${isCurrent ? `<span class="note-current-badge">${t('notesCurrentMonthBadge')}</span>` : ''}
@@ -3026,12 +3183,12 @@ function renderNotesPanel(titleEl, bodyEl, modalEl) {
 
     bodyEl.innerHTML = `
         <div class="notes-toolbar">
-            <button type="button" class="notes-add-btn" onclick="window.openNoteEditModal(null)">${t('notesAdd')}</button>
-            <select id="notes-filter-month" class="notes-filter-select">${monthOptionsHtml}</select>
-            ${allTags.length ? `<select id="notes-filter-tag" class="notes-filter-select">${tagOptionsHtml}</select>` : ''}
-            ${noteFields.length ? `<select id="notes-filter-field" class="notes-filter-select">${fieldOptionsHtml}</select>` : ''}
+            <button type="button" class="notes-add-btn" data-click="note-add">${t('notesAdd')}</button>
+            <select id="notes-filter-month" class="notes-filter-select" aria-label="${escapeHtml(t('notesFilterMonth'))}">${monthOptionsHtml}</select>
+            ${allTags.length ? `<select id="notes-filter-tag" class="notes-filter-select" aria-label="${escapeHtml(t('notesFilterTag'))}">${tagOptionsHtml}</select>` : ''}
+            ${noteFields.length ? `<select id="notes-filter-field" class="notes-filter-select" aria-label="${escapeHtml(t('notesFilterField'))}">${fieldOptionsHtml}</select>` : ''}
             ${currentMonth ? `<button type="button" id="notes-filter-thismonth" class="notes-filter-thismonth-btn" data-month="${currentMonth}">${t('notesThisMonthFilter')}</button>` : ''}
-            <select id="notes-open-mode" class="notes-filter-select" title="${t('notesOpenModeHint')}">
+            <select id="notes-open-mode" class="notes-filter-select" title="${t('notesOpenModeHint')}" aria-label="${escapeHtml(t('notesOpenModeHint'))}">
                 ${NOTES_OPEN_MODES.map(m => `<option value="${m}" ${m === notesOpenMode() ? 'selected' : ''}>${t('notesOpenMode_' + m)}</option>`).join('')}
             </select>
         </div>
@@ -3095,7 +3252,7 @@ function renderNoteEditTags() {
     if (!el || !noteEditState) return;
     el.innerHTML = noteEditState.tags.map((tg, idx) => `
         <span class="note-tag-chip" style="--tag-color:${noteTagColor(tg)}">${escapeHtml(tg)}
-            <button type="button" class="note-tag-chip-remove" data-idx="${idx}"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+            <button type="button" class="note-tag-chip-remove" data-idx="${idx}" title="${escapeHtml(t('delete'))}" aria-label="${escapeHtml(t('delete'))}"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
         </span>`).join('');
     el.querySelectorAll('.note-tag-chip-remove').forEach(btn => {
         btn.addEventListener('click', () => {
@@ -3123,7 +3280,7 @@ function renderNoteEditChecklist() {
         <div class="note-edit-checklist-row" data-idx="${idx}">
             <input type="checkbox" class="note-edit-checklist-done" ${item.done ? 'checked' : ''}>
             <input type="text" class="note-edit-checklist-text" value="${escapeHtml(item.text)}" placeholder="${escapeHtml(t('notesChecklistItemPlaceholder'))}">
-            <button type="button" class="note-edit-checklist-remove" data-idx="${idx}"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+            <button type="button" class="note-edit-checklist-remove" data-idx="${idx}" title="${escapeHtml(t('delete'))}" aria-label="${escapeHtml(t('delete'))}"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
         </div>`).join('');
     el.querySelectorAll('.note-edit-checklist-remove').forEach(btn => {
         btn.addEventListener('click', () => {
@@ -3609,6 +3766,72 @@ function loadMoistureData(farm) {
     MOISTURE_DATA = farm && farm.saveGamePath && modEnabled('moisture') ? readMoistureSystem(farm.saveGamePath, known) : null;
 }
 
+// FS25_RealisticCropRotation (crop-rotation-mod.js): the crops that came off
+// each farmland and its diseases, read with the farm's configs and on every
+// sync. The test farm has no save: it carries a sample in farm.devCropRotation.
+let RCR_DATA = null;
+
+function loadCropRotationData(farm) {
+    const known = RCR_DATA && RCR_DATA.config;
+    if (farm && !farm.saveGamePath) RCR_DATA = farm.devCropRotation || null;
+    else RCR_DATA = farm && modEnabled('cropRotation') ? readRealisticCropRotation(farm.saveGamePath, known) : null;
+}
+
+// The mod's data of a field row, one entry per farmland (a combined row 12-13 has two).
+function rcrFieldData(field) {
+    if (!RCR_DATA || !field) return [];
+    return gameFieldIds(field).map(id => ({ id, rot: RCR_DATA.fields[id] || null, disease: RCR_DATA.disease[id] || null }));
+}
+
+// A mod crop token ('WHEAT', '__FALLOW') as the app names it.
+function rcrCropName(key) {
+    if (key === RCR_FALLOW) return t('rotFallow');
+    const crop = saveFruitToCropKey(key);
+    return crop ? translateCropName(crop) : key;
+}
+
+function rcrDiseaseName(group) {
+    const key = 'rcrDisease_' + group;
+    const text = t(key);
+    return text === key ? group : text;
+}
+
+// The mod's rotation warnings for a crop on a field ({ level, text, short }):
+// the worst reason per farmland it comes back too soon — red right after,
+// yellow later. short: the reason without the mod's name and the crop.
+function rcrRotationWarnings(field, crop) {
+    if (!RCR_DATA || !crop) return [];
+    const key = cropOrderKey(crop);
+    const data = rcrFieldData(field);
+    const out = [];
+    data.forEach(d => {
+        const c = rcrReturnConflicts(RCR_DATA.config, rcrCropsBefore(d.rot, key), key)[0];
+        if (!c) return;
+        const why = c.kind === 'family'
+            ? t('rcrWarnFamily').replace('{family}', t('rcrFamily_' + c.family) === 'rcrFamily_' + c.family ? c.family : t('rcrFamily_' + c.family))
+            : t('rcrWarnDisease').replace('{disease}', rcrDiseaseName(c.group));
+        const fill = s => s.replace('{crop}', translateCropName(crop)).replace('{years}', c.years).replace('{prev}', rcrCropName(c.crop))
+            .replace('{why}', why).replace('{interval}', c.interval) + (data.length > 1 ? t('rcrWarnField').replace('{id}', d.id) : '');
+        const text = fill(t('rcrWarn'));
+        if (!out.some(w => w.text === text)) out.push({ level: c.years === 1 ? 'red' : 'yellow', text, short: fill(t('rcrWarnShort')) });
+    });
+    return out;
+}
+
+// Nitrogen the mod leaves a crop from the legume before it, kg N/ha (a combined
+// row averages its farmlands): { kg, pendingKg, crop } or null. pendingKg: the
+// part still standing on the field, not yet in the soil or the game's N map.
+function rcrFieldNitrogen(field, crop) {
+    if (!RCR_DATA || !crop) return null;
+    const key = cropOrderKey(crop);
+    const list = rcrFieldData(field).map(d => rcrResidueNitrogen(RCR_DATA.config, d.rot, key));
+    if (!list.length) return null;
+    const avg = f => Math.round(list.reduce((sum, n) => sum + f(n), 0) / list.length);
+    const kg = avg(n => n.kg);
+    if (!kg) return null;
+    return { kg, pendingKg: avg(n => n.pending ? n.kg : 0), crop: list.find(n => n.kg).crop };
+}
+
 // Moisture of a field (0..1): the farm-wide value plus the irrigation boost of
 // its farmland — a combined row (10-11) averages its fields. The mod's ±2 pp
 // for terrain height is left out (it needs the map's terrain).
@@ -3815,6 +4038,68 @@ function migrateFarmFolderToId(oldFolderName, farmData) {
 // still get their own copy (they change it and save it, or drop it).
 const FARM_FILE_CACHE = new Map();   // jsonPath -> { mtimeMs, size, data }
 
+// Writes a file whole or not at all: a temp file next to it, then a rename,
+// so a crash or a cloud client mid-write never leaves half a file.
+// backup: the version being replaced is kept as <file>.bak first.
+function writeFileSafely(file, text, { backup = false } = {}) {
+    const tmp = file + '.tmp';
+    fs.writeFileSync(tmp, text, 'utf-8');
+    if (backup && fs.existsSync(file)) {
+        try { fs.copyFileSync(file, file + '.bak'); } catch (e) { /* no backup this time */ }
+    }
+    try {
+        fs.renameSync(tmp, file);
+    } catch (e) {
+        // Something (OneDrive, antivirus) holds the file: write it in place.
+        fs.writeFileSync(file, text, 'utf-8');
+        try { fs.unlinkSync(tmp); } catch (err) { /* gone */ }
+    }
+}
+
+// A file that can't be read is renamed out of the way (never written over)
+// and the player is told once, after the start-up dialogs.
+const DATA_PROBLEMS = [];
+let dataProblemsReady = false;
+
+function setAsideBrokenFile(file) {
+    const aside = file.replace(/(\.json)?$/, `.broken-${Date.now()}$1`);
+    try { fs.renameSync(file, aside); return aside; } catch (e) { return null; }
+}
+
+function reportDataProblem(text) {
+    if (DATA_PROBLEMS.includes(text)) return;
+    DATA_PROBLEMS.push(text);
+    if (dataProblemsReady) setTimeout(flushDataProblems, 0);
+}
+
+async function flushDataProblems() {
+    dataProblemsReady = true;
+    while (DATA_PROBLEMS.length) {
+        const text = DATA_PROBLEMS.splice(0).join('\n\n');
+        await showNotice(t('dataProblemTitle'), text, true);
+    }
+}
+
+// A data.json that is empty or not JSON: the last good copy (.bak) takes its
+// place; the damaged one is kept next to it. -> the farm, or null.
+function recoverFarmFile(jsonPath, folder) {
+    const aside = setAsideBrokenFile(jsonPath);
+    const bak = jsonPath + '.bak';
+    let data = null;
+    try {
+        const text = fs.existsSync(bak) ? fs.readFileSync(bak, 'utf-8') : '';
+        if (text.trim()) data = JSON.parse(text);
+    } catch (e) { data = null; }
+    const kept = aside ? path.basename(aside) : 'data.json';
+    if (data && data.id) {
+        try { fs.copyFileSync(bak, jsonPath); } catch (e) { /* read from memory this time */ }
+        reportDataProblem(t('farmRecoveredFromBackup').replace('{farm}', data.name || folder).replace('{file}', kept));
+        return data;
+    }
+    reportDataProblem(t('farmUnreadable').replace('{folder}', folder).replace('{file}', kept));
+    return null;
+}
+
 // Work lists from before field.workFor (also in backups and undo files, or a
 // crop taken back) belong to the crops on the field now.
 function stampFieldWorkCrops(farm) {
@@ -3828,8 +4113,15 @@ function readFarmFile(jsonPath) {
     const hit = FARM_FILE_CACHE.get(jsonPath);
     if (hit && hit.mtimeMs === st.mtimeMs && hit.size === st.size) return structuredClone(hit.data);
     const content = fs.readFileSync(jsonPath, 'utf-8');
-    if (content.trim() === '') return null;
-    const data = JSON.parse(content);
+    let data;
+    try {
+        if (content.trim() === '') throw new Error('empty');
+        data = JSON.parse(content);
+    } catch (e) {
+        const err = new Error('Damaged farm file');
+        err.code = 'FARM_DAMAGED';
+        throw err;
+    }
     stampFieldWorkCrops(data);
     FARM_FILE_CACHE.set(jsonPath, { mtimeMs: st.mtimeMs, size: st.size, data: structuredClone(data) });
     return data;
@@ -3846,7 +4138,13 @@ function getAllFarms() {
             if (fs.statSync(folderPath).isDirectory()) {
                 const jsonPath = path.join(folderPath, 'data.json');
                 if (fs.existsSync(jsonPath)) {
-                    let data = readFarmFile(jsonPath);
+                    let data;
+                    try {
+                        data = readFarmFile(jsonPath);
+                    } catch (e) {
+                        if (e.code !== 'FARM_DAMAGED') throw e;
+                        data = recoverFarmFile(jsonPath, folder);
+                    }
                     if (data) {
                         if (data.id && data.folderName !== data.id) {
                             data = migrateFarmFolderToId(folder, data);
@@ -3892,23 +4190,31 @@ function localizeSavePath(farm) {
 // undoStep: the save can be taken back (by default: a change the player made).
 // keepUndo: a save that is not a step but leaves the steps alone (the app's
 // own bookkeeping, nothing the player would want back).
-function saveFarmData(farmData, { touch = true, undo = true, restoring = false, undoStep = touch && undo, keepUndo = false } = {}) {
-    if (!farmData.folderName) return;
+// -> true when written. quiet: no notice on failure (the caller tells it).
+function saveFarmData(farmData, { touch = true, undo = true, restoring = false, undoStep = touch && undo, keepUndo = false, quiet = false } = {}) {
+    if (!farmData.folderName) return false;
     const filePath = path.join(appDataDir, farmData.folderName, 'data.json');
 
     if (touch) farmData.lastEdited = new Date().toISOString();
     stampFieldWorkCrops(farmData);
+    // Crops set by hand on the timeline stay in their season (rotation.js).
+    if (!restoring && typeof realignFieldPlans === 'function') realignFieldPlans(farmData);
 
     const cached = FARM_FILE_CACHE.get(filePath);
     const before = cached ? cached.data : null;
     try {
-        fs.writeFileSync(filePath, JSON.stringify(farmData, null, 2), 'utf-8');
+        writeFileSafely(filePath, JSON.stringify(farmData, null, 2), { backup: true });
         // Keep the cache in step so the next read doesn't parse the file again.
         const st = fs.statSync(filePath);
         FARM_FILE_CACHE.set(filePath, { mtimeMs: st.mtimeMs, size: st.size, data: structuredClone(farmData) });
         if (!restoring) trackFarmUndo(farmData, before, undoStep, keepUndo);
+        return true;
     }
-    catch (err) { console.error('saveFarmData failed', err); showNotice(t('noticeErrorTitle'), t('saveDataError'), true); }
+    catch (err) {
+        console.error('saveFarmData failed', err);
+        if (!quiet) showNotice(t('noticeErrorTitle'), t('saveDataError'), true);
+        return false;
+    }
 }
 
 // --- Undo ------------------------------------------------------------------
@@ -3930,7 +4236,12 @@ function farmContent(farm) {
 function trackFarmUndo(farmData, before, byUser, keepUndo) {
     if (before && farmContent(before) === farmContent(farmData)) return;
     if (!byUser && keepUndo && farmData.id === currentFarmId) return;
-    if (!byUser || !before || farmData.id !== currentFarmId || tut.active) { clearFarmUndo(); return; }
+    if (!byUser || !before || farmData.id !== currentFarmId || tut.active) {
+        // A save from the game took the steps away: the next sync toast says so.
+        if (!byUser && farmUndoStack.length && farmData.id === currentFarmId) undoClearedByGame = true;
+        clearFarmUndo();
+        return;
+    }
     const now = Date.now();
     if (!farmUndoStack.length || now - farmUndoLastAt > FARM_UNDO_MERGE_MS) {
         farmUndoStack.push({ farmId: farmData.id, data: before });
@@ -3999,6 +4310,22 @@ function formatLastEdited(value) {
 
 function getCurrentFarm() {
     return getAllFarms().find(f => f.id === currentFarmId) || null;
+}
+
+// A farm read before an await (a dialog, the network) may be behind what was
+// saved meanwhile (auto-sync, Link, another player): saving that copy would
+// write over it. After an await, read the farm again and change that one.
+function reloadFarm(id) {
+    return getAllFarms().find(f => f.id === id) || null;
+}
+
+// The field `field` was at index `idx` of an older copy: the same field in
+// `farm` (by its place, or by its number when the list changed), or null.
+function sameFieldAt(farm, idx, field) {
+    const fields = (farm && farm.fields) || [];
+    const at = fields[idx];
+    if (at && String(at.number) === String(field.number)) return at;
+    return fields.find(f => String(f.number) === String(field.number)) || null;
 }
 
 // Crop calendar + animal-needs are per-farm now: each farm can be a different
@@ -4140,6 +4467,8 @@ function loadFarmConfigs(farm) {
     useSaveFarm(farm);
     MOISTURE_DATA = null;
     loadMoistureData(farm);
+    RCR_DATA = null;
+    loadCropRotationData(farm);
     ANIMAL_MODS = farm.saveGamePath ? readAnimalMods(farm.saveGamePath, disabledModsOf(farm)) : null;
     // Animal Package in the save: its breeds (chickens, Holstein…) and curves
     // are what the game runs, whatever was imported before.
@@ -4208,6 +4537,7 @@ function clearFarmConfigs() {
     ANIMAL_NEEDS_DATA = {};
     ROLLING_OVERRIDES = {};
     MOISTURE_DATA = null;
+    RCR_DATA = null;
     applyMapAnimalFood(null);
 }
 
@@ -4671,6 +5001,7 @@ const SUPPORTED_MODS = [
     { id: 'fieldLeasing', name: 'Field Leasing', modNames: ['FS25_FieldLeasing'] },
     { id: 'cropRolling', name: 'Crop Dependent Rolling', modNames: ['FS25_CropDependentRolling'] },
     { id: 'moisture', name: 'Moisture System', modNames: ['FS25_MoistureSystem'] },
+    { id: 'cropRotation', name: 'Realistic Crop Rotation', modNames: ['FS25_RealisticCropRotation'] },
     { id: 'additionalCurrencies', name: 'Additional Currencies', modNames: [ADDITIONAL_CURRENCIES_MOD] },
     { id: 'els', name: 'Enhanced Loan System', modNames: [], modPattern: /EnhancedLoan/i, saveFile: 'els_loans.xml' }
 ];
@@ -4788,7 +5119,7 @@ function resolveGameFarmId(farm) {
 }
 
 function readGameSave(pathToFile) {
-    const result = { balance: null, month: null, loan: null, equipment: null, animals: null, animalBreakdown: null, animalProduction: null, animalBuildings: null, feedStock: null, feedBales: null, mixerWagons: null, gameRules: null, forecast: null, financeDays: null, dayMinutes: null, daysPerPeriod: null, playTime: null, gameDay: null, dayInPeriod: null, gamePeriod: null, gameYear: null };
+    const result = { balance: null, month: null, loan: null, equipment: null, animals: null, animalBreakdown: null, animalProduction: null, animalBuildings: null, emptyAnimalBuildings: null, feedStock: null, feedBales: null, mixerWagons: null, gameRules: null, forecast: null, financeDays: null, dayMinutes: null, daysPerPeriod: null, playTime: null, gameDay: null, dayInPeriod: null, gamePeriod: null, gameYear: null };
     if (!pathToFile || !fs.existsSync(pathToFile)) return result;
 
     const saveFolder = path.dirname(pathToFile);
@@ -4978,6 +5309,9 @@ function readGameSave(pathToFile) {
             const bySpecies = {};
             const production = {};
             const buildings = [];
+            // Barns without animals: only the breeding planner offers them
+            // (everything else reading animalBuildings expects a herd).
+            const emptyBuildings = [];
             const playerPlaceables = placeablesDoc.querySelectorAll(`placeable[farmId="${SAVE_FARM_ID}"]`);
 
             playerPlaceables.forEach(placeable => {
@@ -5020,7 +5354,12 @@ function readGameSave(pathToFile) {
                     buildingHasAnimals = true;
                 });
 
-                if (!buildingHasAnimals) return;
+                if (!buildingHasAnimals) {
+                    delete building.food;
+                    delete building.production;
+                    emptyBuildings.push(building);
+                    return;
+                }
 
                 // What's currently in the feed trough — this is what runs out
                 // and needs restocking, so it's the thing worth a warning bar.
@@ -5056,6 +5395,7 @@ function readGameSave(pathToFile) {
             result.animalBreakdown = bySpecies;
             result.animalProduction = production;
             result.animalBuildings = buildings;
+            result.emptyAnimalBuildings = emptyBuildings;
         }
 
         try { result.feedStock = readFeedStockFromSave(saveFolder); }
@@ -5132,8 +5472,23 @@ window.openPlanner = function (id) {
 
         startAutoSync(farm.id);
         updateDiscordPresence();
+        warnIfSaveMissing(farm);
     }
 };
+
+// The save linked to the farm is gone (moved, deleted, another computer
+// without it): said once a session, instead of every sync reading nothing.
+// A shared or fetched copy comes in later by itself, so it isn't warned about.
+const SAVE_MISSING_WARNED = new Set();
+function warnIfSaveMissing(farm) {
+    if (!farm || !farm.saveGamePath || ['shared', 'ftp'].includes(farm.saveSource)) return;
+    if (fs.existsSync(farm.saveGamePath) || SAVE_MISSING_WARNED.has(farm.id)) return;
+    SAVE_MISSING_WARNED.add(farm.id);
+    setTimeout(() => {
+        if (currentFarmId !== farm.id) return;
+        showNotice(t('saveMissingTitle'), t('saveMissingBody').replace('{path}', farm.saveGamePath), true);
+    }, 300);
+}
 
 // Weeds from the save (fields.xml weedState = the weed foliage state:
 // 0 none, 1-6 growing / alive, 7-9 dead after herbicide or weeding — see
@@ -5326,9 +5681,11 @@ function markWeedsManual(farm, field) {
 // Shared by openPlanner (one-shot on open) and the real-time auto-sync loop.
 function applyGameSaveToFarm(farm) {
     if (!farm || !farm.saveGamePath) return false;
+    if (typeof mpSaveReady === 'function' && !mpSaveReady(farm)) return false;
     let changed = resolveGameFarmId(farm);
     useSaveFarm(farm);
     loadMoistureData(farm);
+    loadCropRotationData(farm);
     const gameData = readGameSave(farm.saveGamePath);
 
     if (gameData.balance !== null && gameData.balance !== farm.balance) { farm.balance = gameData.balance; changed = true; }
@@ -5361,7 +5718,7 @@ function applyGameSaveToFarm(farm) {
         farm[key] = gameData[key];
         changed = true;
     };
-    ['animalBreakdown', 'animalProduction', 'animalBuildings', 'feedStock', 'feedBales', 'mixerWagons', 'gameRules', 'forecast', 'storage'].forEach(setIfMoved);
+    ['animalBreakdown', 'animalProduction', 'animalBuildings', 'emptyAnimalBuildings', 'feedStock', 'feedBales', 'mixerWagons', 'gameRules', 'forecast', 'storage'].forEach(setIfMoved);
     if (gameData.feedMixers !== undefined && JSON.stringify(gameData.feedMixers) !== JSON.stringify(farm.feedMixers || [])) { farm.feedMixers = gameData.feedMixers; changed = true; }
     if (gameData.productions !== undefined && JSON.stringify(gameData.productions) !== JSON.stringify(farm.productions || [])) { farm.productions = gameData.productions; changed = true; }
     if (gameData.daysPerPeriod !== null && gameData.daysPerPeriod !== farm.daysPerPeriod) { farm.daysPerPeriod = gameData.daysPerPeriod; changed = true; }
@@ -5408,7 +5765,47 @@ function refreshPlannerHeader(farm) {
         plannerYear.title = fromGame ? t('yearFromGameHint') : t('yearManualHint');
     }
     refreshNotesBadge(farm);
+    renderPlannerSaveStatus(farm);
+}
 
+// Under the farm's name: when the game last wrote the linked save (the planner
+// is only as fresh as that), or a way to link one. Its button is handled with
+// the empty plan's (data-empty-action, fields-table.js).
+function renderPlannerSaveStatus(farm) {
+    const el = document.getElementById('planner-save-status');
+    if (!el) return;
+    el.removeAttribute('title');
+    if (!farm.saveGamePath) {
+        el.innerHTML = `<button type="button" class="planner-save-link" data-empty-action="settings"><i class="fa-solid fa-link" aria-hidden="true"></i> ${escapeHtml(t('fieldsEmptyLinkSave'))}</button>`;
+        return;
+    }
+    let mtime = null;
+    try { mtime = fs.statSync(farm.saveGamePath).mtime; } catch (e) { /* gone: said below */ }
+    if (!mtime) {
+        el.textContent = t('headerSaveMissing');
+        el.title = farm.saveGamePath;
+        return;
+    }
+    const when = mtime.toLocaleString(currentLang, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+    el.textContent = t('headerSaveTime').replace('{time}', when);
+    el.title = t('headerSaveTimeHint') + '\n' + farm.saveGamePath;
+}
+
+// A panel fed by the game's save, on a farm without one and with nothing to
+// show: what's missing and the way to link it, at the top of the panel.
+const SAVE_FED_VIEWS = ['finance', 'animals', 'storage', 'seasonsummary', 'feedplan'];
+function saveCtaNeeded(type, farm, bodyEl) {
+    if (!farm || farm.saveGamePath || !SAVE_FED_VIEWS.includes(type)) return false;
+    if (type === 'finance') return !getMonthlyHistory(farm).length;
+    if (type === 'animals' || type === 'feedplan') return !(farm.animalBuildings || []).length;
+    return !bodyEl.textContent.trim();   // storage, season summary: nothing to show
+}
+function linkSaveCtaHtml() {
+    return `<div class="save-cta" role="note">
+        <i class="fa-solid fa-link save-cta-icon" aria-hidden="true"></i>
+        <p class="save-cta-text">${escapeHtml(t('saveCtaText'))}</p>
+        <button type="button" class="settings-btn save-btn" data-empty-action="settings">${escapeHtml(t('fieldsEmptyLinkSave'))}</button>
+    </div>`;
 }
 
 // =============================================================
@@ -5418,10 +5815,9 @@ function refreshPlannerHeader(farm) {
 // so "real time" here means: watch the save folder and re-import automatically
 // the moment the game writes a new (auto)save, without the user reopening the farm.
 const AUTO_SYNC_INTERVAL_MS = 10000;
-const AUTO_SYNC_FILES = [
-    'careerSavegame.xml', 'environment.xml', 'farms.xml', 'fields.xml', 'farmland.xml', 'economy.xml',
-    'vehicles.xml', 'placeables.xml', 'items.xml', 'els_loans.xml', 'bankCredit.xml', 'leaseDeals.xml', 'fieldLeasingAgreements.xml'
-];
+// Every save file the app reads (the same list a multiplayer host copies to the
+// shared folder), and the shared copy's manifest, which comes over last.
+const AUTO_SYNC_FILES = [...require('./multiplayer-core').SHARED_SAVE_FILES, 'manifest.json'];
 
 let autoSyncTimer = null;
 let autoSyncFarmId = null;
@@ -5494,6 +5890,9 @@ function runAutoSyncTick() {
 
     const farm = getAllFarms().find(f => f.id === autoSyncFarmId);
     if (!farm || !farm.saveGamePath) { stopAutoSync(); return; }
+    // A shared copy of a save (multiplayer) the cloud hasn't brought over whole
+    // yet: wait; the manifest coming in changes the signature again.
+    if (typeof mpSaveReady === 'function' && !mpSaveReady(farm)) return;
 
     autoSyncSeenSig = sig;
     autoSyncPendingSig = null;
@@ -5503,6 +5902,7 @@ function runAutoSyncTick() {
         refreshFarmlandInfo(farm);   // bought/sold land shows up in farmland.xml
         refreshPlannerHeader(farm);
         renderSeasonView();
+        if (typeof refreshOpenFieldModal === 'function') refreshOpenFieldModal();
         showAutoSyncToast();
         maybeSuggestNewSeason(getCurrentFarm());
         maybeFillFromRotation(getCurrentFarm());
@@ -5510,9 +5910,12 @@ function runAutoSyncTick() {
 }
 
 // text / ms: another message in the same toast (e.g. crops filled from the rotation).
+let undoClearedByGame = false;
 function showAutoSyncToast(text, ms = 2500) {
     if (!autoSyncToast) return;
-    autoSyncToast.textContent = text || t('autoSyncedToast');
+    autoSyncToast.textContent = text || (undoClearedByGame ? t('autoSyncedToast') + ' ' + t('undoClearedByGame') : t('autoSyncedToast'));
+    if (!text && undoClearedByGame) ms = Math.max(ms, 5000);
+    undoClearedByGame = false;
     autoSyncToast.hidden = false;
     // force reflow so the transition runs even on rapid re-triggers
     void autoSyncToast.offsetWidth;
@@ -5524,7 +5927,7 @@ function showAutoSyncToast(text, ms = 2500) {
     }, ms);
 }
 
-if (exitBtn) exitBtn.addEventListener('click', async () => { if (!(await discardEditsIfConfirmed())) return; clearFarmUndo(); stopAutoSync(); clearFarmConfigs(); plannerView.style.display = 'none'; dashboardView.style.display = 'flex'; currentFarmId = null; renderFarmList(getAllFarms()); updateDiscordPresence(); });
+if (exitBtn) exitBtn.addEventListener('click', async () => { if (!(await discardEditsIfConfirmed())) return; clearFarmUndo(); stopAutoSync(); clearFarmConfigs(); plannerView.style.display = 'none'; dashboardView.style.display = 'flex'; currentFarmId = null; renderFarmList(getAllFarms()); updateDiscordPresence(); if (!tut.active) askDiscordOnce(); });
 
 // Fields of one season: the archive (seasons/season_N.json) for a past
 // season, the live farm.fields for the current one. [] if the archive is
@@ -5612,6 +6015,7 @@ window.renderSeasonView = function () {
     if (editSeasonBtn) editSeasonBtn.style.display = displayStyle;
     if (loadFieldsBtn) loadFieldsBtn.hidden = isPastSeason || isEditMode || !farm.saveGamePath;
     if (newSeasonBtn) newSeasonBtn.style.display = isEditMode ? 'none' : displayStyle;
+    refreshUndoSeasonButton(farm);
 
     renderTodayPanel();
 
@@ -5726,7 +6130,7 @@ document.querySelectorAll('#crops-table [data-sort]').forEach(th => {
 // (left, e.g. "Undo liming"), false on Cancel, a click on the backdrop or
 // Escape. Without cancelText it's a one-button notice.
 // bodyHtml: markup built by the app (escaped) in place of the plain text body.
-function showDialog({ title, body, bodyHtml = null, confirmText, cancelText = null, extraText = null, danger = false, icon = 'fa-seedling' }) {
+function showDialog({ title, body, bodyHtml = null, confirmText, cancelText = null, extraText = null, extraQuiet = false, danger = false, icon = 'fa-seedling' }) {
     const modal = document.getElementById('app-dialog');
     if (!modal) return Promise.resolve(window.confirm(body));
     const content = modal.querySelector('.app-dialog-content');
@@ -5752,6 +6156,8 @@ function showDialog({ title, body, bodyHtml = null, confirmText, cancelText = nu
     cancelBtn.style.display = cancelText ? '' : 'none';
     extraBtn.textContent = extraText || '';
     extraBtn.hidden = !extraText;
+    // A third action that changes nothing on its own (picks a file, opens a folder): not in rust.
+    extraBtn.classList.toggle('is-quiet', !!extraQuiet);
 
     return new Promise(resolve => {
         const finish = result => {
@@ -5911,6 +6317,8 @@ async function runNewSeason({ intro = '' } = {}) {
         const farm = allFarms[farmIndex];
         const currentSeasonNum = parseInt(farm.currentSeason) || 1;
 
+        // What has been written so far, taken back if a later step fails.
+        let replacedPath = null, archiveWritten = null, undoWritten = null;
         try {
             const seasonsDirPath = path.join(appDataDir, farm.folderName, 'seasons');
             if (!fs.existsSync(seasonsDirPath)) fs.mkdirSync(seasonsDirPath, { recursive: true });
@@ -5922,7 +6330,11 @@ async function runNewSeason({ intro = '' } = {}) {
             // Normalized first: a plan's steps must not depend on the season number from here on.
             farm.fields.forEach(field => normalizePlanAhead(field, currentSeasonNum));
             const rotationFilled = [];
-            seasonEndFinishIndexes(farm).forEach(i => {
+            const finishing = seasonEndFinishIndexes(farm);
+            // The fields that gave nothing this season, as they stood at its end:
+            // the archive shows them too, so the season doesn't look emptied.
+            const carriedOver = undoFields.filter((f, i) => f.crop && !finishing.includes(i));
+            finishing.forEach(i => {
                 if (finishFieldCrop(farm, i, fillFromRotation)) rotationFilled.push(farm.fields[i]);
             });
             const seasonRows = farm.finishedCrops || [];
@@ -5932,7 +6344,8 @@ async function runNewSeason({ intro = '' } = {}) {
             // after an undo or a manual copy) — keep it under another name
             // instead of overwriting it.
             if (fs.existsSync(archivePath)) {
-                fs.renameSync(archivePath, archivePath.replace(/\.json$/, `_replaced_${Date.now()}.json`));
+                replacedPath = archivePath.replace(/\.json$/, `_replaced_${Date.now()}.json`);
+                fs.renameSync(archivePath, replacedPath);
             }
             // Everything needed to take this new season back.
             const undoData = {
@@ -5942,6 +6355,8 @@ async function runNewSeason({ intro = '' } = {}) {
                 finishedCrops: undoFinished,
                 seasonStartedGameYear: farm.seasonStartedGameYear ?? null,
                 seasonStartYear: farm.seasonStartYear ?? null,
+                // The archive this season set aside: the undo puts it back.
+                replacedArchive: replacedPath ? path.basename(replacedPath) : null,
                 createdAt: new Date().toISOString()
             };
             const archivedAvgHealth = avgHealthFromBuildings(farm.animalBuildings);
@@ -5952,6 +6367,8 @@ async function runNewSeason({ intro = '' } = {}) {
                 dateArchived: new Date().toISOString(),
                 // The crops that came off in this season. What still grows belongs to the season it comes off in.
                 fields: JSON.parse(JSON.stringify(seasonRows)),
+                // Only for the season's table: the crops planned or growing that went on to the next season.
+                carriedOver,
                 balance: farm.balance,
                 loan: farm.loan || 0,
                 animals: farm.animals || 0,
@@ -5963,16 +6380,22 @@ async function runNewSeason({ intro = '' } = {}) {
                 moisture: MOISTURE_DATA ? JSON.parse(JSON.stringify({ moisture: MOISTURE_DATA.moisture, boosts: MOISTURE_DATA.boosts, crops: MOISTURE_DATA.crops })) : null,
                 supplyRates: archivedSupplyRates()
             };
-            fs.writeFileSync(archivePath, JSON.stringify(archiveData, null, 2), 'utf-8');
+            writeFileSafely(archivePath, JSON.stringify(archiveData, null, 2));
+            archiveWritten = archivePath;
+            // The undo file before the farm: a season that moved on can always be taken back.
+            const undoPath = path.join(seasonsDirPath, 'undo_new_season.json');
+            writeFileSafely(undoPath, JSON.stringify(undoData, null, 2));
+            undoWritten = undoPath;
 
             farm.finishedCrops = [];
+            // The crop generator's undo was for the season that just ended.
+            if (farm.cropGenerator) delete farm.cropGenerator.undo;
             farm.currentSeason = currentSeasonNum + 1;
             farm.seasonStartedGameYear = parseInt(farm.yearNumber, 10) || null;
             // Started before July: the season that follows, not the one still running.
             const prevStart = parseInt(farm.seasonStartYear, 10) || 0;
             farm.seasonStartYear = Math.max(seasonStartYearOf(farm.yearNumber, getFarmCurrentMonth(farm)) || 0, prevStart + 1) || null;
-            saveFarmData(farm, { undo: false });
-            fs.writeFileSync(path.join(seasonsDirPath, 'undo_new_season.json'), JSON.stringify(undoData, null, 2), 'utf-8');
+            if (!saveFarmData(farm, { undo: false, quiet: true })) throw new Error('The farm could not be saved');
             refreshUndoSeasonButton(farm);
 
             setEditModeUi(false);
@@ -5980,10 +6403,23 @@ async function runNewSeason({ intro = '' } = {}) {
             renderSeasonView();
 
             const done = s => s.replace(/\{c\}/g, currentSeasonNum).replace(/\{n\}/g, farm.currentSeason);
-            await showNotice(done(t('newSeasonDoneTitle')), done(t('newSeasonDone'))
-                + (rotationFilled.length ? '\n\n' + t('rotNewSeasonDone').replace('{list}', rotationFilledList(rotationFilled)) : ''));
+            const answer = await showDialog({
+                title: done(t('newSeasonDoneTitle')),
+                body: done(t('newSeasonDone'))
+                    + (rotationFilled.length ? '\n\n' + t('rotNewSeasonDone').replace('{list}', rotationFilledList(rotationFilled)) : '')
+                    + '\n\n' + done(t('newSeasonUndoLater')),
+                confirmText: t('seasonModalOk'),
+                extraText: t('undoNewSeasonShort'),
+                extraQuiet: true,
+                icon: 'fa-circle-check'
+            });
+            if (answer === 'extra') await undoLastNewSeason();
         } catch (err) {
             console.error(err);
+            // The farm wasn't saved: the files go back to how they were.
+            try { if (undoWritten) fs.rmSync(undoWritten, { force: true }); } catch (e) { /* stays */ }
+            try { if (archiveWritten) fs.rmSync(archiveWritten, { force: true }); } catch (e) { /* stays */ }
+            try { if (replacedPath && archiveWritten) fs.renameSync(replacedPath, archiveWritten); } catch (e) { /* stays aside */ }
             await showNotice(t('seasonModalErrorTitle'), t('newSeasonError'), true);
         }
     }
@@ -6006,19 +6442,30 @@ function readUndoSeason(farm) {
 }
 
 function refreshUndoSeasonButton(farm) {
-    const btn = document.getElementById('undo-season-btn');
-    if (!btn) return;
     const undo = readUndoSeason(farm);
-    btn.hidden = !undo;
-    if (undo) btn.textContent = t('undoNewSeason').replace('{n}', undo.season + 1).replace('{c}', undo.season);
+    const btn = document.getElementById('undo-season-btn');
+    if (btn) {
+        btn.hidden = !undo;
+        if (undo) btn.textContent = t('undoNewSeason').replace('{n}', undo.season + 1).replace('{c}', undo.season);
+    }
+    // Next to New season, while the season just started can still be taken back.
+    const head = document.getElementById('undo-season-header-btn');
+    if (head) {
+        head.hidden = !undo || isEditMode || viewedSeason !== (parseInt(farm.currentSeason, 10) || 1);
+        if (undo) {
+            const label = t('undoNewSeasonHint').replace(/{n}/g, undo.season + 1).replace(/{c}/g, undo.season);
+            head.setAttribute('aria-label', label);
+            head.title = label;
+        }
+    }
 }
 
 // Takes the last new season back: fields, fertilization plans and the season
 // number as they were; the archive written for it is removed. Work done in the
 // new season is lost, so it asks first.
 async function undoLastNewSeason() {
-    const farm = getCurrentFarm();
-    const undo = readUndoSeason(farm);
+    let farm = getCurrentFarm();
+    let undo = readUndoSeason(farm);
     if (!farm || !undo) return;
     const settingsModalEl = document.getElementById('settings-modal');
     if (settingsModalEl) settingsModalEl.style.display = 'none';
@@ -6033,6 +6480,10 @@ async function undoLastNewSeason() {
     });
     if (!ok) return;
     if (!(await discardEditsIfConfirmed())) return;
+    // Read again after the questions: auto-sync may have saved meanwhile.
+    farm = reloadFarm(farm.id);
+    undo = readUndoSeason(farm);
+    if (!farm || !undo) return;
     try {
         farm.fields = undo.fields;
         if (!farm.supplyRates) farm.supplyRates = {};
@@ -6041,9 +6492,13 @@ async function undoLastNewSeason() {
         farm.currentSeason = undo.season;
         farm.seasonStartedGameYear = undo.seasonStartedGameYear;
         farm.seasonStartYear = undo.seasonStartYear ?? null;
-        saveFarmData(farm, { undo: false });
-        const archivePath = path.join(appDataDir, farm.folderName, 'seasons', `season_${undo.season}.json`);
+        if (!saveFarmData(farm, { undo: false, quiet: true })) throw new Error('The farm could not be saved');
+        const seasonsDir = path.join(appDataDir, farm.folderName, 'seasons');
+        const archivePath = path.join(seasonsDir, `season_${undo.season}.json`);
         if (fs.existsSync(archivePath)) fs.rmSync(archivePath);
+        // The archive the new season had set aside comes back.
+        const replaced = undo.replacedArchive && path.join(seasonsDir, path.basename(undo.replacedArchive));
+        if (replaced && fs.existsSync(replaced)) fs.renameSync(replaced, archivePath);
         fs.rmSync(undoSeasonPath(farm));
         refreshUndoSeasonButton(farm);
         viewedSeason = farm.currentSeason;
@@ -6058,6 +6513,8 @@ async function undoLastNewSeason() {
 
 const undoSeasonBtn = document.getElementById('undo-season-btn');
 if (undoSeasonBtn) undoSeasonBtn.addEventListener('click', () => undoLastNewSeason());
+const undoSeasonHeaderBtn = document.getElementById('undo-season-header-btn');
+if (undoSeasonHeaderBtn) undoSeasonHeaderBtn.addEventListener('click', () => undoLastNewSeason());
 
 // Time for a new season (seasonEndInfo, today.js) — offer it,
 // once per season (farm.seasonHintSeason). The first sync only notes the year
@@ -6079,7 +6536,18 @@ function maybeSuggestNewSeason(farm) {
     farm.seasonHintSeason = season;
     saveFarmData(farm, { touch: false });
     const intro = t('newSeasonReadyHint').replace('{why}', info.why).replace('{n}', season + 1);
-    setTimeout(() => runNewSeason({ intro }), 600);
+    setTimeout(() => {
+        // Another farm opened meanwhile: this one asks again next time.
+        if (currentFarmId !== farm.id) {
+            const back = reloadFarm(farm.id);
+            if (back && back.seasonHintSeason === season) {
+                delete back.seasonHintSeason;
+                saveFarmData(back, { touch: false, keepUndo: true });
+            }
+            return;
+        }
+        runNewSeason({ intro });
+    }, 600);
 }
 
 // Farms from before crops stopped carrying over to the next season may still
@@ -6178,6 +6646,9 @@ function renderAnimalModsInfo(farm) {
         if (def.id === 'moisture' && inSave && MOISTURE_DATA && farm.id === currentFarmId) {
             detail += ' · ' + t('moistureModLine').replace('{pct}', formatMoisturePct(MOISTURE_DATA.moisture));
         }
+        if (def.id === 'cropRotation' && inSave && RCR_DATA && farm.id === currentFarmId) {
+            detail += ' · ' + t('rcrModLine').replace('{n}', Object.keys(RCR_DATA.fields).length);
+        }
         if (def.id === 'additionalCurrencies' && inSave) {
             const mod = readAdditionalCurrencies(farm.saveGamePath);
             if (mod) detail += ' · ' + currencyModText(mod);
@@ -6209,6 +6680,21 @@ document.querySelectorAll('#settings-modal .settings-tab').forEach(b => b.addEve
 
 // Live check of the savegame path: what's there, or why it won't work —
 // a wrong path used to be ignored without a word on save.
+// Is `file` a careerSavegame.xml of Farming Simulator 25?
+// -> { ok, reason: 'missing' | 'notSave' | 'otherGame', name, map, money }
+function checkCareerSavegame(file) {
+    if (!file || !fs.existsSync(file)) return { ok: false, reason: 'missing' };
+    let xml;
+    try { xml = fs.readFileSync(file, 'utf-8'); } catch (e) { return { ok: false, reason: 'notSave' }; }
+    if (!/<careerSavegame\b/.test(xml)) return { ok: false, reason: 'notSave' };
+    // Saves of the older games sit in their own My Games folders.
+    if (/[\\/]FarmingSimulator20(1\d|2[0-2])[\\/]/i.test(file)) return { ok: false, reason: 'otherGame' };
+    const tag = name => decodeXmlEntities((xml.match(new RegExp('<' + name + '>([^<]*)</' + name + '>')) || [])[1] || '');
+    return { ok: true, name: tag('savegameName'), map: tag('mapTitle'), money: parseFloat(tag('money')), date: tag('saveDate') };
+}
+
+const SAVE_CHECK_TEXT = { missing: 'savePathMissing', notSave: 'savePathNotSave', otherGame: 'savePathOtherGame' };
+
 function checkSavePathInput() {
     const input = document.getElementById('game-save-path');
     const out = document.getElementById('save-path-check');
@@ -6217,22 +6703,53 @@ function checkSavePathInput() {
     if (p && fs.existsSync(p) && fs.statSync(p).isDirectory()) p = path.join(p, 'careerSavegame.xml');
     out.classList.remove('is-ok', 'is-bad');
     if (!p) { out.textContent = ''; return; }
-    if (!fs.existsSync(p)) { out.textContent = t('savePathMissing'); out.classList.add('is-bad'); return; }
-    try {
-        const xml = fs.readFileSync(p, 'utf-8');
-        const tag = name => decodeXmlEntities((xml.match(new RegExp('<' + name + '>([^<]*)</' + name + '>')) || [])[1] || '');
-        if (!/<careerSavegame\b/.test(xml)) throw new Error('not a career savegame');
-        const money = parseFloat(tag('money'));
-        out.textContent = t('savePathFound').replace('{name}', tag('savegameName') || '?').replace('{map}', tag('mapTitle') || '?')
-            .replace('{money}', isNaN(money) ? '–' : finMoney(money));
-        out.classList.add('is-ok');
-    } catch (e) {
-        out.textContent = t('savePathNotSave');
+    const check = checkCareerSavegame(p);
+    if (!check.ok) {
+        out.textContent = t(SAVE_CHECK_TEXT[check.reason]) + ' ' + t('savePathNotKept');
         out.classList.add('is-bad');
+        return;
     }
+    out.textContent = t('savePathFound').replace('{name}', check.name || '?').replace('{map}', check.map || '?')
+        .replace('{money}', isNaN(check.money) ? '–' : finMoney(check.money));
+    out.classList.add('is-ok');
 }
 const gameSavePathField = document.getElementById('game-save-path');
-if (gameSavePathField) gameSavePathField.addEventListener('input', checkSavePathInput);
+if (gameSavePathField) gameSavePathField.addEventListener('input', () => { checkSavePathInput(); markSettingsSaveChoice(); });
+
+// Farm settings: the game's saves to pick from, as in the new farm window.
+// A shared or FTP copy is the multiplayer section's business, so no list then.
+function renderSettingsSaveChoices(farm) {
+    const box = document.getElementById('settings-save-choices');
+    if (!box) return;
+    if (!farm || ['shared', 'ftp'].includes(farm.saveSource)) { box.hidden = true; box.innerHTML = ''; return; }
+    const saves = listGameSaves();
+    box.hidden = !saves.length;
+    box.innerHTML = saves.map(s => `<button type="button" class="save-choice" data-path="${escapeHtml(s.file)}">
+        <span class="save-choice-title">${escapeHtml(`${s.name || t('newFarmSaveUnnamed')} · ${s.map || '?'}`)}</span>
+        <span class="save-choice-sub">${escapeHtml([`savegame${s.slot}`, isNaN(s.money) ? '' : finMoney(s.money), s.date].filter(Boolean).join(' · '))}</span></button>`).join('');
+    markSettingsSaveChoice();
+}
+function markSettingsSaveChoice() {
+    const box = document.getElementById('settings-save-choices');
+    const input = document.getElementById('game-save-path');
+    if (!box || !input) return;
+    const now = input.value.trim().replace(/"/g, '');
+    const same = p => !!now && path.resolve(p).toLowerCase() === path.resolve(now).toLowerCase();
+    box.querySelectorAll('.save-choice').forEach(b => {
+        const on = same(b.dataset.path);
+        b.classList.toggle('is-selected', on);
+        b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+}
+const settingsSaveChoices = document.getElementById('settings-save-choices');
+if (settingsSaveChoices) settingsSaveChoices.addEventListener('click', e => {
+    const btn = e.target.closest('.save-choice');
+    if (!btn || !gameSavePathInput) return;
+    gameSavePathInput.value = btn.dataset.path;
+    checkSavePathInput();
+    markSettingsSaveChoice();
+    applyFarmSettings(gameSavePathInput);
+});
 
 function renderGameFarmChoice(farm) {
     const row = document.getElementById('game-farm-row');
@@ -6337,9 +6854,11 @@ if (settingsBtn) {
         }
         renderAnimalModsInfo(farm);
         renderLiveLinkSettings(farm);
+        if (typeof mpRenderSettings === 'function') mpRenderSettings(farm);
         renderGameFarmChoice(farm);
         refreshUndoSeasonButton(farm);
         showSettingsTab('save');
+        renderSettingsSaveChoices(farm);
         checkSavePathInput();
         renderFieldBackupChoice(farm);
         const grassLimitInput = document.getElementById('grassland-limit-input');
@@ -6352,23 +6871,7 @@ if (settingsBtn) {
         // Manual import is rarely needed: folded unless this farm already uses it.
         const advanced = document.getElementById('settings-advanced');
         if (advanced) advanced.open = !!(farm && (farm.cropsSourceLabel || farm.animalDefsSourceLabel));
-        if (cropsLoadedInfo) {
-            let info = AVAILABLE_CROPS.length > 0
-                ? `${t('currentlyLoaded')}: ${AVAILABLE_CROPS.length} ${t('cropsLoaded')}`
-                : t('noCropsLoadedYet');
-            if (LIVE_CROPS_KEY) info += ' ' + t('cropsFromLink');
-            else if (mapCropsInfo && mapCropsInfo.ok) info += ' ' + t('cropsFromMapMod').replace('{mod}', mapCropsInfo.modName);
-            // Which crops the crop files make grassland (cut several times, carried over).
-            const grassland = AVAILABLE_CROPS.filter(isCutCrop);
-            if (grassland.length) info += ' ' + t('grasslandOnMap').replace('{list}', grassland.map(translateCropName).join(', '));
-            cropsLoadedInfo.innerText = info;
-        }
-        if (animalDefsLoadedInfo) {
-            const animalCount = Object.keys(ANIMAL_NEEDS_DATA).length;
-            animalDefsLoadedInfo.innerText = animalCount > 0
-                ? `${t('animalBreedsLoaded')}: ${animalCount}.`
-                : t('noAnimalDefsYet');
-        }
+        refreshImportInfo();
         pendingCropFiles = null;
         pendingAnimalDefFiles = null;
 
@@ -6391,17 +6894,41 @@ if (settingsBtn) {
     });
 }
 
+// What the crop and animal lists hold now: on opening Settings and after a
+// folder is read.
+function refreshImportInfo() {
+    if (cropsLoadedInfo) {
+        let info = AVAILABLE_CROPS.length > 0
+            ? `${t('currentlyLoaded')}: ${AVAILABLE_CROPS.length} ${t('cropsLoaded')}`
+            : t('noCropsLoadedYet');
+        if (LIVE_CROPS_KEY) info += ' ' + t('cropsFromLink');
+        else if (mapCropsInfo && mapCropsInfo.ok) info += ' ' + t('cropsFromMapMod').replace('{mod}', mapCropsInfo.modName);
+        // Which crops the crop files make grassland (cut several times, carried over).
+        const grassland = AVAILABLE_CROPS.filter(isCutCrop);
+        if (grassland.length) info += ' ' + t('grasslandOnMap').replace('{list}', grassland.map(translateCropName).join(', '));
+        cropsLoadedInfo.innerText = info;
+    }
+    if (animalDefsLoadedInfo) {
+        const animalCount = Object.keys(ANIMAL_NEEDS_DATA).length;
+        animalDefsLoadedInfo.innerText = animalCount > 0
+            ? `${t('animalBreedsLoaded')}: ${animalCount}.`
+            : t('noAnimalDefsYet');
+    }
+}
+
 if (browseSaveBtn && gameSavePathInput) {
     browseSaveBtn.addEventListener('click', async (e) => {
         e.preventDefault();
         const result = await ipcRenderer.invoke('show-open-dialog', {
-            title: t('gameSavePathLabel'),
+            title: t('settingsSavePick'),
             properties: ['openFile'],
             filters: [{ name: 'careerSavegame.xml', extensions: ['xml'] }, { name: 'All files', extensions: ['*'] }]
         });
         if (result.canceled || !result.filePaths || result.filePaths.length === 0) return;
         gameSavePathInput.value = result.filePaths[0];
         checkSavePathInput();
+        markSettingsSaveChoice();
+        applyFarmSettings(gameSavePathInput);
     });
 }
 
@@ -6432,7 +6959,7 @@ if (browseCropsBtn && cropsFolderPicker && cropsFolderInput) {
         } catch (err) { /* keep the file-count fallback */ }
 
         cropsFolderInput.value = rootLabel;
-        if (cropsLoadedInfo) cropsLoadedInfo.innerText = `${t('readyToScan')} ${files.length} ${t('clickSaveImport')}`;
+        applyFarmSettings(cropsFolderPicker);
     });
 }
 
@@ -6461,267 +6988,285 @@ if (browseAnimalDefsBtn && animalDefsFolderPicker && animalDefsFolderInput) {
         } catch (err) { /* keep the file-count fallback */ }
 
         animalDefsFolderInput.value = rootLabel;
-        if (animalDefsLoadedInfo) animalDefsLoadedInfo.innerText = `${t('readyToScan')} ${files.length} ${t('clickSaveImport')}`;
+        applyFarmSettings(animalDefsFolderPicker);
     });
 }
 
-if (saveSettingsBtn) {
-    saveSettingsBtn.addEventListener('click', () => {
-        if ((pendingCropFiles && pendingCropFiles.length > 0) || (pendingAnimalDefFiles && pendingAnimalDefFiles.length > 0)) {
-            let combined = {};
-            let animalNeeds = {};
-            let xmlCount = 0;
-            let cropsFound = 0;
-            let animalDefsFound = 0;
-            let animalFiles = [];
-            let readErrors = [];
-            let brokenAnimalFiles = [];
+// Farm settings save as they change, like the field window: each change
+// runs this with the control that changed. Picking a crop or animal folder
+// reads it at once; the save is read again only when its path or farm changed.
+const SETTINGS_SAVE_IDS = ['game-save-path', 'game-farm-select'];
+function settingsAutoSaves(el) {
+    return !!el && !!el.matches && el.matches('input, select, textarea') && el.type !== 'file'
+        && !el.closest('[data-settings-tab="multiplayer"], [data-settings-tab="advanced"]');
+}
+function applyFarmSettings(target) {
+    const id = (target && target.id) || '';
+    if ((pendingCropFiles && pendingCropFiles.length > 0) || (pendingAnimalDefFiles && pendingAnimalDefFiles.length > 0)) {
+        let combined = {};
+        let animalNeeds = {};
+        let xmlCount = 0;
+        let cropsFound = 0;
+        let animalDefsFound = 0;
+        let animalFiles = [];
+        let readErrors = [];
+        let brokenAnimalFiles = [];
 
-            if (pendingCropFiles && pendingCropFiles.length > 0) {
-                const r = buildCropsCalendarFromFiles(pendingCropFiles);
-                combined = { ...combined, ...r.combined };
-                animalNeeds = { ...animalNeeds, ...r.animalNeeds };
-                xmlCount += r.xmlCount;
-                cropsFound += r.cropsFound;
-                animalDefsFound += r.animalDefsFound;
-                animalFiles = animalFiles.concat(r.animalFiles);
-                readErrors = readErrors.concat(r.readErrors);
-                brokenAnimalFiles = brokenAnimalFiles.concat(r.brokenAnimalFiles);
-            }
-            if (pendingAnimalDefFiles && pendingAnimalDefFiles.length > 0) {
-                const r = buildCropsCalendarFromFiles(pendingAnimalDefFiles);
-                combined = { ...combined, ...r.combined };
-                animalNeeds = { ...animalNeeds, ...r.animalNeeds };
-                xmlCount += r.xmlCount;
-                cropsFound += r.cropsFound;
-                animalDefsFound += r.animalDefsFound;
-                animalFiles = animalFiles.concat(r.animalFiles);
-                readErrors = readErrors.concat(r.readErrors);
-                brokenAnimalFiles = brokenAnimalFiles.concat(r.brokenAnimalFiles);
-            }
+        if (pendingCropFiles && pendingCropFiles.length > 0) {
+            const r = buildCropsCalendarFromFiles(pendingCropFiles);
+            combined = { ...combined, ...r.combined };
+            animalNeeds = { ...animalNeeds, ...r.animalNeeds };
+            xmlCount += r.xmlCount;
+            cropsFound += r.cropsFound;
+            animalDefsFound += r.animalDefsFound;
+            animalFiles = animalFiles.concat(r.animalFiles);
+            readErrors = readErrors.concat(r.readErrors);
+            brokenAnimalFiles = brokenAnimalFiles.concat(r.brokenAnimalFiles);
+        }
+        if (pendingAnimalDefFiles && pendingAnimalDefFiles.length > 0) {
+            const r = buildCropsCalendarFromFiles(pendingAnimalDefFiles);
+            combined = { ...combined, ...r.combined };
+            animalNeeds = { ...animalNeeds, ...r.animalNeeds };
+            xmlCount += r.xmlCount;
+            cropsFound += r.cropsFound;
+            animalDefsFound += r.animalDefsFound;
+            animalFiles = animalFiles.concat(r.animalFiles);
+            readErrors = readErrors.concat(r.readErrors);
+            brokenAnimalFiles = brokenAnimalFiles.concat(r.brokenAnimalFiles);
+        }
 
-            const cropCount = Object.keys(combined).length;
-            const animalDefCount = Object.keys(animalNeeds).length;
-            const summaryParts = [];
+        const cropCount = Object.keys(combined).length;
+        const animalDefCount = Object.keys(animalNeeds).length;
+        const summaryParts = [];
 
-            // The Settings modal is only reachable from inside a farm, so a
-            // current farm is guaranteed — write the map data into its folder.
-            const importFarm = getCurrentFarm();
+        // The Settings modal is only reachable from inside a farm, so a
+        // current farm is guaranteed — write the map data into its folder.
+        const importFarm = getCurrentFarm();
 
-            if (!importFarm) {
-                summaryParts.push(t('importNoFarmOpen'));
-            } else {
-                if (cropCount > 0) {
-                    const generatedPath = path.join(farmDir(importFarm), 'crops_config.json');
-                    try {
-                        // Merge onto whatever this farm already has (e.g. from
-                        // an earlier scan of a different subfolder) instead of
-                        // replacing it outright, so re-importing a partial
-                        // folder doesn't erase previously-imported crops that
-                        // this scan simply didn't see.
-                        let existing = {};
-                        if (fs.existsSync(generatedPath)) {
-                            try { existing = JSON.parse(fs.readFileSync(generatedPath, 'utf-8')) || {}; }
-                            catch (e) { /* corrupt existing file — start fresh from this scan */ }
-                        }
-                        const merged = { ...existing, _calendarVersion: CROP_CALENDAR_VERSION };
-                        Object.keys(combined).forEach(cropName => {
-                            merged[cropName] = { ...(merged[cropName] || {}), ...combined[cropName] };
-                        });
-                        fs.writeFileSync(generatedPath, JSON.stringify(merged, null, 2), 'utf-8');
-                        importFarm.cropsSourceLabel = cropsFolderInput ? cropsFolderInput.value : "";
-                        summaryParts.push(t('importCropsDone').replace('{n}', cropCount).replace('{d}', cropsFound));
-                    } catch (err) {
-                        summaryParts.push(t('importCropsSaveError').replace('{e}', err.message || err));
-                        console.error('Could not save crops_config.json', err);
+        if (!importFarm) {
+            summaryParts.push(t('importNoFarmOpen'));
+        } else {
+            if (cropCount > 0) {
+                const generatedPath = path.join(farmDir(importFarm), 'crops_config.json');
+                try {
+                    // Merge onto whatever this farm already has (e.g. from
+                    // an earlier scan of a different subfolder) instead of
+                    // replacing it outright, so re-importing a partial
+                    // folder doesn't erase previously-imported crops that
+                    // this scan simply didn't see.
+                    let existing = {};
+                    if (fs.existsSync(generatedPath)) {
+                        try { existing = JSON.parse(fs.readFileSync(generatedPath, 'utf-8')) || {}; }
+                        catch (e) { /* corrupt existing file — start fresh from this scan */ }
                     }
-                }
-
-                if (animalDefCount > 0) {
-                    const generatedAnimalPath = path.join(farmDir(importFarm), 'animal_needs_config.json');
-                    try {
-                        let existing = {};
-                        if (fs.existsSync(generatedAnimalPath)) {
-                            try { existing = JSON.parse(fs.readFileSync(generatedAnimalPath, 'utf-8')) || {}; }
-                            catch (e) { /* corrupt existing file — start fresh from this scan */ }
-                        }
-                        const merged = { ...existing, ...animalNeeds };
-                        fs.writeFileSync(generatedAnimalPath, JSON.stringify(merged, null, 2), 'utf-8');
-                        importFarm.animalDefsSourceLabel = animalDefsFolderInput ? animalDefsFolderInput.value : "";
-                        // Remembered so they're re-read on every start (see refreshAnimalDefsFromSource).
-                        importFarm.animalDefsFiles = [...new Set([...(importFarm.animalDefsFiles || []), ...animalFiles])];
-                        summaryParts.push(t('importAnimalsDone').replace('{n}', animalDefCount));
-                    } catch (err) {
-                        summaryParts.push(t('importAnimalsSaveError').replace('{e}', err.message || err));
-                        console.error('Could not save animal_needs_config.json', err);
-                    }
-                }
-
-                saveFarmData(importFarm, { undo: false });
-                loadFarmConfigs(importFarm);
-                // Reflect the fresh crop list in the planner behind the modal.
-                if (currentFarmId && plannerView && plannerView.style.display !== 'none' && !isEditMode) {
-                    renderSeasonView();
+                    const merged = { ...existing, _calendarVersion: CROP_CALENDAR_VERSION };
+                    Object.keys(combined).forEach(cropName => {
+                        merged[cropName] = { ...(merged[cropName] || {}), ...combined[cropName] };
+                    });
+                    fs.writeFileSync(generatedPath, JSON.stringify(merged, null, 2), 'utf-8');
+                    importFarm.cropsSourceLabel = cropsFolderInput ? cropsFolderInput.value : "";
+                    summaryParts.push(t('importCropsDone').replace('{n}', cropCount).replace('{d}', cropsFound));
+                } catch (err) {
+                    summaryParts.push(t('importCropsSaveError').replace('{e}', err.message || err));
+                    console.error('Could not save crops_config.json', err);
                 }
             }
 
-            brokenAnimalFiles.forEach(f => {
-                summaryParts.push(t('importAnimalsBrokenXml').replace('{file}', f.name).replace('{line}', f.line));
+            if (animalDefCount > 0) {
+                const generatedAnimalPath = path.join(farmDir(importFarm), 'animal_needs_config.json');
+                try {
+                    let existing = {};
+                    if (fs.existsSync(generatedAnimalPath)) {
+                        try { existing = JSON.parse(fs.readFileSync(generatedAnimalPath, 'utf-8')) || {}; }
+                        catch (e) { /* corrupt existing file — start fresh from this scan */ }
+                    }
+                    const merged = { ...existing, ...animalNeeds };
+                    fs.writeFileSync(generatedAnimalPath, JSON.stringify(merged, null, 2), 'utf-8');
+                    importFarm.animalDefsSourceLabel = animalDefsFolderInput ? animalDefsFolderInput.value : "";
+                    // Remembered so they're re-read on every start (see refreshAnimalDefsFromSource).
+                    importFarm.animalDefsFiles = [...new Set([...(importFarm.animalDefsFiles || []), ...animalFiles])];
+                    summaryParts.push(t('importAnimalsDone').replace('{n}', animalDefCount));
+                } catch (err) {
+                    summaryParts.push(t('importAnimalsSaveError').replace('{e}', err.message || err));
+                    console.error('Could not save animal_needs_config.json', err);
+                }
+            }
+
+            saveFarmData(importFarm, { undo: false });
+            loadFarmConfigs(importFarm);
+            // Reflect the fresh crop list in the planner behind the modal.
+            if (currentFarmId && plannerView && plannerView.style.display !== 'none' && !isEditMode) {
+                renderSeasonView();
+            }
+        }
+
+        brokenAnimalFiles.forEach(f => {
+            summaryParts.push(t('importAnimalsBrokenXml').replace('{file}', f.name).replace('{line}', f.line));
+        });
+        if (readErrors.length > 0) {
+            summaryParts.push(t('importReadErrors').replace('{n}', readErrors.length));
+        }
+
+        if (summaryParts.length > 0) {
+            showNotice(t('noticeImportTitle'), t('importSummary').replace('{parts}', summaryParts.join('; ')).replace('{n}', xmlCount));
+        } else {
+            showNotice(t('noticeImportTitle'), t('importNothingFound').replace('{n}', xmlCount), true);
+        }
+        pendingCropFiles = null;
+        pendingAnimalDefFiles = null;
+    }
+
+    {
+        const grassLimitInput = document.getElementById('grassland-limit-input');
+        const farm = getCurrentFarm();
+        const v = grassLimitInput ? parseInt(grassLimitInput.value, 10) : NaN;
+        if (farm && v > 0 && v !== grasslandSeasonLimit(farm)) {
+            farm.grasslandMaxSeasons = v;
+            saveFarmData(farm);
+            if (!isEditMode) renderSeasonView();
+        }
+    }
+
+    {
+        const currencySelect = document.getElementById('currency-select');
+        const farm = getCurrentFarm();
+        if (currencySelect && farm && (farm.currency || 'auto') !== currencySelect.value) {
+            farm.currency = currencySelect.value;
+            saveFarmData(farm);
+            refreshPlannerHeader(farm);
+        }
+        const rateInput = document.getElementById('currency-rate-input');
+        const rate = rateInput ? parseDecimal(rateInput.value) : NaN;
+        if (farm && currencyHasRate(farm.currency) && rate > 0 && rate !== currencyRateOf(farm)) {
+            farm.currencyRates = { ...(farm.currencyRates || {}), [farm.currency]: rate };
+            saveFarmData(farm);
+            refreshPlannerHeader(farm);
+        }
+    }
+
+    if (autoSyncToggle) {
+        const farm = getCurrentFarm();
+        if (farm && farm.autoSync !== autoSyncToggle.checked) {
+            farm.autoSync = autoSyncToggle.checked;
+            saveFarmData(farm);
+        }
+    }
+
+    if (settingsMapNameInput) {
+        const farm = getCurrentFarm();
+        if (farm) {
+            const newMap = settingsMapNameInput.value.trim();
+            if ((farm.mapName || "") !== newMap) {
+                farm.mapName = newMap;
+                saveFarmData(farm);
+                if (plannerTitle) plannerTitle.innerText = newMap ? `${farm.name} · ${newMap}` : farm.name;
+            }
+        }
+    }
+
+    // Per-farm toggles: whole-farmland area, and whether detected animal
+    // mods count in the feed planner.
+    {
+        const farm = getCurrentFarm();
+        if (farm) {
+            const flToggle = document.getElementById('farmland-area-toggle');
+            const showFarmlandArea = flToggle ? flToggle.checked : !!farm.showFarmlandArea;
+            // Unchecked mods are off for this farm; a mod not in the save
+            // keeps whatever it was set to.
+            const off = new Set(disabledModsOf(farm));
+            document.querySelectorAll('#animal-mods-info .supported-mod-toggle').forEach(cb => {
+                if (cb.disabled) return;
+                if (cb.checked) off.delete(cb.dataset.mod); else off.add(cb.dataset.mod);
             });
-            if (readErrors.length > 0) {
-                summaryParts.push(t('importReadErrors').replace('{n}', readErrors.length));
-            }
-
-            if (summaryParts.length > 0) {
-                showNotice(t('noticeImportTitle'), t('importSummary').replace('{parts}', summaryParts.join('; ')).replace('{n}', xmlCount));
-            } else {
-                showNotice(t('noticeImportTitle'), t('importNothingFound').replace('{n}', xmlCount), true);
-            }
-            pendingCropFiles = null;
-            pendingAnimalDefFiles = null;
-        }
-
-        {
-            const grassLimitInput = document.getElementById('grassland-limit-input');
-            const farm = getCurrentFarm();
-            const v = grassLimitInput ? parseInt(grassLimitInput.value, 10) : NaN;
-            if (farm && v > 0 && v !== grasslandSeasonLimit(farm)) {
-                farm.grasslandMaxSeasons = v;
+            const disabledMods = SUPPORTED_MODS.map(d => d.id).filter(id => off.has(id));
+            const wasOff = SUPPORTED_MODS.map(d => d.id).filter(id => disabledModsOf(farm).has(id));
+            const modsChanged = disabledMods.join() !== wasOff.join();
+            if (showFarmlandArea !== !!farm.showFarmlandArea || modsChanged) {
+                farm.showFarmlandArea = showFarmlandArea;
+                farm.disabledMods = disabledMods;
+                delete farm.ignoreAfc;
+                delete farm.ignoreEas;
                 saveFarmData(farm);
-                if (!isEditMode) renderSeasonView();
-            }
-        }
-
-        {
-            const currencySelect = document.getElementById('currency-select');
-            const farm = getCurrentFarm();
-            if (currencySelect && farm && (farm.currency || 'auto') !== currencySelect.value) {
-                farm.currency = currencySelect.value;
-                saveFarmData(farm);
+                loadFarmConfigs(farm);
+                refreshFarmlandInfo(farm);
                 refreshPlannerHeader(farm);
-            }
-            const rateInput = document.getElementById('currency-rate-input');
-            const rate = rateInput ? parseDecimal(rateInput.value) : NaN;
-            if (farm && currencyHasRate(farm.currency) && rate > 0 && rate !== currencyRateOf(farm)) {
-                farm.currencyRates = { ...(farm.currencyRates || {}), [farm.currency]: rate };
-                saveFarmData(farm);
-                refreshPlannerHeader(farm);
+                if (plannerView && plannerView.style.display !== 'none' && !isEditMode) renderSeasonView();
             }
         }
+    }
 
-        if (autoSyncToggle) {
-            const farm = getCurrentFarm();
-            if (farm && farm.autoSync !== autoSyncToggle.checked) {
-                farm.autoSync = autoSyncToggle.checked;
-                saveFarmData(farm);
-            }
-        }
-
-        if (settingsMapNameInput) {
-            const farm = getCurrentFarm();
-            if (farm) {
-                const newMap = settingsMapNameInput.value.trim();
-                if ((farm.mapName || "") !== newMap) {
-                    farm.mapName = newMap;
-                    saveFarmData(farm);
-                    if (plannerTitle) plannerTitle.innerText = newMap ? `${farm.name} · ${newMap}` : farm.name;
+    // Reading the save again (and redrawing the plan) only when the save or its farm changed.
+    if (gameSavePathInput && SETTINGS_SAVE_IDS.includes(id)) {
+        let pathToFile = gameSavePathInput.value.trim().replace(/"/g, '');
+        if (pathToFile && fs.existsSync(pathToFile) && fs.statSync(pathToFile).isDirectory()) pathToFile = path.join(pathToFile, 'careerSavegame.xml');
+        // Only a save of this game is kept; the line under the field says what's wrong.
+        if (pathToFile && checkCareerSavegame(pathToFile).ok) {
+            const allFarms = getAllFarms();
+            const idx = allFarms.findIndex(f => f.id === currentFarmId);
+            if (idx > -1) {
+                const target = allFarms[idx];
+                const gameFarmRow = document.getElementById('game-farm-row');
+                const gameFarmSelect = document.getElementById('game-farm-select');
+                if (target.saveGamePath !== pathToFile) {
+                    // Another save: pick its farm again from scratch.
+                    delete target.gameFarmId;
+                    delete target.gameFarmConfirmed;
+                    target.saveGamePath = pathToFile;
+                    resolveGameFarmId(target);
+                } else if (gameFarmRow && !gameFarmRow.hidden && gameFarmSelect && gameFarmSelect.value) {
+                    target.gameFarmId = gameFarmSelect.value;
+                    target.gameFarmConfirmed = true;
                 }
+                useSaveFarm(target);
+                const newData = readGameSave(pathToFile);
+                if (newData.balance !== null) allFarms[idx].balance = newData.balance;
+                if (newData.month) allFarms[idx].month = newData.month;
+                if (newData.loan !== null) allFarms[idx].loan = newData.loan;
+                saveFarmData(allFarms[idx]);
+                if (currentFarmId === allFarms[idx].id) openPlanner(currentFarmId);
             }
         }
+    }
 
-        // Per-farm toggles: whole-farmland area, and whether detected animal
-        // mods count in the feed planner.
-        {
-            const farm = getCurrentFarm();
-            if (farm) {
-                const flToggle = document.getElementById('farmland-area-toggle');
-                const showFarmlandArea = flToggle ? flToggle.checked : !!farm.showFarmlandArea;
-                // Unchecked mods are off for this farm; a mod not in the save
-                // keeps whatever it was set to.
-                const off = new Set(disabledModsOf(farm));
-                document.querySelectorAll('#animal-mods-info .supported-mod-toggle').forEach(cb => {
-                    if (cb.disabled) return;
-                    if (cb.checked) off.delete(cb.dataset.mod); else off.add(cb.dataset.mod);
-                });
-                const disabledMods = SUPPORTED_MODS.map(d => d.id).filter(id => off.has(id));
-                const wasOff = SUPPORTED_MODS.map(d => d.id).filter(id => disabledModsOf(farm).has(id));
-                const modsChanged = disabledMods.join() !== wasOff.join();
-                if (showFarmlandArea !== !!farm.showFarmlandArea || modsChanged) {
-                    farm.showFarmlandArea = showFarmlandArea;
-                    farm.disabledMods = disabledMods;
-                    delete farm.ignoreAfc;
-                    delete farm.ignoreEas;
-                    saveFarmData(farm);
-                    loadFarmConfigs(farm);
-                    refreshFarmlandInfo(farm);
-                    refreshPlannerHeader(farm);
-                    if (plannerView && plannerView.style.display !== 'none' && !isEditMode) renderSeasonView();
-                }
-            }
-        }
+    // Apply the auto-sync choice immediately if a planner is open (start it,
+    // restart it against a new path, or stop it — startAutoSync handles all).
+    if ((SETTINGS_SAVE_IDS.includes(id) || id === 'auto-sync-toggle') && currentFarmId != null && plannerView && plannerView.style.display !== 'none') {
+        startAutoSync(currentFarmId);
+    }
 
-        if (gameSavePathInput) {
-            let pathToFile = gameSavePathInput.value.trim().replace(/"/g, '');
-            if (pathToFile && fs.existsSync(pathToFile) && fs.statSync(pathToFile).isDirectory()) pathToFile = path.join(pathToFile, 'careerSavegame.xml');
-            if (pathToFile && fs.existsSync(pathToFile)) {
-                const allFarms = getAllFarms();
-                const idx = allFarms.findIndex(f => f.id === currentFarmId);
-                if (idx > -1) {
-                    const target = allFarms[idx];
-                    const gameFarmRow = document.getElementById('game-farm-row');
-                    const gameFarmSelect = document.getElementById('game-farm-select');
-                    if (target.saveGamePath !== pathToFile) {
-                        // Another save: pick its farm again from scratch.
-                        delete target.gameFarmId;
-                        delete target.gameFarmConfirmed;
-                        target.saveGamePath = pathToFile;
-                        resolveGameFarmId(target);
-                    } else if (gameFarmRow && !gameFarmRow.hidden && gameFarmSelect && gameFarmSelect.value) {
-                        target.gameFarmId = gameFarmSelect.value;
-                        target.gameFarmConfirmed = true;
-                    }
-                    useSaveFarm(target);
-                    const newData = readGameSave(pathToFile);
-                    if (newData.balance !== null) allFarms[idx].balance = newData.balance;
-                    if (newData.month) allFarms[idx].month = newData.month;
-                    if (newData.loan !== null) allFarms[idx].loan = newData.loan;
-                    saveFarmData(allFarms[idx]);
-                    if (currentFarmId === allFarms[idx].id) openPlanner(currentFarmId);
-                }
-            }
-        }
+    // "Adjust rates" (relocated from Zaopatrzenie), all in one saveSupplyRates() call.
+    const supplyAdjustContainer = document.getElementById('settings-supply-adjust');
+    if (supplyAdjustContainer && supplyAdjustContainer.contains(target)) {
+        const rates = getSupplyRates();
+        const assumeEl = supplyAdjustContainer.querySelector('#supply-assume-fert');
+        if (assumeEl) rates.assumeAllFertilized = assumeEl.checked;
+        const num = (id) => { const el = supplyAdjustContainer.querySelector('#' + id); return el ? (parseFloat(el.value) || 0) : undefined; };
+        const buffer = num('supply-buffer'); if (buffer !== undefined) rates.bufferPct = buffer;
+        const nDensity = num('supply-n-density'); if (nDensity !== undefined) rates.nDensity = nDensity;
+        const manureN = num('supply-manure-n'); if (manureN !== undefined) rates.manureN = manureN;
+        const slurryN = num('supply-slurry-n'); if (slurryN !== undefined) rates.slurryN = slurryN;
+        const digestateN = num('supply-digestate-n'); if (digestateN !== undefined) rates.digestateN = digestateN;
+        supplyAdjustContainer.querySelectorAll('.supply-rate-input').forEach(inp => {
+            const c = inp.dataset.supplyCrop, field = inp.dataset.supplyField;
+            if (!rates.crops[c]) rates.crops[c] = {};
+            const v = inp.value.trim();
+            if (v === '') delete rates.crops[c][field]; else rates.crops[c][field] = parseFloat(v);
+            if (Object.keys(rates.crops[c]).length === 0) delete rates.crops[c];
+        });
+        saveSupplyRates(rates);
+    }
 
-        // Apply the auto-sync choice immediately if a planner is open (start it,
-        // restart it against a new path, or stop it — startAutoSync handles all).
-        if (currentFarmId != null && plannerView && plannerView.style.display !== 'none') {
-            startAutoSync(currentFarmId);
-        }
+    if (id === 'crops-folder-picker' || id === 'animal-defs-folder-picker') refreshImportInfo();
+    flashSettingsSaved();
+}
 
-        // "Adjust rates" (relocated from Zaopatrzenie) — batch-saved here like
-        // every other field in this modal, in one saveSupplyRates() call.
-        const supplyAdjustContainer = document.getElementById('settings-supply-adjust');
-        if (supplyAdjustContainer) {
-            const rates = getSupplyRates();
-            const assumeEl = supplyAdjustContainer.querySelector('#supply-assume-fert');
-            if (assumeEl) rates.assumeAllFertilized = assumeEl.checked;
-            const num = (id) => { const el = supplyAdjustContainer.querySelector('#' + id); return el ? (parseFloat(el.value) || 0) : undefined; };
-            const buffer = num('supply-buffer'); if (buffer !== undefined) rates.bufferPct = buffer;
-            const nDensity = num('supply-n-density'); if (nDensity !== undefined) rates.nDensity = nDensity;
-            const manureN = num('supply-manure-n'); if (manureN !== undefined) rates.manureN = manureN;
-            const slurryN = num('supply-slurry-n'); if (slurryN !== undefined) rates.slurryN = slurryN;
-            const digestateN = num('supply-digestate-n'); if (digestateN !== undefined) rates.digestateN = digestateN;
-            supplyAdjustContainer.querySelectorAll('.supply-rate-input').forEach(inp => {
-                const c = inp.dataset.supplyCrop, field = inp.dataset.supplyField;
-                if (!rates.crops[c]) rates.crops[c] = {};
-                const v = inp.value.trim();
-                if (v === '') delete rates.crops[c][field]; else rates.crops[c][field] = parseFloat(v);
-                if (Object.keys(rates.crops[c]).length === 0) delete rates.crops[c];
-            });
-            saveSupplyRates(rates);
-        }
-
-        closeModal(settingsModal);
-    });
+function flashSettingsSaved() {
+    const el = document.getElementById('settings-save-status');
+    if (!el) return;
+    el.innerHTML = `<i class="fa-solid fa-check" aria-hidden="true"></i> ${escapeHtml(t('settingsSaved'))}`;
+    el.classList.add('is-saved');
+    clearTimeout(el._timer);
+    el._timer = setTimeout(() => { el.classList.remove('is-saved'); el.textContent = t('settingsAutoSave'); }, 2500);
 }
 
 const openFieldSoilBtn = document.getElementById('open-field-soil-btn');
@@ -6729,7 +7274,16 @@ if (openFieldSoilBtn) openFieldSoilBtn.addEventListener('click', () => {
     closeModal(settingsModal);
     showPlannerView('fieldsoil');
 });
-if (cancelSettingsBtn) cancelSettingsBtn.addEventListener('click', () => closeModal(settingsModal));
+// Close, or Escape: a field still being typed in hasn't sent its change yet.
+function closeSettingsModal() {
+    const a = document.activeElement;
+    if (settingsModal && settingsModal.contains(a) && settingsAutoSaves(a)) applyFarmSettings(a);
+    closeModal(settingsModal);
+}
+if (cancelSettingsBtn) cancelSettingsBtn.addEventListener('click', closeSettingsModal);
+if (settingsModal) settingsModal.addEventListener('change', e => {
+    if (settingsAutoSaves(e.target)) applyFarmSettings(e.target);
+});
 
 // =============================================================
 // SECTION 10: DASHBOARD LOGIC (FARM MANAGEMENT)
@@ -6749,6 +7303,8 @@ if (farmListClickEl) farmListClickEl.addEventListener('click', e => {
 function renderFarmList(farms) {
     const container = document.querySelector('.farm-list');
     if (!container) return;
+    // The year review's button shows only with farms to look back on.
+    if (typeof yearReviewRenderButtons === 'function') yearReviewRenderButtons();
     container.innerHTML = "";
     if (!farms.length) {
         container.innerHTML = `<div class="farm-list-empty">
@@ -6808,17 +7364,44 @@ function collectFarmFolderFiles(rootDir) {
     return out;
 }
 
+// -> the paths that couldn't be written (the rest is restored all the same).
 function writeFarmFolderFiles(rootDir, files) {
+    const failed = [];
     Object.entries(files || {}).forEach(([relPath, data]) => {
         // Guard against path traversal / absolute paths from a tampered backup.
         const normalized = String(relPath).replace(/\\/g, '/');
-        if (!normalized || normalized.startsWith('/') || normalized.split('/').some(seg => seg === '..' || seg === '')) return;
+        if (!normalized || normalized.startsWith('/') || /^[A-Za-z]:/.test(normalized) || normalized.split('/').some(seg => seg === '..' || seg === '')) return;
         try {
             const dest = path.join(rootDir, normalized);
             fs.mkdirSync(path.dirname(dest), { recursive: true });
             fs.writeFileSync(dest, JSON.stringify(data, null, 2), 'utf-8');
-        } catch (err) { /* non-fatal — restore the rest of the files */ }
+        } catch (err) { failed.push(normalized); }
     });
+    return failed;
+}
+
+// What a backup carries of a farm: not what ties it to this computer's
+// multiplayer (the FTP login, a room's keys, the shared folder and this
+// computer's member id in it). A farm that read its save from the shared
+// folder loses that path too: a restored farm must not join the share again.
+const BACKUP_LOCAL_KEYS = ['ftp', 'room', 'shareDir', 'mpMemberId', 'mpOwnSavePath'];
+function farmForBackup(farm) {
+    const out = { ...farm };
+    BACKUP_LOCAL_KEYS.forEach(k => delete out[k]);
+    if (out.saveSource === 'shared') {
+        delete out.saveSource;
+        delete out.saveGamePath;
+    }
+    return out;
+}
+
+// A backup's farm that is not a farm (a damaged or hand-edited file) is refused.
+function backupFarmLooksRight(farm) {
+    if (!farm || typeof farm !== 'object' || Array.isArray(farm)) return false;
+    if (farm.fields !== undefined && !Array.isArray(farm.fields)) return false;
+    if (Array.isArray(farm.fields) && farm.fields.some(f => !f || typeof f !== 'object')) return false;
+    if (farm.name !== undefined && typeof farm.name !== 'string') return false;
+    return true;
 }
 
 // Returns the saved file's path, or null. quiet: no "exported" notice (the
@@ -6829,13 +7412,16 @@ window.exportFarmBackup = async function (farmId, quiet = false) {
 
     const files = collectFarmFolderFiles(path.join(appDataDir, farm.folderName));
     // Make sure the bundle reflects any unsaved in-memory edits to the farm.
-    files['data.json'] = farm;
+    // The FTP login and a room's keys stay on this computer; so does the sync state of a shared farm.
+    const shareable = farmForBackup(farm);
+    files['data.json'] = shareable;
+    delete files['share-state.json'];
 
     const bundle = {
         exportFormat: 'farmer-planner-backup',
         exportVersion: 2,
         exportedAt: new Date().toISOString(),
-        farm: farm,
+        farm: shareable,
         files: files
     };
 
@@ -6938,7 +7524,9 @@ window.importFarmBackup = async function () {
         return;
     }
 
-    if (!bundle || bundle.exportFormat !== 'farmer-planner-backup' || !bundle.farm) {
+    const filesFarm = bundle && bundle.files && typeof bundle.files === 'object' ? bundle.files['data.json'] : undefined;
+    if (!bundle || bundle.exportFormat !== 'farmer-planner-backup' || !backupFarmLooksRight(bundle.farm)
+        || (filesFarm !== undefined && !backupFarmLooksRight(filesFarm))) {
         showNotice(t('noticeBackupTitle'), t('importErrorFormat'), true);
         return;
     }
@@ -6950,11 +7538,13 @@ window.importFarmBackup = async function () {
     // migrateFarmFolderToId().
     const newId = Date.now().toString();
     const newFolderPath = path.join(appDataDir, newId);
+    let failed = [];
+    try {
     fs.mkdirSync(newFolderPath, { recursive: true });
 
     if (bundle.files && typeof bundle.files === 'object') {
         // v2 backup — restore the whole folder as it was.
-        writeFarmFolderFiles(newFolderPath, bundle.files);
+        failed = writeFarmFolderFiles(newFolderPath, bundle.files).filter(f => f !== 'data.json');
     } else {
         // v1 backup — reconstruct from the old named sections.
         const seasonEntries = Object.entries(bundle.seasons || {});
@@ -6980,15 +7570,23 @@ window.importFarmBackup = async function () {
     // Rewrite data.json last so the restored farm gets a fresh id/folderName and
     // can't collide with a farm that's already there.
     const restoredFarm = {
-        ...bundle.farm,
+        ...farmForBackup(bundle.farm),
         id: newId,
         folderName: newId,
         lastEdited: new Date().toISOString()
     };
-    fs.writeFileSync(path.join(newFolderPath, 'data.json'), JSON.stringify(restoredFarm, null, 2), 'utf-8');
+    if (!Array.isArray(restoredFarm.fields)) restoredFarm.fields = [];
+    writeFileSafely(path.join(newFolderPath, 'data.json'), JSON.stringify(restoredFarm, null, 2));
+    } catch (err) {
+        console.error('Import failed', err);
+        // Half a farm is no farm: what was written goes, so it doesn't sit there unseen.
+        try { fs.rmSync(newFolderPath, { recursive: true, force: true }); } catch (e) { /* stays */ }
+        showNotice(t('noticeBackupTitle'), t('importErrorWrite'), true);
+        return;
+    }
 
     renderFarmList(getAllFarms());
-    showNotice(t('noticeBackupTitle'), t('importSuccess'));
+    showNotice(t('noticeBackupTitle'), t('importSuccess') + (failed.length ? '\n\n' + t('importPartial').replace('{list}', failed.join(', ')) : ''), failed.length > 0);
 };
 
 if (importBackupBtn) importBackupBtn.addEventListener('click', () => { window.importFarmBackup(); });
@@ -6999,21 +7597,22 @@ if (importBackupBtn) importBackupBtn.addEventListener('click', () => { window.im
 // map (and the farm name when it's still empty); the new farm opens linked to it.
 let newFarmSavePath = '';
 
-function listGameSaves() {
-    const gameDir = path.join(path.dirname(appDataDir), 'My Games', 'FarmingSimulator2025');
+// unreadable: gets the savegameN folders whose careerSavegame.xml can't be read.
+function listGameSaves(unreadable) {
+    const gameDir = LOCAL_GAME_DIR;
     let names = [];
     try { names = fs.readdirSync(gameDir).filter(n => /^savegame\d+$/.test(n)); } catch (e) { return []; }
     return names.map(n => {
         const file = path.join(gameDir, n, 'careerSavegame.xml');
-        try {
-            const xml = fs.readFileSync(file, 'utf-8');
-            const tag = name => decodeXmlEntities((xml.match(new RegExp('<' + name + '>([^<]*)</' + name + '>')) || [])[1] || '');
-            return { file, slot: parseInt(n.replace('savegame', ''), 10), name: tag('savegameName'), map: tag('mapTitle'), money: parseFloat(tag('money')), date: tag('saveDate') };
-        } catch (e) {
-            return null;
-        }
+        if (!fs.existsSync(file)) return null;   // an empty slot
+        const check = checkCareerSavegame(file);
+        if (!check.ok) { if (unreadable) unreadable.push(n); return null; }
+        return { file, slot: parseInt(n.replace('savegame', ''), 10), name: check.name, map: check.map, money: check.money, date: check.date };
     }).filter(Boolean).sort((a, b) => a.slot - b.slot);
 }
+
+// Saves picked with Browse… in the new farm window (outside the game's folder).
+let newFarmOtherSaves = [];
 
 function decodeXmlEntities(s) {
     return String(s).replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
@@ -7022,50 +7621,138 @@ function decodeXmlEntities(s) {
 function renderNewFarmSaves() {
     const box = document.getElementById('new-farm-saves');
     if (!box) return;
-    const saves = listGameSaves();
+    const unreadable = [];
+    const saves = listGameSaves(unreadable).concat(newFarmOtherSaves.filter(o => fs.existsSync(o.file)));
     const item = (pathValue, title, sub) => `<button type="button" class="save-choice${pathValue === newFarmSavePath ? ' is-selected' : ''}" data-path="${escapeHtml(pathValue)}">
         <span class="save-choice-title">${escapeHtml(title)}</span>${sub ? `<span class="save-choice-sub">${escapeHtml(sub)}</span>` : ''}</button>`;
-    box.innerHTML = item('', t('newFarmNoSave'), t('newFarmNoSaveHint'))
-        + saves.map(s => item(s.file, `${s.name || t('newFarmSaveUnnamed')} · ${s.map || '?'}`,
+    // The game's saves first; planning without one is the last choice.
+    box.innerHTML = saves.map(s => item(s.file, `${s.name || t('newFarmSaveUnnamed')} · ${s.map || '?'}`,
             [`savegame${s.slot}`, isNaN(s.money) ? '' : finMoney(s.money), s.date].filter(Boolean).join(' · '))).join('');
+    box.insertAdjacentHTML('beforeend', `<button type="button" class="save-choice save-choice--browse" data-browse="1">
+        <span class="save-choice-title"><i class="fa-solid fa-folder-open" aria-hidden="true"></i> ${t('newFarmBrowseSave')}</span>
+        <span class="save-choice-sub">${t('newFarmBrowseSaveHint')}</span></button>`);
+    box.insertAdjacentHTML('beforeend', item('', t('newFarmNoSave'), t('newFarmNoSaveHint')));
     if (!saves.length) box.insertAdjacentHTML('beforeend', `<p class="settings-hint">${t('newFarmNoSavesFound')}</p>`);
+    if (unreadable.length) box.insertAdjacentHTML('beforeend', `<p class="settings-hint">${escapeHtml(t('newFarmSavesUnreadable').replace('{list}', unreadable.join(', ')))}</p>`);
     box.dataset.saves = JSON.stringify(saves.map(s => ({ file: s.file, name: s.name, map: s.map })));
 }
 
+// The save a new farm starts linked to: the most recently saved one that no
+// farm on the list uses yet ('' when there's none — the player picks).
+function newFarmDefaultSave(saves) {
+    const used = new Set(getAllFarms().map(f => f.saveGamePath).filter(Boolean).map(p => path.resolve(p).toLowerCase()));
+    const mtime = file => { try { return fs.statSync(file).mtimeMs; } catch (e) { return 0; } };
+    const free = saves.filter(s => !used.has(path.resolve(s.file).toLowerCase()));
+    if (!free.length) return null;
+    return free.reduce((best, s) => (mtime(s.file) > mtime(best.file) ? s : best));
+}
+
+// The name and map a picked save filled in: picking another save (or none)
+// replaces them, but never what the player typed.
+let newFarmAutoFill = { name: '', map: '' };
+function fillNewFarmFromSave(save) {
+    const fill = (input, key, value) => {
+        if (!input) return;
+        const now = input.value.trim();
+        if (now && now !== newFarmAutoFill[key]) return;
+        input.value = value || '';
+        newFarmAutoFill[key] = value || '';
+    };
+    fill(newFarmInput, 'name', save && save.name);
+    fill(newFarmMapInput, 'map', save && save.map);
+}
+
 const newFarmSavesBox = document.getElementById('new-farm-saves');
+// Browse…: a save outside the game's folder (another Documents folder, a copy).
+async function browseNewFarmSave() {
+    const result = await ipcRenderer.invoke('show-open-dialog', {
+        title: t('newFarmBrowseSave'),
+        properties: ['openFile'],
+        filters: [{ name: 'careerSavegame.xml', extensions: ['xml'] }]
+    });
+    if (result.canceled || !result.filePaths || !result.filePaths.length) return;
+    const file = result.filePaths[0];
+    const check = checkCareerSavegame(file);
+    if (!check.ok) { await showNotice(t('newFarmBrowseSave'), t(SAVE_CHECK_TEXT[check.reason]), true); return; }
+    if (!newFarmOtherSaves.some(o => o.file === file)) {
+        newFarmOtherSaves.push({ file, slot: 0, name: check.name, map: check.map, money: check.money, date: path.basename(path.dirname(file)) });
+    }
+    newFarmSavePath = file;
+    fillNewFarmFromSave({ name: check.name, map: check.map });
+    renderNewFarmSaves();
+}
+
 if (newFarmSavesBox) newFarmSavesBox.addEventListener('click', e => {
     const btn = e.target.closest('.save-choice');
     if (!btn) return;
+    if (btn.dataset.browse) { browseNewFarmSave(); return; }
     newFarmSavePath = btn.dataset.path;
     let saves = [];
     try { saves = JSON.parse(newFarmSavesBox.dataset.saves || '[]'); } catch (err) { /* none */ }
-    const save = saves.find(s => s.file === newFarmSavePath);
-    if (save) {
-        if (newFarmMapInput && save.map) newFarmMapInput.value = save.map;
-        if (newFarmInput && !newFarmInput.value.trim() && save.name) newFarmInput.value = save.name;
-    }
+    fillNewFarmFromSave(saves.find(s => s.file === newFarmSavePath) || null);
     newFarmSavesBox.querySelectorAll('.save-choice').forEach(b => b.classList.toggle('is-selected', b === btn));
 });
 
 if (addFarmBtn) addFarmBtn.addEventListener('click', () => {
     newFarmSavePath = '';
+    newFarmOtherSaves = [];
+    showNewFarmNameError('');
+    if (typeof mpResetNewFarmShare === 'function') mpResetNewFarmShare();
+    // Linked to the game from the start: the newest save no farm uses yet is
+    // picked, with its name and map. Not in the tutorial, whose farm is a demo.
+    newFarmAutoFill = { name: '', map: '' };
+    const preset = !tut.active && newFarmDefaultSave(listGameSaves());
+    if (preset) {
+        newFarmSavePath = preset.file;
+        fillNewFarmFromSave(preset);
+    }
     renderNewFarmSaves();
     openModal(addFarmModal);
     if (newFarmInput) newFarmInput.focus();
 });
 if (cancelAddBtn) cancelAddBtn.addEventListener('click', () => { closeModal(addFarmModal); if (newFarmInput) newFarmInput.value = ""; if (newFarmMapInput) newFarmMapInput.value = ""; });
 
+function showNewFarmNameError(text) {
+    const el = document.getElementById('new-farm-name-error');
+    if (el) { el.textContent = text; el.hidden = !text; }
+    if (newFarmInput) newFarmInput.setAttribute('aria-invalid', text ? 'true' : 'false');
+}
+
+if (newFarmInput) {
+    newFarmInput.addEventListener('input', () => showNewFarmNameError(''));
+    // Enter adds the farm, like the Add button.
+    newFarmInput.addEventListener('keydown', e => { if (e.key === 'Enter' && confirmAddBtn) { e.preventDefault(); confirmAddBtn.click(); } });
+}
+
 if (confirmAddBtn) {
     confirmAddBtn.addEventListener('click', () => {
         if (!newFarmInput) return;
         const farmName = newFarmInput.value.trim();
-        if (farmName) {
+        if (!farmName) {
+            showNewFarmNameError(t('newFarmNameMissing'));
+            newFarmInput.focus();
+            return;
+        }
+        const mapName = newFarmMapInput ? newFarmMapInput.value.trim() : '';
+        const same = s => String(s || '').trim().toLowerCase();
+        if (getAllFarms().some(f => same(f.name) === same(farmName) && same(f.mapName) === same(mapName))) {
+            showNewFarmNameError(t('newFarmNameTaken'));
+            newFarmInput.focus();
+            return;
+        }
+        {
             // Folder is named after the id, not the display name — see
             // migrateFarmFolderToId() for why. The id (a timestamp) is
             // already unique, so there's no sanitizing or collision
             // counter needed here at all.
             const newId = Date.now().toString();
-            fs.mkdirSync(path.join(appDataDir, newId));
+            try {
+                fs.mkdirSync(path.join(appDataDir, newId), { recursive: true });
+            } catch (err) {
+                console.error('Could not create the farm folder', err);
+                showNotice(t('noticeErrorTitle'), t('newFarmFolderError').replace('{dir}', appDataDir), true);
+                return;
+            }
 
             const newFarm = {
                 id: newId,
@@ -7080,6 +7767,8 @@ if (confirmAddBtn) {
                 fieldSizes: {}
             };
             if (newFarmSavePath && fs.existsSync(newFarmSavePath)) newFarm.saveGamePath = newFarmSavePath;
+            // Joining a farm other players share (multiplayer.js).
+            const joined = typeof mpApplyNewFarmShare === 'function' && mpApplyNewFarmShare(newFarm);
             saveFarmData(newFarm);
             closeModal(addFarmModal);
             newFarmInput.value = "";
@@ -7089,6 +7778,7 @@ if (confirmAddBtn) {
             // Straight into the new farm — not during the tutorial, whose
             // next steps happen on the farm list.
             if (!tut.active) openPlanner(newId);
+            if (joined) mpAfterJoin(newId);
         }
     });
 }
@@ -7501,6 +8191,29 @@ function whatsNewVersionLabel(version, hotfix) {
     return hotfix ? t('whatsNewHotfix').replace('{v}', version) : version;
 }
 
+// Entries of the What's new window that lead somewhere, by their bold title
+// (the English or the Polish changelog). Only with a farm open.
+const WHATS_NEW_SHOW = [
+    { title: /^(Plan on the timeline|Plan na osi czasu)$/, go: () => {
+        fieldsViewMode = 'timeline';
+        setSetting('fieldsView', 'timeline');
+        showPlannerView('plan');
+        renderSeasonView();
+    } },
+    { title: /^(Multiplayer through rooms|Or through a shared folder|Rented server over FTP|Taking turns|Gra wieloosobowa przez pokoje|Albo przez wspólny folder|Wynajęty serwer przez FTP|Gra na zmianę)$/, go: () => {
+        settingsBtn.click();
+        showSettingsTab('multiplayer');
+    } },
+    { title: /^(Guide to playing together|Przewodnik po grze w kilka osób)$/, go: () => mpShowGuide() },
+    { title: /^Realistic Crop Rotation$/, when: () => !!RCR_DATA, go: () => openRotationView('game') },
+    { title: /^(Fattening in batches|Keep at least|Tucz w turach|Trzymaj min\.)$/, go: () => openLivestockTab('breeds') }
+];
+
+function whatsNewShowTarget(title) {
+    if (!getCurrentFarm()) return null;
+    return WHATS_NEW_SHOW.find(x => x.title.test(title) && (!x.when || x.when())) || null;
+}
+
 function showWhatsNew(since) {
     const modal = document.getElementById('whats-new-modal');
     const sections = whatsNewSections(since);
@@ -7513,6 +8226,13 @@ function showWhatsNew(since) {
     const body = document.getElementById('whats-new-body');
     body.innerHTML = sections.map(s => (sections.length > 1 ? `<h4>${escapeHtml(whatsNewVersionLabel(s.version, s.hotfix))}</h4>` : '') + changelogHtml(s.lines)).join('');
     body.scrollTop = 0;
+    const targets = [];
+    body.querySelectorAll(':scope > ul > li > strong:first-child').forEach(strong => {
+        const target = whatsNewShowTarget(strong.textContent.trim());
+        if (!target) return;
+        strong.insertAdjacentHTML('afterend', ` <button type="button" class="gen-link-btn whats-new-show" data-show="${targets.length}"><i class="fa-solid fa-arrow-right" aria-hidden="true"></i> ${escapeHtml(t('whatsNewShow'))}</button>`);
+        targets.push(target);
+    });
 
     const okBtn = document.getElementById('whats-new-ok');
     const webBtn = document.getElementById('whats-new-web');
@@ -7521,11 +8241,20 @@ function showWhatsNew(since) {
             closeModal(modal);
             okBtn.removeEventListener('click', finish);
             webBtn.removeEventListener('click', onWeb);
+            body.removeEventListener('click', onShow);
             modal.removeEventListener('mousedown', onBackdrop);
             document.removeEventListener('keydown', onKey, true);
             resolve(true);
         };
         const onWeb = () => ipcRenderer.invoke('open-release-page', APP_VERSION, currentLang);
+        const onShow = e => {
+            const btn = e.target.closest('.whats-new-show');
+            if (!btn) return;
+            const target = targets[+btn.dataset.show];
+            finish();
+            setTimeout(() => target.go(), 50);
+        };
+        body.addEventListener('click', onShow);
         const onBackdrop = e => { if (e.target === modal) finish(); };
         const onKey = e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(); } };
         okBtn.addEventListener('click', finish);
@@ -7564,17 +8293,25 @@ function askFirstLanguage() {
     const modal = document.getElementById('first-lang-modal');
     if (!modal) return Promise.resolve();
     return new Promise(resolve => {
-        modal.querySelectorAll('.lang-btn').forEach(btn => {
-            btn.classList.remove('is-selected');   // no language preselected
-            btn.addEventListener('click', () => {
-                applyLanguage(btn.getAttribute('data-lang'));
-                modal.style.display = 'none';
-                resolve();
-            }, { once: true });
+        const buttons = [...modal.querySelectorAll('.lang-btn')];
+        const done = btn => {
+            buttons.forEach(b => b.removeEventListener('click', b._pick));
+            applyLanguage(btn.getAttribute('data-lang'));
+            // Picked together with the language: closing the app at this
+            // window leaves a first start, not an update to tell about.
+            setSetting(CONFIG_KEY_LAST_VERSION, APP_VERSION);
+            modal.style.display = 'none';
+            resolve();
+        };
+        buttons.forEach(btn => {
+            // The system's language is marked; nothing counts until a click.
+            btn.classList.toggle('is-selected', btn.getAttribute('data-lang') === currentLang);
+            btn._pick = () => done(btn);
+            btn.addEventListener('click', btn._pick);
         });
         modal.style.display = 'flex';
-        const first = modal.querySelector('.lang-btn');
-        if (first) first.focus();
+        const preselected = buttons.find(b => b.classList.contains('is-selected')) || buttons[0];
+        if (preselected) preselected.focus();
     });
 }
 
@@ -7582,7 +8319,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     // Crop calendar / animal-needs are per-farm now — loaded by loadFarmConfigs()
     // when a farm is opened, not here (no farm is active on the dashboard).
     const languageChosen = !!getSetting(CONFIG_KEY_LANG);
-    applyLanguage(currentLang);
+    // Not kept before the player picks it (closing the app at the language window).
+    applyLanguage(currentLang, { save: languageChosen });
     // News (news.js) loads while the start-up dialogs are up.
     const newsLoading = loadNews();
 
@@ -7599,11 +8337,17 @@ document.addEventListener('DOMContentLoaded', async () => {
         await askFirstLanguage();
         renderFarmList(getAllFarms());
     }
-    await askDiscordOnce();
+    // A new player is asked once they've seen a farm (back on the farm list), not before anything else.
+    if (getAllFarms().length) await askDiscordOnce();
+    await flushDataProblems();
     await reportUnfinishedUpdate();
     await showWhatsNewAfterUpdate(!languageChosen);
     // Not on the very first start, and not before the tutorial.
     if (languageChosen && getSetting(CONFIG_KEY_TUTORIAL_DONE) === '1') await showNewsAtStart(newsLoading);
-    if (getSetting(CONFIG_KEY_TUTORIAL_DONE) !== '1') startTutorial();
-    else if (isUpdateCheckEnabled()) setTimeout(() => checkForUpdates(), 1500);
+    if (getSetting(CONFIG_KEY_TUTORIAL_DONE) !== '1' && await showFirstStartWelcome()) {
+        startTutorial();
+        // The first session checks for updates too, once the tutorial is closed.
+        // (Not in npm test, which never goes online.)
+        tut.onEnd = () => { if (isUpdateCheckEnabled() && !process.env.FP_TEST_TMP) setTimeout(() => checkForUpdates(), 1500); };
+    } else if (isUpdateCheckEnabled()) setTimeout(() => checkForUpdates(), 1500);
 });

@@ -155,6 +155,9 @@ test('mod manager: activating a library changes only the override in gameSetting
     for (let i = 0; i < 6; i++) mmT.setOverride(game, 'D:/Mods/' + i, backups);
     assert.strictEqual(fs.readdirSync(backups).length, 5, 'five copies kept');
     assert.ok(!fs.existsSync(file + '.fp-tmp'));
+    // "$&" and "$1" in a folder name are kept as they are.
+    mmT.setOverride(game, 'D:/Mods/$&co$1', backups);
+    assert.deepStrictEqual(mmT.readOverride(game), { active: true, directory: 'D:/Mods/$&co$1' });
 
     // A file without the tag gets one, the rest stays.
     fs.writeFileSync(file, '<gameSettings>\n    <volume music="0.5"/>\n</gameSettings>\n');
@@ -175,6 +178,13 @@ test('mod manager: mods copy, move and rename between libraries', async () => {
 
     await mmT.copyMod(path.join(lib, 'FS25_Unzipped'), libB);
     assert.ok(fs.existsSync(path.join(libB, 'FS25_Unzipped', 'modDesc.xml')), 'folders copy too');
+    // A mod already there is never deleted for good: without the Recycle Bin the copy stops.
+    await assert.rejects(() => mmT.copyMod(src, libB), e => e.code === 'MM_EXISTS');
+    const binned = [];
+    await mmT.copyMod(path.join(lib, 'FS25_Unzipped'), libB, null, null, async p => { binned.push(p); fs.rmSync(p, { recursive: true }); });
+    assert.deepStrictEqual(binned, [path.join(libB, 'FS25_Unzipped')]);
+    assert.ok(fs.existsSync(path.join(libB, 'FS25_Unzipped', 'modDesc.xml')));
+    assert.ok(!fs.readdirSync(libB).some(n => n.endsWith('.fp-part')), 'nothing half-copied left');
 
     const trashed = [];
     await mmT.moveMod(path.join(lib, 'Bad Name.zip'), libB, null, async p => trashed.push(p));

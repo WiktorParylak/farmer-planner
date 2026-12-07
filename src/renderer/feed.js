@@ -1771,7 +1771,7 @@ function renderFeedPlanPanel(titleEl, bodyEl, modalEl) {
         const planned = breedingPlansToAdd(farm);
         if (planned.length) {
             html += `<p class="feed-planned"><span>${t('feedPlannedHerds')}</span> ${planned.map(p => {
-                const barnName = p.barnId != null ? buildingDisplayName(farm, (farm.animalBuildings || []).find(b => String(b.id) === String(p.barnId)) || { name: '' }) : t('breedPlanNewBarnShort');
+                const barnName = p.barnId != null ? buildingDisplayName(farm, [...(farm.animalBuildings || []), ...(farm.emptyAnimalBuildings || [])].find(b => String(b.id) === String(p.barnId)) || { name: '' }) : t('breedPlanNewBarnShort');
                 return `<button type="button" class="feed-planned-herd" data-subtype="${escapeHtml(p.subType)}" data-barn="${escapeHtml(String(p.barnId))}">${escapeHtml(formatAnimalName(p.subType))} × ${num(p.heads)} · ${escapeHtml(barnName)}</button>`;
             }).join('')}</p>`;
         }
@@ -1798,8 +1798,8 @@ function renderFeedPlanPanel(titleEl, bodyEl, modalEl) {
                 // Your own feed: edit and delete right on its tile.
                 html += `<div class="feed-ration-tile feed-ration-tile--custom ${current === id ? 'feed-ration-tile--active' : ''}" role="button" tabindex="0" data-type="${type}" data-ration="${id}">
                     <span class="feed-ration-name"><i class="fa-solid fa-flask" aria-hidden="true"></i> ${escapeHtml(f.name)}</span><span class="feed-ration-eff">${f.efficiency}%</span>
-                    <button type="button" class="feed-ration-tool feed-custom-edit" data-id="${f.id}" title="${t('notesEdit')}"><i class="fa-solid fa-pen" aria-hidden="true"></i></button>
-                    <button type="button" class="feed-ration-tool feed-ration-tool--danger feed-custom-delete" data-id="${f.id}" title="${t('notesDelete')}"><i class="fa-solid fa-trash-can" aria-hidden="true"></i></button></div>`;
+                    <button type="button" class="feed-ration-tool feed-custom-edit" data-id="${f.id}" title="${t('notesEdit')}" aria-label="${t('notesEdit')}"><i class="fa-solid fa-pen" aria-hidden="true"></i></button>
+                    <button type="button" class="feed-ration-tool feed-ration-tool--danger feed-custom-delete" data-id="${f.id}" title="${t('notesDelete')}" aria-label="${t('notesDelete')}"><i class="fa-solid fa-trash-can" aria-hidden="true"></i></button></div>`;
             });
             html += `<button type="button" class="feed-ration-tile feed-ration-tile--new feed-custom-new" data-type="${type}"><i class="fa-solid fa-plus" aria-hidden="true"></i> ${t('feedCustomNew')}</button></div>`;
             // A built-in ration: which crops its grain (protein…) is.
@@ -1886,8 +1886,8 @@ function renderFeedPlanPanel(titleEl, bodyEl, modalEl) {
                 <div class="feed-custom-head">
                     <span class="feed-custom-name"><i class="fa-solid fa-flask" aria-hidden="true"></i> ${escapeHtml(f.name)}</span>
                     <span class="feed-custom-meta">${t('feedAnimal_' + f.animalType)} · ${f.efficiency}%</span>
-                    <button type="button" class="note-card-action feed-custom-edit" data-id="${f.id}" title="${t('notesEdit')}"><i class="fa-solid fa-pen" aria-hidden="true"></i></button>
-                    <button type="button" class="note-card-action note-card-action--danger feed-custom-delete" data-id="${f.id}" title="${t('notesDelete')}"><i class="fa-solid fa-trash-can" aria-hidden="true"></i></button>
+                    <button type="button" class="note-card-action feed-custom-edit" data-id="${f.id}" title="${t('notesEdit')}" aria-label="${t('notesEdit')}"><i class="fa-solid fa-pen" aria-hidden="true"></i></button>
+                    <button type="button" class="note-card-action note-card-action--danger feed-custom-delete" data-id="${f.id}" title="${t('notesDelete')}" aria-label="${t('notesDelete')}"><i class="fa-solid fa-trash-can" aria-hidden="true"></i></button>
                 </div>
                 <div class="supply-sub">${parts}</div>
             </div>`;
@@ -2125,8 +2125,8 @@ function renderMixerSection(farm, plan, barnNeed, num, shares) {
                 <span class="mixer-wagon-meta">${w.capacity ? num(w.capacity) + ' l' : t('mixerNoCapacity')} · ${t(w.source === 'save' ? 'mixerFromSave' : 'mixerOwn')}</span>
             </span>
             <span class="mixer-wagon-actions">
-                <button type="button" class="note-card-action mixer-wagon-edit" data-id="${escapeHtml(w.id)}" title="${t('mixerEditWagon')}"><i class="fa-solid fa-pen" aria-hidden="true"></i></button>
-                ${w.source === 'custom' ? `<button type="button" class="note-card-action note-card-action--danger mixer-wagon-delete" data-id="${escapeHtml(w.id)}" title="${t('delete')}"><i class="fa-solid fa-trash-can" aria-hidden="true"></i></button>` : ''}
+                <button type="button" class="note-card-action mixer-wagon-edit" data-id="${escapeHtml(w.id)}" title="${t('mixerEditWagon')}" aria-label="${t('mixerEditWagon')}"><i class="fa-solid fa-pen" aria-hidden="true"></i></button>
+                ${w.source === 'custom' ? `<button type="button" class="note-card-action note-card-action--danger mixer-wagon-delete" data-id="${escapeHtml(w.id)}" title="${t('delete')}" aria-label="${t('delete')}"><i class="fa-solid fa-trash-can" aria-hidden="true"></i></button>` : ''}
             </span>
         </div>`;
     });
@@ -2176,7 +2176,7 @@ function renderMixerSection(farm, plan, barnNeed, num, shares) {
                         <span class="supply-unit">${t('mixerPcs')}</span>
                     </span>
                     <span class="mixer-row-litres ${tooMany ? 'feed-warn' : ''}" ${tooMany ? `title="${t('mixerTooManyBales').replace('{n}', b.count)}"` : ''}>${num(litres)} l</span>
-                    <button type="button" class="note-edit-checklist-remove mixer-remove" data-idx="${idx}" title="${t('delete')}"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+                    <button type="button" class="note-edit-checklist-remove mixer-remove" data-idx="${idx}" title="${t('delete')}" aria-label="${t('delete')}"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
                 </div>`;
             } else {
                 html += `<div class="mixer-row">
@@ -2189,7 +2189,7 @@ function renderMixerSection(farm, plan, barnNeed, num, shares) {
                         <span class="supply-unit">l</span>
                     </span>
                     <span class="mixer-row-litres">${num(parseFloat(item.litres) || 0)} l</span>
-                    <button type="button" class="note-edit-checklist-remove mixer-remove" data-idx="${idx}" title="${t('delete')}"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+                    <button type="button" class="note-edit-checklist-remove mixer-remove" data-idx="${idx}" title="${t('delete')}" aria-label="${t('delete')}"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
                 </div>`;
             }
         });
@@ -2212,7 +2212,7 @@ function renderMixerSection(farm, plan, barnNeed, num, shares) {
         }
         if (plan.mixer.customBales.length) {
             html += `<div class="mixer-own-bales">${plan.mixer.customBales.map(b => `<span class="mixer-own-bale">${escapeHtml(b.name)} · ${feedCategoryLabel(b.category)} · ${num(parseFloat(b.litres) || 0)} l
-                <button type="button" class="mixer-own-bale-del" data-id="${escapeHtml(b.id)}" title="${t('delete')}"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button></span>`).join('')}</div>`;
+                <button type="button" class="mixer-own-bale-del" data-id="${escapeHtml(b.id)}" title="${t('delete')}" aria-label="${t('delete')}"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button></span>`).join('')}</div>`;
         }
         html += `</div>`;   // .mixer-load
 
@@ -2392,7 +2392,7 @@ function renderFeedEditor(d) {
         html += `<div class="feed-ing-row">
             <select class="feed-input feed-ed-cat" data-idx="${idx}">${FEED_CATEGORIES.map(c => `<option value="${c}" ${ing.category === c ? 'selected' : ''}>${feedCategoryLabel(c)}</option>`).join('')}</select>
             <span class="feed-pct"><input type="number" class="feed-input feed-ed-pct" data-idx="${idx}" min="0" max="100" step="1" value="${ing.pct}"><span class="supply-unit">%</span></span>
-            <button type="button" class="note-edit-checklist-remove feed-ed-remove" data-idx="${idx}" title="${t('delete')}"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+            <button type="button" class="note-edit-checklist-remove feed-ed-remove" data-idx="${idx}" title="${t('delete')}" aria-label="${t('delete')}"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
         </div>`;
         if (FEED_PICK_CATEGORIES.includes(ing.category)) html += renderFeedPicks(ing, idx, pickNames);
     });

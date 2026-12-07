@@ -236,25 +236,34 @@ test('rotation: a cycle for a field with another crop asks whether to adjust it'
     const idx = farm.fields.findIndex(f => f.number === '7');
     const f = farm.fields[idx];
     assert.strictEqual(f.crop, 'Potato');
-    // Keep: the cycle is set, the crop stays.
+    // Keep: the cycle is set (saved before asking), the crop stays.
     let done = setFieldCycle(farm, f, 'rot_dev_canola');
     assert.ok((await answerDialog('cancel')).includes('7'));
-    await done;
-    assert.strictEqual(farm.fields[idx].crop, 'Potato');
-    assert.strictEqual(farm.fields[idx].rotation.id, 'rot_dev_canola');
+    let now = await done;
+    assert.strictEqual(now.fields[idx].crop, 'Potato');
+    assert.strictEqual(now.fields[idx].rotation.id, 'rot_dev_canola');
+    assert.strictEqual(getCurrentFarm().fields[idx].rotation.id, 'rot_dev_canola', 'saved');
     await wait(400);
-    // Adjust: the step's crop goes on.
+    // Adjust: the step's crop goes on the farm as it is after the question.
+    farm.fields[idx].crop = 'Potato';
     done = setFieldCycle(farm, farm.fields[idx], 'rot_dev_canola');
+    // The game saves while the question is open: the answer keeps that.
+    await waitFor(dialogOpen, 'the question');
+    const synced = getCurrentFarm();
+    synced.balance = 123456;
+    saveFarmData(synced, { touch: false });
     await answerDialog('confirm');
-    await done;
-    const want = fieldRotationInfo(farm, farm.fields[idx]).slot.crop;
-    assert.strictEqual(farm.fields[idx].crop, want);
+    now = await done;
+    const want = fieldRotationInfo(now, now.fields[idx]).slot.crop;
+    assert.strictEqual(now.fields[idx].crop, want);
+    assert.strictEqual(now.balance, 123456, 'what was saved meanwhile stays');
     await wait(400);
     // ask: false never asks.
-    farm.fields[idx].crop = 'Potato';
-    await setFieldCycle(farm, farm.fields[idx], 'rot_dev_norfolk', { ask: false });
+    now.fields[idx].crop = 'Potato';
+    await setFieldCycle(now, now.fields[idx], 'rot_dev_norfolk', { ask: false });
+    const farm2 = now;
     assert.ok(!dialogOpen(), 'no question');
-    assert.strictEqual(farm.fields[idx].crop, 'Potato');
+    assert.strictEqual(farm2.fields[idx].crop, 'Potato');
 });
 
 test('rotation: the field view badge says why a field on a cycle can or can not move on yet', () => {

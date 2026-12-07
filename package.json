@@ -1,6 +1,6 @@
 {
   "name": "farmer-planner",
-  "version": "0.11.4",
+  "version": "0.11.5",
   "whatsNewFrom": "0.11.0",
   "main": "src/main/main.js",
   "scripts": {
@@ -47,7 +47,13 @@
       "!build-cache${/*}",
       "!promo-*.png",
       "!**/*.pdf",
-      "!Assets/ikona.png"
+      "!Assets/ikona.png",
+      "!graphify-out${/*}",
+      "!*.zip",
+      "!*.tmp",
+      "!Assets/*.{ai,vectorcraft,tmp}",
+      "!Assets/~*",
+      "!AUDIT_REPORT.md"
     ]
   },
   "devDependencies": {
@@ -55,7 +61,8 @@
     "electron-builder": "^26.8.1"
   },
   "dependencies": {
-    "@fortawesome/fontawesome-free": "^7.3.1"
+    "@fortawesome/fontawesome-free": "^7.3.1",
+    "basic-ftp": "^6.2.6"
   },
   "allowScripts": {
     "electron@40.4.1": true,

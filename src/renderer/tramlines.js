@@ -150,15 +150,6 @@ async function tlBusy(text, fn) {
     }
 }
 
-function tlGameRunning() {
-    return new Promise(resolve => {
-        // The game itself runs as FarmingSimulator2025Game.exe, started by FarmingSimulator2025.exe.
-        require('child_process').execFile('tasklist', ['/FI', 'IMAGENAME eq FarmingSimulator2025*', '/NH'], { windowsHide: true }, (err, out) => {
-            resolve(!err && /FarmingSimulator2025/i.test(out || ''));
-        });
-    });
-}
-
 // ---------- library ----------
 function tlReadLibrary(title) {
     const dir = tlLibraryDir(title);
@@ -441,10 +432,10 @@ function tlEntryRowHtml(e, withCheck) {
             : `<span class="tl-entry-name">${escapeHtml(e.name)}</span>`}
         <span class="tl-entry-meta">${(e.px || 0).toLocaleString(FIN_LOCALE())} px${date ? ' · ' + date : ''}${wrong ? ' · ' + escapeHtml(t('tlWrongSize')) : ''}</span>
         <span class="tl-entry-tools">
-            <button type="button" class="feed-ration-tool tl-entry-zoom" title="${escapeHtml(t('tlZoom'))}"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i></button>
-            <button type="button" class="feed-ration-tool tl-entry-rename" title="${escapeHtml(t('tlRename'))}"><i class="fa-solid fa-pen" aria-hidden="true"></i></button>
-            <button type="button" class="feed-ration-tool tl-entry-export" title="${escapeHtml(t('tlExport'))}"><i class="fa-solid fa-file-export" aria-hidden="true"></i></button>
-            <button type="button" class="feed-ration-tool feed-ration-tool--danger tl-entry-delete" title="${escapeHtml(t('delete'))}"><i class="fa-solid fa-trash-can" aria-hidden="true"></i></button>
+            <button type="button" class="feed-ration-tool tl-entry-zoom" title="${escapeHtml(t('tlZoom'))}" aria-label="${escapeHtml(t('tlZoom'))}"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i></button>
+            <button type="button" class="feed-ration-tool tl-entry-rename" title="${escapeHtml(t('tlRename'))}" aria-label="${escapeHtml(t('tlRename'))}"><i class="fa-solid fa-pen" aria-hidden="true"></i></button>
+            <button type="button" class="feed-ration-tool tl-entry-export" title="${escapeHtml(t('tlExport'))}" aria-label="${escapeHtml(t('tlExport'))}"><i class="fa-solid fa-file-export" aria-hidden="true"></i></button>
+            <button type="button" class="feed-ration-tool feed-ration-tool--danger tl-entry-delete" title="${escapeHtml(t('delete'))}" aria-label="${escapeHtml(t('delete'))}"><i class="fa-solid fa-trash-can" aria-hidden="true"></i></button>
         </span>
     </li>`;
 }
@@ -466,7 +457,7 @@ function tlPasteHtml(save) {
 
 function tlCutHtml(save) {
     if (!save) return '';
-    const chips = tl.colors.map((c, i) => `<span class="tl-color-chip"><span class="tl-swatch" style="background:rgb(${c & 255},${(c >> 8) & 255},${(c >> 16) & 255})"></span>${c}${c === 0 ? ' · ' + escapeHtml(t('tlNoCrop')) : ''}<button type="button" class="tl-color-remove" data-i="${i}" title="${escapeHtml(t('delete'))}">×</button></span>`).join('');
+    const chips = tl.colors.map((c, i) => `<span class="tl-color-chip"><span class="tl-swatch" style="background:rgb(${c & 255},${(c >> 8) & 255},${(c >> 16) & 255})"></span>${c}${c === 0 ? ' · ' + escapeHtml(t('tlNoCrop')) : ''}<button type="button" class="tl-color-remove" data-i="${i}" title="${escapeHtml(t('delete'))}" aria-label="${escapeHtml(t('delete'))}">×</button></span>`).join('');
     const fields = (tl.groundFields || []).map((f, i) => ({ key: f.key, label: t('tlAreaName').replace('{n}', i + 1), bbox: f.bbox }));
     const sel = tl.selected.size + tl.lasso.length;
     const modeBtn = (mode, cls, label, hint) => `<button type="button" class="settings-btn ${cls}${tl.mode === mode ? ' is-active' : ''}" aria-pressed="${tl.mode === mode}" title="${escapeHtml(t(hint))}">${t(label)}</button>`;
@@ -483,7 +474,7 @@ function tlCutHtml(save) {
         <p class="settings-hint">${escapeHtml(t('tlColorsHint'))}</p>
         <label class="tl-check"><input type="checkbox" class="fp-check" id="tl-highlight" ${tl.highlight ? 'checked' : ''}> ${t('tlHighlight')}</label>
         ${fields.length ? `<div class="tl-row"><strong>${t('tlFields')}</strong><button type="button" class="tl-link tl-fields-all">${t('tlSelectAll')}</button><button type="button" class="tl-link tl-fields-none">${t('tlSelectNone')}</button></div>
-            <ul class="tl-entries tl-fields">${fields.map(f => `<li class="tl-entry" data-key="${escapeHtml(f.key)}"><input type="checkbox" class="fp-check tl-field-check" ${tl.selected.has(f.key) ? 'checked' : ''}><span class="tl-entry-name">${escapeHtml(f.label)}</span><span class="tl-entry-tools"><button type="button" class="feed-ration-tool tl-field-zoom" title="${escapeHtml(t('tlZoom'))}"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i></button></span></li>`).join('')}</ul>` : ''}
+            <ul class="tl-entries tl-fields">${fields.map(f => `<li class="tl-entry" data-key="${escapeHtml(f.key)}"><input type="checkbox" class="fp-check tl-field-check" ${tl.selected.has(f.key) ? 'checked' : ''}><span class="tl-entry-name">${escapeHtml(f.label)}</span><span class="tl-entry-tools"><button type="button" class="feed-ration-tool tl-field-zoom" title="${escapeHtml(t('tlZoom'))}" aria-label="${escapeHtml(t('tlZoom'))}"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i></button></span></li>`).join('')}</ul>` : ''}
         ${tl.lasso.length ? `<p class="settings-hint">${t('tlLassoCount').replace('{n}', tl.lasso.length)} <button type="button" class="tl-link tl-lasso-clear">${t('tlLassoClear')}</button></p>` : ''}
         <label class="settings-field"><span>${t('tlName')}</span><input type="text" id="tl-name" maxlength="60" value="${escapeHtml(tl.cutName)}" placeholder="${escapeHtml(t('tlNamePlaceholder'))}"></label>
         ${sel >= 2 ? `<label class="tl-check" title="${escapeHtml(t('tlMergeHint'))}"><input type="checkbox" class="fp-check" id="tl-merge" ${tl.merge ? 'checked' : ''}> ${t('tlMerge')}</label>` : ''}
@@ -611,13 +602,14 @@ async function tlPaste() {
     const save = tlCurrentSave();
     if (!save || !tl.pasteSel.size) return;
     const entries = tl.entries.filter(e => tl.pasteSel.has(e.name));
-    if (await tlGameRunning()) { await showNotice(t('tlTitle'), t('tlGameRunning'), true); return; }
     const ok = await showConfirm({
         title: t('tlPasteTitle'),
         body: t('tlPasteConfirm').replace('{n}', entries.length).replace('{save}', save.name).replace('{map}', save.title || '?').replace('{list}', entries.map(e => e.name).join(', ')),
         confirmText: t('tlPasteYes'), icon: 'fa-road'
     });
     if (ok !== true) return;
+    // The game writes the save itself: checked now, right before writing.
+    if (await gameIsRunning()) { await showNotice(t('tlTitle'), gameRunningText('tlGameRunning'), true); return; }
     const s = tlSettings();
     const r = await tlBusy(t('tlPasting'), () => tlCall('paste', { saveDir: save.dir, entries: entries.map(e => e.file), threshold: s.threshold, converter: s.converter.trim() }));
     if (!r) return;
@@ -628,9 +620,9 @@ async function tlPaste() {
 async function tlRestore() {
     const save = tlCurrentSave();
     if (!save) return;
-    if (await tlGameRunning()) { await showNotice(t('tlTitle'), t('tlGameRunning'), true); return; }
     const ok = await showConfirm({ title: t('tlRestore'), body: t('tlRestoreConfirm').replace('{save}', save.name), confirmText: t('tlRestore'), danger: true });
     if (ok !== true) return;
+    if (await gameIsRunning()) { await showNotice(t('tlTitle'), gameRunningText('tlGameRunning'), true); return; }
     const r = await tlBusy(t('tlRestoring'), () => tlCall('restore', { saveDir: save.dir }));
     if (!r) return;
     tl.loaded = null;

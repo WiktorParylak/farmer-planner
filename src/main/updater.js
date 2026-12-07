@@ -49,9 +49,13 @@ function fetchTo(url, dest, onData, redirects = 0) {
       }
       if (res.statusCode !== 200) { res.resume(); reject(new Error('HTTP ' + res.statusCode)); return; }
       const out = fs.createWriteStream(dest);
+      // On any failure the file is closed before the promise settles, so the
+      // .part can be deleted (Windows keeps an open file from being removed).
+      const fail = err => { res.unpipe(out); out.destroy(); out.once('close', () => reject(err)); };
       res.on('data', chunk => onData(chunk));
-      res.on('error', reject);
-      out.on('error', reject);
+      res.on('error', fail);
+      res.on('aborted', () => fail(new Error('aborted')));
+      out.on('error', err => { out.destroy(); reject(err); });
       out.on('finish', resolve);
       res.pipe(out);
     });
@@ -67,6 +71,8 @@ async function download(event, { version, url, size, digest }) {
   if (typeof url !== 'string' || !url.startsWith(DOWNLOAD_PREFIX + 'v' + version + '/')) return { ok: false, reason: 'bad' };
   const expectedSize = Number(size) || 0;
   const expectedSha = typeof digest === 'string' && /^sha256:[0-9a-f]{64}$/i.test(digest) ? digest.slice(7).toLowerCase() : null;
+  // Something to check the file against: GitHub always gives the size.
+  if (!expectedSize && !expectedSha) return { ok: false, reason: 'bad' };
   if (current) return { ok: false, reason: 'busy' };
 
   try { fs.mkdirSync(UPDATE_DIR, { recursive: true }); } catch (err) { return { ok: false, reason: 'disk', detail: err.message }; }

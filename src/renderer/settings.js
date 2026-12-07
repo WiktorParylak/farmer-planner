@@ -27,7 +27,11 @@ function createSettings(dataDir, storage) {
             const read = JSON.parse(fs.readFileSync(file, 'utf-8'));
             if (read && typeof read === 'object' && !Array.isArray(read)) values = read;
         } catch (err) {
-            console.error('settings.json is unreadable, starting from defaults', err);
+            // Kept aside (not written over by the defaults) so it can be looked
+            // at or put back by hand; the app starts as on a first start.
+            const aside = file.replace(/\.json$/, '') + '.broken-' + Date.now() + '.json';
+            try { fs.renameSync(file, aside); } catch (e) { /* written over below */ }
+            console.warn('settings.json is unreadable, kept as ' + path.basename(aside) + ', starting from defaults', err);
         }
     } else if (storage) {
         // One-time migration from localStorage.

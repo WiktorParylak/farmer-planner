@@ -200,6 +200,11 @@ function devArchivedSeasons() {
             devField("14", 3.1, "Wheat", "SEPTEMBER", "Planted", "plowed", { limeAppliedSeason: 2, limePh: 1, harvestMonth: "JULY" })
         ], 214000, 160000, 210, 91)
     ];
+    // Season 2 kept the fields that gave nothing in it and went on (season 1 is from before that).
+    seasons[1].carriedOver = [
+        devField("15", 2.6, "Oat", "MARCH", "To Plant", null, {}),
+        devField("16", 1.8, "Potato", "APRIL", "To Plant", "plowed", {})
+    ];
     // Season 2 kept the prices of the month it ended in; season 1 is from before they were kept.
     seasons[1].market = devMarketSnapshot('FEBRUARY', ['CANOLA', 'WHEAT', 'BARLEY', 'SOYBEAN', 'GRASS', 'SUGARBEET', 'SUNFLOWER']);
     return seasons;
@@ -378,6 +383,78 @@ function devSaveFields() {
     ];
 }
 
+// What FS25_RealisticCropRotation would have in the save (readRealisticCropRotation
+// in crop-rotation-mod.js), every field with something to show:
+//   red (right after the same family): 1 wheat after barley, 5 soybean after peas,
+//     7 potato after sugar beet, 9 rice after rice, 10 maize after maize,
+//     13 sunflower after canola, 14 oat after wheat
+//   yellow (soil disease): 3 canola three years after canola (phoma), 8 sugar
+//     beet two years after canola (beet cyst nematode)
+//   fine: 4, 11, 12 (a fallow year), 15 (wheat after clover), 16 (nothing planned)
+//   nitrogen: peas standing on 2 (40 kg N/ha for the barley), peas tilled in on
+//     5 (40 kg N/ha for the maize), clover on 15 (50 for the wheat), alfalfa on 17
+//   outbreaks the game shows: 2, 3, 7, 14 (two); one still hidden on 1;
+//     left in the soil: 1, 3, 7, 8, 10, 13, 15
+function devCropRotation() {
+    const group = (interval, relevant, treatment, destroySeverity) => ({ interval, relevant, treatment, destroySeverity });
+    const crop = (family, diseases, n1 = 0, n2 = 0, cover = false) => ({ family, diseases, n1, n2, cover });
+    const field = (history, active = null, growth = null) => ({ history, active, growth });
+    const sick = (infections, reservoir = []) => ({
+        infections: Object.entries(infections).map(([name, severity]) => ({ name, severity })),
+        reservoir: Object.entries(reservoir).map(([name, load]) => ({ name, load }))
+    });
+    return {
+        config: {
+            groups: {
+                SCLEROTINIA: group(3, true, 'FUNGICIDE', 0.25), PHOMA: group(4, true, 'FUNGICIDE', 0.3),
+                TAKEALL: group(2, true, 'NONE', 0.3), SEPTORIA: group(2, false, 'FUNGICIDE', 0.25),
+                RUST: group(0, false, 'FUNGICIDE', 0.25), FUSARIUM: group(2, true, 'FUNGICIDE', 0.3),
+                LATEBLIGHT: group(0, false, 'FUNGICIDE', 0.28), BCN: group(3, true, 'NEMATICIDE', 0.3),
+                CLUBROOT: group(6, true, 'NONE', 0.3)
+            },
+            crops: {
+                WHEAT: crop('CEREAL', ['TAKEALL', 'SEPTORIA', 'RUST', 'FUSARIUM']), BARLEY: crop('CEREAL', ['TAKEALL', 'SEPTORIA', 'RUST', 'FUSARIUM']),
+                OAT: crop('CEREAL', ['RUST', 'FUSARIUM']), MAIZE: crop('CEREAL', ['FUSARIUM']), RICE: crop('CEREAL', []),
+                CANOLA: crop('OILSEED', ['SCLEROTINIA', 'PHOMA', 'RUST', 'BCN', 'CLUBROOT']), SUNFLOWER: crop('OILSEED', ['SCLEROTINIA', 'RUST']),
+                PEA: crop('LEGUME', ['SCLEROTINIA'], 8, 2), SOYBEAN: crop('LEGUME', ['SCLEROTINIA'], 8, 2),
+                ALFALFA: crop('LEGUME', [], 16, 10), CLOVER: crop('LEGUME', [], 10, 4),
+                POTATO: crop('ROOT', ['SCLEROTINIA', 'LATEBLIGHT']), SUGARBEET: crop('ROOT', ['BCN']),
+                GRASS: crop('FORAGE', []), OILSEEDRADISH: crop('COVER', [], 0, 0, true)
+            }
+        },
+        fields: {
+            1: field(['BARLEY', 'CANOLA', 'WHEAT', 'BARLEY']),
+            2: field(['WHEAT', 'CANOLA', 'WHEAT'], 'PEA', 5),
+            3: field(['WHEAT', 'MAIZE', 'CANOLA', 'WHEAT'], 'CANOLA', 4),
+            4: field(['WHEAT', 'BARLEY', 'MAIZE', 'SOYBEAN'], 'CANOLA', 4),
+            5: field(['PEA', 'WHEAT', 'SUGARBEET']),
+            6: field(['GRASS', 'GRASS'], 'GRASS', 6),
+            7: field(['SUGARBEET', 'WHEAT', 'POTATO'], 'OILSEEDRADISH', 3),
+            8: field(['WHEAT', 'CANOLA', 'BARLEY', 'SUGARBEET']),
+            9: field(['RICE', 'RICE']),
+            10: field(['MAIZE', 'WHEAT']),
+            11: field(['SUNFLOWER', 'WHEAT', 'MAIZE']),
+            12: field(['__FALLOW', 'MAIZE', 'WHEAT']),
+            13: field(['CANOLA', 'WHEAT', 'BARLEY']),
+            14: field(['WHEAT', 'BARLEY', 'CANOLA'], 'OAT', 4),
+            15: field(['CLOVER', 'CANOLA', 'OAT']),
+            16: field(['POTATO', 'WHEAT'], 'OILSEEDRADISH', 2),
+            17: field(['ALFALFA', 'BARLEY'], 'ALFALFA', 4)
+        },
+        disease: {
+            1: sick({ TAKEALL: 0.12 }, { TAKEALL: 0.25, FUSARIUM: 0.1 }),
+            2: sick({ SCLEROTINIA: 0.3 }),
+            3: sick({ SCLEROTINIA: 0.45 }, { PHOMA: 0.3, CLUBROOT: 0.12 }),
+            7: sick({ LATEBLIGHT: 0.5 }, { BCN: 0.4 }),
+            8: sick({}, { BCN: 0.55 }),
+            10: sick({}, { FUSARIUM: 0.35 }),
+            13: sick({}, { SCLEROTINIA: 0.2, CLUBROOT: 0.08 }),
+            14: sick({ RUST: 0.7, FUSARIUM: 0.35 }),
+            15: sick({}, { CLUBROOT: 0.3 })
+        }
+    };
+}
+
 // Prices for "Yields and prices" (shape of readSaveMarket in market.js): a
 // seasonal curve per crop and input, high after harvest, and three great
 // demands — one running, one for a crop of the farm, one for something else.
@@ -471,6 +548,7 @@ function buildDevFarm({ pl }) {
         // "Yields and prices" and the field view).
         harvestScale: devHarvestScale(),
         devSaveFields: devSaveFields(),
+        devCropRotation: devCropRotation(),
         // Ploughing required, so field 13 (no-till) has to be ploughed first.
         gameRules: { plowingRequired: true, stones: true, weeds: true, lime: true },
         yearNumber: DEV_YEAR,
@@ -503,6 +581,11 @@ function buildDevFarm({ pl }) {
         animalBreakdown: totals.breakdown,
         animalProduction: totals.production,
         animalBuildings: buildings,
+        // A barn with no animals yet: only the breeding planner offers it.
+        emptyAnimalBuildings: [{
+            id: "dev-cowbarn-empty", name: "data/placeables/cowBarnMedium/cowBarnMedium.xml", clusters: [], productivity: 1,
+            placeable: typeof barnPlaceableInfo === 'function' ? barnPlaceableInfo('$data/placeables/rudolfHormann/cowBarnMedium/cowBarnMedium.xml', null) : null
+        }],
         animalBuildingNames: { "dev-cowbarn": pl ? "Obora" : "Cow barn" },
         // Breeding plans: the cows in the barn (the oldest due soon), and
         // pigs for a barn not built yet (they add to the feed demand).

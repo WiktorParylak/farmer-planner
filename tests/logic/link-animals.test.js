@@ -57,8 +57,9 @@ test('link animals: the birth log sums into the farm once, without full barns', 
         assert.deepStrictEqual([m.mothers, m.young, m.births, m.mods, m.source], [10, 100, 1, 'base', 'link'], 'the capped one left out');
         assert.strictEqual(applyLiveBirths(farm, a, 's1'), false, 'the same file read again');
         assert.strictEqual(farm.offspringCalibration.PIG_LANDRACE.births, 1);
-        // Another game session: new events.
-        applyLiveBirths(farm, { births: [{ barn: 'barnA', subType: 'PIG_LANDRACE', mothers: 10, young: 90, period: 5 }] }, 's2');
+        assert.strictEqual(applyLiveBirths(farm, a, 's-reloaded'), false, 'the same births after loading the save again');
+        // Another game session: new events (a new period; the same one is the same birth).
+        applyLiveBirths(farm, { births: [{ barn: 'barnA', subType: 'PIG_LANDRACE', mothers: 10, young: 90, period: 7 }] }, 's2');
         applyLiveBirths(farm, { births: [{ barn: 'barnA', subType: 'PIG_LANDRACE', mothers: 10, young: 110, period: 9 }] }, 's2');
         m = farm.offspringCalibration.PIG_LANDRACE;
         assert.deepStrictEqual([m.mothers, m.young, m.births], [30, 300, 3]);
@@ -91,6 +92,7 @@ test('link animals: the planner takes the game\'s prices, dealer ages and litter
         assert.ok(ctx.live);
         assert.deepStrictEqual(ctx.buyAges, [0, 3]);
         assert.ok(Math.abs(interpolateNeedCurve(ctx.animalPrices.sellPrice, 6) - 450) < 1e-9, 'the curve at the game\'s factor');
+        assert.strictEqual(interpolateNeedCurve(ctx.animalPrices.buyPrice, 6), 600, 'the dealer\'s price isn\'t the herd\'s');
         if (ctx.rules.source === 'eas' && !ctx.rules.measured) {
             assert.ok(Math.abs(ctx.rules.perMother - 10.4) < 1e-9, 'the litters the game draws from');
         }

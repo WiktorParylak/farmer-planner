@@ -85,7 +85,12 @@
         setTimeout(remove, fast ? 260 : 520);
         window.removeEventListener('keydown', skip, true);
     };
-    const skip = () => finish(true);
+    const skip = e => {
+        // A key that skips the splash does only that: it doesn't also press
+        // the button behind it (the language window's first button has the focus).
+        if (e && e.type === 'keydown') { e.preventDefault(); e.stopPropagation(); }
+        finish(true);
+    };
     splash.addEventListener('click', skip);
     window.addEventListener('keydown', skip, true);
     setTimeout(() => finish(false), reduced ? 700 : 3550);

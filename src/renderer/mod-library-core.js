@@ -357,12 +357,12 @@ function withOverride(xml, dir) {
     if (m) {
         let tag = setAttr(m[0], 'active', dir ? 'true' : 'false');
         if (dir) tag = setAttr(tag, 'directory', dir);
-        return xml.replace(m[0], tag);
+        return xml.replace(m[0], () => tag);   // a function: "$" in a path stays as it is
     }
     if (!dir) return xml;
     if (!/<\/gameSettings>/.test(xml)) throw Object.assign(new Error('No </gameSettings>'), { code: 'MM_BAD_SETTINGS' });
     const indent = (xml.match(/\n([ \t]+)<\w/) || [, '    '])[1];
-    return xml.replace(/(\s*)<\/gameSettings>/, `\n${indent}<modsDirectoryOverride active="true" directory="${xmlAttr(dir)}"/>$1</gameSettings>`);
+    return xml.replace(/(\s*)<\/gameSettings>/, (all, space) => `\n${indent}<modsDirectoryOverride active="true" directory="${xmlAttr(dir)}"/>${space}</gameSettings>`);
 }
 
 function backupStamp() {
@@ -404,32 +404,49 @@ function setOverride(gameDir, dir, backupDir) {
 }
 
 // ---------- files ----------
+function treeSize(p) {
+    const st = fs.statSync(p);
+    if (!st.isDirectory()) return st.size;
+    return fs.readdirSync(p).reduce((sum, name) => sum + treeSize(path.join(p, name)), 0);
+}
+
 // Copies a mod (zip or folder) into `destDir`. onProgress(bytesDone, bytesTotal).
-async function copyMod(src, destDir, destName, onProgress) {
+// The copy is made next to the target first and checked, then renamed into
+// place, so a failed copy never leaves half a mod in the library. A mod
+// already there goes to `trash` (the Recycle Bin); without it the copy stops.
+async function copyMod(src, destDir, destName, onProgress, trash) {
     const dest = path.join(destDir, destName || path.basename(src));
     const st = fs.statSync(src);
-    if (st.isDirectory()) {
-        await fs.promises.cp(src, dest, { recursive: true, force: true });
-        if (onProgress) onProgress(1, 1);
-        return dest;
-    }
     const tmp = dest + '.fp-part';
-    await new Promise((resolve, reject) => {
-        let done = 0;
-        const rd = fs.createReadStream(src);
-        const wr = fs.createWriteStream(tmp);
-        rd.on('data', chunk => { done += chunk.length; if (onProgress) onProgress(done, st.size); });
-        rd.on('error', reject);
-        wr.on('error', reject);
-        wr.on('finish', resolve);
-        rd.pipe(wr);
-    }).catch(e => { try { fs.unlinkSync(tmp); } catch { /* gone */ } throw e; });
-    if (fs.statSync(tmp).size !== st.size) {
-        try { fs.unlinkSync(tmp); } catch { /* gone */ }
-        throw Object.assign(new Error('Size mismatch'), { code: 'MM_COPY_CHECK' });
+    // Our own leftover from a copy that stopped half-way.
+    await fs.promises.rm(tmp, { recursive: true, force: true });
+    const total = st.isDirectory() ? treeSize(src) : st.size;
+    try {
+        if (st.isDirectory()) {
+            await fs.promises.cp(src, tmp, { recursive: true, errorOnExist: true, force: false });
+            if (onProgress) onProgress(1, 1);
+        } else {
+            await new Promise((resolve, reject) => {
+                let done = 0;
+                const rd = fs.createReadStream(src);
+                const wr = fs.createWriteStream(tmp);
+                rd.on('data', chunk => { done += chunk.length; if (onProgress) onProgress(done, st.size); });
+                rd.on('error', reject);
+                wr.on('error', reject);
+                wr.on('finish', resolve);
+                rd.pipe(wr);
+            });
+        }
+        if (treeSize(tmp) !== total) throw Object.assign(new Error('Size mismatch'), { code: 'MM_COPY_CHECK' });
+        if (fs.existsSync(dest)) {
+            if (!trash) throw Object.assign(new Error('Exists'), { code: 'MM_EXISTS', extra: { name: path.basename(dest) } });
+            await trash(dest);
+        }
+        fs.renameSync(tmp, dest);
+    } catch (e) {
+        await fs.promises.rm(tmp, { recursive: true, force: true }).catch(() => { /* gone */ });
+        throw e;
     }
-    await fs.promises.rm(dest, { recursive: true, force: true });
-    fs.renameSync(tmp, dest);
     return dest;
 }
 
@@ -445,7 +462,7 @@ async function moveMod(src, destDir, destName, trash, onProgress) {
     } catch (e) {
         if (e.code !== 'EXDEV') throw e;
     }
-    await copyMod(src, destDir, destName, onProgress);
+    await copyMod(src, destDir, destName, onProgress, trash);
     await trash(src);
     return dest;
 }
@@ -743,6 +760,9 @@ function httpGet(url, redirects = 5) {
             res.on('error', e => reject(Object.assign(e, { code: 'MM_MODHUB_NET' })));
         });
         req.on('timeout', () => req.destroy(Object.assign(new Error('Timeout'), { code: 'MM_MODHUB_NET' })));
+        // The whole download, not only the wait between packets.
+        const deadline = setTimeout(() => req.destroy(Object.assign(new Error('Timeout'), { code: 'MM_MODHUB_NET' })), 120000);
+        req.on('close', () => clearTimeout(deadline));
         req.on('error', e => reject(Object.assign(e, { code: e.code && String(e.code).startsWith('MM_') ? e.code : 'MM_MODHUB_NET' })));
     });
 }
@@ -825,6 +845,8 @@ async function replaceModWithZip(mod, zipPath, trash) {
     const dest = path.join(libDir, mod.name + '.zip');
     // The new zip lands next to the old one first, so a failed copy
     // leaves the library as it was.
+    // A staged zip left by an update that stopped half-way is ours to replace.
+    fs.rmSync(path.join(libDir, mod.name + '.zip.fp-new'), { force: true });
     const staged = await copyMod(zipPath, libDir, mod.name + '.zip.fp-new');
     let oldGone = false;
     try {

@@ -211,3 +211,118 @@ test('breeding planner: a barn has the game\'s places, never fewer than the anim
     const small = { ...barn, building: { clusters: [{ subType: 'BULL_ANGUS', numAnimals: 3, age: 14 }] } };
     assert.strictEqual(breedPlanBarnPlaces(small, null).places, 7);
 });
+
+test('breeding planner: the switch for levelled prices turns off again (settings keep text)', async () => {
+    const farm = await freshFarm();
+    const savedLive = liveAnimals, savedSetting = getSetting('breedPlanCapSell');
+    // Prices that sell above the purchase at the dealer's age.
+    const defs = { subTypes: { PIG_LANDRACE: { type: 'PIG', buyAges: [0], offspring: [], prices: {
+        buyPrice: [{ ageMonth: 0, value: 200 }, { ageMonth: 12, value: 1500 }],
+        sellPrice: [{ ageMonth: 0, value: 400 }, { ageMonth: 12, value: 1800 }],
+        transportPrice: [{ ageMonth: 0, value: 10 }] } } } };
+    try {
+        liveAnimals = () => ({ defs, barns: [] });
+        setSetting('breedPlanCapSell', true);
+        assert.ok(breedPlanContext(farm, 'PIG_LANDRACE', 'barn:dev-pigbarn').animalPrices.capped);
+        setSetting('breedPlanCapSell', false);
+        const ctx = breedPlanContext(farm, 'PIG_LANDRACE', 'barn:dev-pigbarn');
+        assert.ok(ctx.priceFlip, 'the warning stays');
+        assert.ok(!ctx.animalPrices.capped, '"false" from settings.json is off');
+    } finally {
+        liveAnimals = savedLive;
+        setSetting('breedPlanCapSell', savedSetting === 'true');
+    }
+});
+
+test('breeding planner: an empty barn from the save is offered, its species from the file or Link', () => {
+    const dir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'fp-save-'));
+    fs.writeFileSync(path.join(dir, 'careerSavegame.xml'), '<careerSavegame><settings><mapId>MapUS</mapId></settings></careerSavegame>');
+    fs.writeFileSync(path.join(dir, 'placeables.xml'), `<placeables>
+        <placeable farmId="1" uniqueId="p1" filename="$data/placeables/rudolfHormann/cowBarnMedium/cowBarnMedium.xml"><husbandryAnimals/></placeable>
+        <placeable farmId="1" uniqueId="p2" filename="$moddir$FS25_SomeMap/placeables/farmyard/farmyard.xml"><husbandryAnimals/></placeable>
+        <placeable farmId="1" uniqueId="p3" filename="$data/placeables/silo.xml"/>
+    </placeables>`);
+    const save = readGameSave(path.join(dir, 'careerSavegame.xml'));
+    assert.deepStrictEqual(save.animalBuildings, [], 'no herds: nothing for the other views');
+    assert.deepStrictEqual(save.emptyAnimalBuildings.map(b => b.id), ['p1', 'p2']);
+    const farm = { animalBuildings: [], emptyAnimalBuildings: save.emptyAnimalBuildings };
+    const savedLive = liveAnimals;
+    try {
+        liveAnimals = () => null;
+        // Without the game: only the barn whose file says cows.
+        assert.deepStrictEqual(breedPlanBarnOptions(farm, 'COW_ANGUS').own.map(b => b.barnId), ['p1']);
+        // With Link: the game names the other one's species and places.
+        const live = { defs: null, barns: [{ id: 'p2', name: 'Siedlisko', animalType: 'COW', maxNumAnimals: 41, clusters: [] }] };
+        liveAnimals = () => live;
+        const own = breedPlanBarnOptions(farm, 'COW_ANGUS').own;
+        assert.deepStrictEqual(own.map(b => b.barnId), ['p1', 'p2']);
+        const p2 = own.find(b => b.barnId === 'p2');
+        assert.strictEqual(p2.name, 'Siedlisko');
+        assert.strictEqual(breedPlanBarnPlaces(p2, live).places, 41);
+        assert.strictEqual(p2.productivity, null, 'an empty barn says nothing of a herd\'s productivity');
+        assert.deepStrictEqual(breedPlanBarnOptions(farm, 'SHEEP_LANDRACE').own, []);
+    } finally { liveAnimals = savedLive; }
+});
+
+test('breeding planner: fattening in batches spreads the herd and the exchanges', async () => {
+    const w = { months: 15, buyAge: 0, sellAge: 15, buy: 350, sell: 2931 };
+    const b = breedPlanBatches({ purpose: 'fattening', batches: 2, heads: 41 }, w);
+    assert.deepStrictEqual(b.sizes, [21, 20]);
+    assert.strictEqual(b.interval, 7.5);
+    assert.deepStrictEqual(b.events.map(e => [e.at, e.batch, e.sell, e.buy]), [[0, 1, 0, 21], [8, 2, 0, 20], [15, 1, 21, 21], [23, 2, 20, 20]]);
+    assert.strictEqual(b.events[2].cash, 21 * 2931 - 21 * 350);
+    assert.deepStrictEqual(b.events.map(e => e.balance), [-21 * 350, -41 * 350, -41 * 350 + 21 * 2931 - 21 * 350, -41 * 350 + 41 * 2931 - 41 * 350]);
+    assert.strictEqual(b.turn, 2, 'the first sale brings the batches into the plus');
+    assert.strictEqual(breedPlanBatches({ purpose: 'fattening', batches: 1, heads: 40 }, w), null);
+    assert.strictEqual(breedPlanBatches({ purpose: 'product', batches: 2, heads: 40 }, w), null);
+    assert.strictEqual(breedPlanBatches({ purpose: 'fattening', batches: 4, heads: 40 }, { ...w, months: 2 }).n, 2, 'no more batches than months');
+    // In the tab: the switch, the schedule, and the saved plan keeps it.
+    await freshFarm();
+    getCurrentFarm().breedingPlans = [];
+    openBreedPlan('PIG_LANDRACE', 'dev-pigbarn');
+    const body = document.getElementById('hub-panel-body');
+    body.querySelector('.breed-plan-purpose[data-purpose="fattening"]').click();
+    assert.ok(!body.querySelector('.breed-plan-batches'), 'one batch: no schedule');
+    const select = body.querySelector('.breed-plan-batches-select');
+    select.value = '2';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+    assert.ok(body.querySelectorAll('.breed-plan-batches li').length >= 3, 'the schedule');
+    assert.ok(body.querySelector('.breed-plan-batches .breed-plan-balance'), 'a running balance');
+    assert.ok(!body.querySelector('.breed-plan-result .breed-plan-batches'), 'the schedule runs under the chart, not in the money column');
+    assert.ok(body.querySelector('.breed-plan-alt small') === null || body.querySelector('.breed-plan-alt small').textContent.includes(t('breedPlanAltDiff').replace('{diff}', '').trim()), 'the second figure says what it is');
+    body.querySelector('.breed-plan-save').click();
+    assert.strictEqual(getCurrentFarm().breedingPlans.find(p => p.subType === 'PIG_LANDRACE' && p.barnId === 'dev-pigbarn').batches, 2);
+});
+
+test('breeding planner: fattening keeps the animals at least the months asked, and drops the buy-and-sell warning', async () => {
+    const farm = await freshFarm();
+    getCurrentFarm().breedingPlans = [];
+    const savedLive = liveAnimals;
+    // Prices that sell above the purchase: "buy and sell at once" wins without a minimum.
+    const defs = { subTypes: { PIG_LANDRACE: { type: 'PIG', buyAges: [0], offspring: [], prices: {
+        buyPrice: [{ ageMonth: 0, value: 200 }, { ageMonth: 12, value: 1500 }],
+        sellPrice: [{ ageMonth: 0, value: 400 }, { ageMonth: 12, value: 1800 }],
+        transportPrice: [{ ageMonth: 0, value: 10 }] } } } };
+    try {
+        liveAnimals = () => ({ defs, barns: [] });
+        assert.ok(breedPlanContext(farm, 'PIG_LANDRACE', 'barn:dev-pigbarn').priceFlip, 'the warning without a minimum');
+        // Pigs have young from about 10 months, so fattening keeps them less than that.
+        const ctx = breedPlanContext(farm, 'PIG_LANDRACE', 'barn:dev-pigbarn', 6);
+        assert.strictEqual(ctx.priceFlip, null, 'kept half a year: no warning');
+        const opt = breedPlanOptimize(ctx, 'fattening', 'profit');
+        assert.ok(opt.best, 'a plan before the first litter');
+        [opt.best, ...opt.alternatives].forEach(w => assert.ok(w.months >= 6, `${w.buyAge} -> ${w.sellAge}`));
+        // In the tab: the field moves the plan, and a saved plan keeps it.
+        openBreedPlan('PIG_LANDRACE', 'dev-pigbarn');
+        const body = document.getElementById('hub-panel-body');
+        body.querySelector('.breed-plan-purpose[data-purpose="fattening"]').click();
+        assert.ok(body.querySelector('.breed-plan-flip'), 'the warning shows first');
+        const hold = body.querySelector('.breed-plan-min-hold');
+        hold.value = '6';
+        hold.dispatchEvent(new Event('change', { bubbles: true }));
+        assert.ok(breedPlanState.sellAge - breedPlanState.buyAge >= 6, `${breedPlanState.buyAge} -> ${breedPlanState.sellAge}`);
+        assert.ok(!body.querySelector('.breed-plan-flip'), 'and goes');
+        body.querySelector('.breed-plan-save').click();
+        assert.strictEqual(getCurrentFarm().breedingPlans.find(p => p.subType === 'PIG_LANDRACE' && p.barnId === 'dev-pigbarn').minHold, 6);
+    } finally { liveAnimals = savedLive; }
+});

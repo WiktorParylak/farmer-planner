@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, safeStorage, screen } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const DiscordPresence = require('./discord-presence');
@@ -87,6 +87,17 @@ ipcMain.handle('open-farm-folder', (event, folderName) => {
   return p && fs.existsSync(p) ? shell.openPath(p) : null;
 });
 
+// Multiplayer: the password of a rented server's FTP, kept encrypted with
+// Windows' DPAPI (only this Windows user on this computer can read it back).
+ipcMain.handle('mp-encrypt', (event, text) => {
+  if (!safeStorage.isEncryptionAvailable()) throw new Error('encryption unavailable');
+  return safeStorage.encryptString(String(text)).toString('base64');
+});
+ipcMain.handle('mp-decrypt', (event, b64) => {
+  if (!b64 || !safeStorage.isEncryptionAvailable()) return '';
+  try { return safeStorage.decryptString(Buffer.from(String(b64), 'base64')); } catch (e) { return ''; }
+});
+
 ipcMain.on('get-app-version', (event) => {
   event.returnValue = app.getVersion();
 });
@@ -152,8 +163,36 @@ function saveWindowState(win) {
   }
 }
 
+// The saved size and place, fitted to the screens there are now: a window
+// larger than a laptop's screen, or left on a monitor that was unplugged
+// (its title bar out of reach, the window has no frame), comes back in view.
+function fitWindowState(state) {
+  let displays = [];
+  try { displays = screen.getAllDisplays(); } catch (e) { return state; }
+  if (!displays.length) return state;
+  const hasPlace = Number.isFinite(state.x) && Number.isFinite(state.y);
+  const onScreen = hasPlace && displays.find(d => {
+    const a = d.workArea;
+    // The top strip (the title bar) must be on a screen, enough of it to drag.
+    return state.x + 100 <= a.x + a.width && state.x + state.width - 100 >= a.x
+      && state.y >= a.y && state.y + 32 <= a.y + a.height;
+  });
+  const area = (onScreen || screen.getPrimaryDisplay()).workArea;
+  const width = Math.max(800, Math.min(state.width || 1920, area.width));
+  const height = Math.max(600, Math.min(state.height || 1080, area.height));
+  if (onScreen) {
+    return { ...state, width, height,
+      x: Math.min(Math.max(state.x, area.x), area.x + area.width - width),
+      y: Math.min(Math.max(state.y, area.y), area.y + area.height - height) };
+  }
+  // No place, or off every screen: centred on the main one.
+  return { ...state, width, height,
+    x: area.x + Math.round((area.width - width) / 2),
+    y: area.y + Math.round((area.height - height) / 2) };
+}
+
 function createWindow() {
-  const state = loadWindowState();
+  const state = fitWindowState(loadWindowState());
 
   const win = new BrowserWindow({
     width: state.width,
@@ -173,6 +212,16 @@ function createWindow() {
   });
 
   if (state.isMaximized) win.maximize();
+
+  // The window has Node access: it never opens another page in itself or in
+  // a new window. Links go to the browser (https only), anything else is dropped.
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https:\/\//i.test(url)) shell.openExternal(url);
+    return { action: 'deny' };
+  });
+  win.webContents.on('will-navigate', (e, url) => {
+    if (url !== win.webContents.getURL()) e.preventDefault();
+  });
 
   win.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
 

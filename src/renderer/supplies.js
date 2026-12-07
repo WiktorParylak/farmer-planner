@@ -309,7 +309,12 @@ function computeFieldFertPlan(planKey, soilKey, cropKey, area, rates) {
     const existingFromGame = !(saved && saved.existingN > 0) && !!(pfN && pfN.nitrogen);
     const existingRate = existingFromGame ? Math.round(pfN.nitrogen.avg) : num('existingN');
     const orgRate = num('orgN');             // natural fertilizer this plan adds
-    const mineralRate = Math.max(0, targetRate - existingRate - orgRate);
+    // Realistic Crop Rotation: N the legume before the crop leaves when it's
+    // tilled in. Once in the soil, PF's nitrogen map has it already.
+    const residue = rcrFieldNitrogen({ number: soilKey }, cropKey);
+    const legumeRate = residue ? (existingFromGame ? residue.pendingKg : residue.kg) : 0;
+    const legumeInGame = !!residue && legumeRate < residue.kg;
+    const mineralRate = Math.max(0, targetRate - existingRate - orgRate - legumeRate);
 
     // How many litres of manure / slurry / digestate the entered natural-N dose
     // is equivalent to, at this farm's N content per litre (Supplies rates).
@@ -320,8 +325,9 @@ function computeFieldFertPlan(planKey, soilKey, cropKey, area, rates) {
 
     return {
         density, buffer, soilMix, targetRate, existingRate, existingFromGame, orgRate, mineralRate, orgVol,
+        legumeRate, legumeCrop: residue ? residue.crop : null, legumeInGame,
         mineralLitres: mineralRate / density,
-        area, covered: (existingRate + orgRate) >= targetRate - 0.5
+        area, covered: (existingRate + orgRate + legumeRate) >= targetRate - 0.5
     };
 }
 
@@ -375,6 +381,13 @@ function fertOrgVolHtml(d, num) {
     </div>`;
 }
 
+// Realistic Crop Rotation: the legume's nitrogen line of a fertilization plan.
+function fertLegumeHtml(d, num) {
+    if (!d.legumeCrop) return '';
+    const value = d.legumeRate > 0 ? `${num(d.legumeRate)} ${t('suppliesNRateUnit')}` : t('fertPlanLegumeInGame');
+    return `<p class="details-category fertplan-legume" title="${escapeHtml(t('fertPlanLegumeHint'))}"><span>${escapeHtml(t('fertPlanLegume').replace('{crop}', rcrCropName(d.legumeCrop)))}</span><span class="details-category-value">${value}</span></p>`;
+}
+
 function renderFieldFertPlan(titleEl, bodyEl, planKey, soilKey, displayNumber, cropKey, area) {
     const rates = getSupplyRates();
     const d = computeFieldFertPlan(planKey, soilKey, cropKey, area, rates);
@@ -407,6 +420,7 @@ function renderFieldFertPlan(titleEl, bodyEl, planKey, soilKey, displayNumber, c
             <span class="fertplan-input-wrap"><input type="number" min="0" step="5" class="fertplan-org-input" value="${orgVal}" placeholder="0"><span class="supply-unit">${kgN}</span></span>
         </label>
         ${fertOrgVolHtml(d, num)}
+        ${fertLegumeHtml(d, num)}
         <p class="details-category"><span>${t('fertPlanColMineralN')}</span><span class="details-category-value">${num(d.mineralRate)} ${kgN} · ${num(d.mineralRate * d.area)} kg</span></p>
         <p class="details-category"><span>${t('fertPlanColMineralL')}</span><span class="details-category-value">${num(d.mineralLitres)} ${t('suppliesSeedRateUnit')} · ${num(d.mineralLitres * d.area * d.buffer)} l</span></p>
         <p class="details-category"><span>${t('fertPlanColStatus')}</span><span class="details-category-value">${status}</span></p>
@@ -1010,7 +1024,8 @@ function buildSuppliesFertRows(farm, rates) {
         const planKey = fertPlanKey(f, i);
         const saved = rates.fertPlan && rates.fertPlan[planKey];
         const pfN = pfFieldData(soilKey);
-        const hasPlan = !!(saved && ((parseFloat(saved.existingN) > 0) || (parseFloat(saved.orgN) > 0))) || !!(pfN && pfN.nitrogen);
+        const hasPlan = !!(saved && ((parseFloat(saved.existingN) > 0) || (parseFloat(saved.orgN) > 0))) || !!(pfN && pfN.nitrogen)
+            || !!(hasCrop && rcrFieldNitrogen({ number: soilKey }, crop));
 
         // f.fertilizer = synthetic fertilizer already applied this season, so
         // there's nothing left to buy for it. Otherwise every crop field counts,

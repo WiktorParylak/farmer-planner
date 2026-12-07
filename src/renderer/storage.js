@@ -230,7 +230,8 @@ function renderStoragePanel(titleEl, bodyEl) {
     const storage = live ? liveStorageView(saved, live) : saved;
     const productions = (farm && farm.productions) || [];
     if (!storage && !productions.length) {
-        bodyEl.innerHTML = `<p class="hub-panel-note">${t(farm && farm.saveGamePath ? 'storageNothing' : 'storageNoSave')}</p>`;
+        // Without a save the panel's link-the-save note (openHubPanel) says it all.
+        bodyEl.innerHTML = farm && farm.saveGamePath ? `<p class="hub-panel-note">${t('storageNothing')}</p>` : '';
         return;
     }
     const closed = storageClosedProductions();

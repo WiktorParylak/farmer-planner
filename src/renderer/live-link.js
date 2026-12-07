@@ -44,6 +44,9 @@ let liveLinkCareerCache = { key: null, title: '' };
 // modSettings/FS25_FarmerPlannerLink/savegame<N> of the farm's save, or null.
 function liveLinkDir(farm) {
     if (!farm || !farm.saveGamePath) return null;
+    // A copy of a save (multiplayer, shared folder or FTP) has no modSettings
+    // beside it: live data only works where the game itself runs the save.
+    if (!require('./mod-locator').isInGameDir(farm.saveGamePath)) return null;
     const saveDir = path.dirname(farm.saveGamePath);
     return path.join(path.dirname(saveDir), 'modSettings', LIVE_LINK_MOD, path.basename(saveDir));
 }
@@ -263,7 +266,7 @@ function parseLiveAnimalTypes(root) {
     return { priceMultiplier: liveLinkNum(el, 'priceMultiplier'), subTypes };
 }
 
-// animals.xml: { session, rev, barns: [{ id, filename, name, numAnimals,
+// animals.xml: { session, rev, barns: [{ id, filename, name, animalType, numAnimals,
 // maxNumAnimals, productivity, dailyUpkeep, automaticInsemination, clusters }],
 // births: [{ barn, subType, mothers, young, period, capped }] }.
 function parseLiveAnimals(root) {
@@ -272,6 +275,7 @@ function parseLiveAnimals(root) {
         id: b.getAttribute('id') || '',
         filename: b.getAttribute('filename') || '',
         name: b.getAttribute('name') || '',
+        animalType: String(b.getAttribute('animalType') || '').toUpperCase(),
         numAnimals: liveLinkNum(b, 'numAnimals'),
         maxNumAnimals: liveLinkNum(b, 'maxNumAnimals'),
         productivity: liveLinkNum(b, 'productivity'),
@@ -359,8 +363,11 @@ function applyLiveBirths(farm, animals, session) {
     const mods = animalModsKey(farm);
     let changed = false;
     animals.births.forEach(e => {
-        const key = [session, e.barn, e.period, e.subType].join('|');
-        if (seen.includes(key)) return;
+        // The mod's period never repeats within a game, so it names a birth
+        // without the session: loading an older save again doesn't count its
+        // births a second time. (Keys saved with the session still match.)
+        const key = [e.barn, e.period, e.subType].join('|');
+        if (seen.includes(key) || seen.includes(session + '|' + key)) return;
         seen.push(key);
         changed = true;
         if (e.capped) return;

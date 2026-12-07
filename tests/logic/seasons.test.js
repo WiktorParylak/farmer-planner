@@ -89,6 +89,32 @@ test('season: a new season archives what came off and leaves what still grows', 
     assert.deepStrictEqual(now.finishedCrops, []);
 });
 
+test('season: a past season shows the fields that went on, greyed and outside its totals', async () => {
+    const farm = await freshFarm();
+    const season = farm.currentSeason;
+    const moving = seasonEndFinishIndexes(farm);
+    const staying = farm.fields.filter((f, i) => !moving.includes(i) && f.crop).map(f => f.number + f.crop).sort();
+    await newSeason();
+    const archive = JSON.parse(fs.readFileSync(archivePath(farm, season), 'utf-8'));
+    assert.deepStrictEqual(archive.carriedOver.map(f => f.number + f.crop).sort(), staying);
+    // Back one season: the harvested rows, then the ones that went on.
+    viewedSeason = season;
+    renderSeasonView();
+    const body = document.getElementById('fields-body');
+    assert.strictEqual(body.querySelectorAll('tr.field-carried-row').length, staying.length);
+    assert.ok(body.querySelector('tr.fields-carried-head').textContent.includes(String(season + 1)));
+    const harvestedHa = archive.fields.filter(f => f.crop).reduce((s, f) => s + parseFloat(f.area || 0), 0);
+    assert.strictEqual(document.getElementById('total-ha-sum').innerText, harvestedHa.toFixed(2) + ' ha', 'totals: the harvested only');
+    // An archive from before: only the note.
+    delete archive.carriedOver;
+    fs.writeFileSync(archivePath(farm, season), JSON.stringify(archive));
+    renderSeasonView();
+    assert.strictEqual(body.querySelectorAll('tr.field-carried-row').length, 0);
+    assert.ok(body.querySelector('tr.fields-carried-head'), 'says the others went on');
+    viewedSeason = getCurrentFarm().currentSeason;
+    renderSeasonView();
+});
+
 test('season: taking a new season back restores everything', async () => {
     const farm = await freshFarm();
     const before = copy(farm);
@@ -113,6 +139,32 @@ test('season: an older archive under the same number is kept, not overwritten', 
     const kept = fs.readdirSync(path.dirname(file)).filter(n => n.startsWith(`season_${farm.currentSeason}_replaced_`));
     assert.strictEqual(kept.length, 1);
     assert.strictEqual(fs.readFileSync(path.join(path.dirname(file), kept[0]), 'utf-8'), '{"old":true}');
+});
+
+test('season: taking it back puts the older archive back in its place', async () => {
+    const farm = await freshFarm();
+    const file = archivePath(farm, farm.currentSeason);
+    fs.writeFileSync(file, '{"old":true}');
+    await newSeason();
+    const done = undoLastNewSeason();
+    await answerDialog('confirm');
+    await answerDialog('confirm');
+    await done;
+    assert.strictEqual(fs.readFileSync(file, 'utf-8'), '{"old":true}');
+    assert.ok(!fs.readdirSync(path.dirname(file)).some(n => n.includes('_replaced_')));
+});
+
+test('season: the crop generator\'s undo ends with its season', async () => {
+    const farm = await freshFarm();
+    farm.cropGenerator = { undo: { at: new Date().toISOString(), season: farm.currentSeason, mode: 'this', fields: [] } };
+    saveFarmData(farm);
+    assert.ok(cropGeneratorUndo(getCurrentFarm()), 'offered in its season');
+    await newSeason();
+    const now = getCurrentFarm();
+    assert.strictEqual(cropGeneratorUndo(now), null, 'not after a new season');
+    assert.ok(!(now.cropGenerator && now.cropGenerator.undo), 'and gone from the farm');
+    now.cropGenerator = { undo: { at: new Date().toISOString(), season: now.currentSeason - 1, mode: 'this', fields: [] } };
+    assert.strictEqual(cropGeneratorUndo(now), null, 'one left from an older season is not offered');
 });
 
 test('season: an undo left from another season is not offered', async () => {

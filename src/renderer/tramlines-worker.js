@@ -11,6 +11,7 @@ const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
 const core = require('./tramlines-core');
+const { gameRunStateSync } = require('./game-install');
 
 const FRUITS = 'densityMap_fruits.gdm';
 const GROUND = 'densityMap_ground.gdm';
@@ -26,6 +27,36 @@ function backupList(dir, kind = 'fruits') {
 }
 
 let state = null;   // { saveDir, dim, channels, values, soil, ground: { labels, fields } }
+
+// The app asked before the work started; the work can take minutes, so the
+// game is checked again right before the save's files change.
+function failIfGameRunning() {
+    if (gameRunStateSync() !== 'closed') fail('TL_GAME_RUNNING');
+}
+
+// Backups are named by the second: a second paste in the same second waits
+// for the next one, so it never writes over the first one's backup.
+function backupStamp(backupDir) {
+    const p2 = n => String(n).padStart(2, '0');
+    for (;;) {
+        const d = new Date();
+        const stamp = `${d.getFullYear()}${p2(d.getMonth() + 1)}${p2(d.getDate())}_${p2(d.getHours())}${p2(d.getMinutes())}${p2(d.getSeconds())}`;
+        if (!fs.existsSync(path.join(backupDir, `densityMap_fruits_${stamp}.gdm`))) return stamp;
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 250);
+    }
+}
+
+// Puts bytes in place of a save file whole: a temp file, checked, then a rename.
+function replaceFile(file, bytes) {
+    const tmp = file + '.farmer_planner_tmp';
+    try {
+        fs.writeFileSync(tmp, bytes);
+        if (!fs.readFileSync(tmp).equals(bytes)) fail('TL_VERIFY');
+        fs.renameSync(tmp, file);
+    } finally {
+        try { fs.unlinkSync(tmp); } catch (e) { /* renamed */ }
+    }
+}
 
 function fail(code, extra) {
     const e = new Error(code);
@@ -394,8 +425,7 @@ const ops = {
         const weedOrig = fs.existsSync(weedTarget) ? fs.readFileSync(weedTarget) : null;
         const backupDir = path.join(saveDir, BACKUP_DIR);
         fs.mkdirSync(backupDir, { recursive: true });
-        const d = new Date(), p2 = n => String(n).padStart(2, '0');
-        const stamp = `${d.getFullYear()}${p2(d.getMonth() + 1)}${p2(d.getDate())}_${p2(d.getHours())}${p2(d.getMinutes())}${p2(d.getSeconds())}`;
+        const stamp = backupStamp(backupDir);
         const backup = path.join(backupDir, `densityMap_fruits_${stamp}.gdm`);
         fs.writeFileSync(backup, orig);
         if (!fs.readFileSync(backup).equals(orig)) fail('TL_BACKUP');
@@ -445,10 +475,16 @@ const ops = {
         try {
             encodeChecked(values, orig, tmp);
             if (weedCleared) encodeChecked(weed.values, weedOrig, weedTmp);
+            failIfGameRunning();
             fs.renameSync(tmp, target);
             if (weedCleared) {
                 try { fs.renameSync(weedTmp, weedTarget); }
-                catch (e) { fs.writeFileSync(target, orig); throw e; }
+                catch (e) {
+                    // The fruits map goes back, so both maps stay as they were.
+                    try { replaceFile(target, orig); }
+                    catch (err) { fail('TL_ROLLBACK', { name: path.basename(backup) }); }
+                    throw e;
+                }
             }
         } finally {
             [tmp, weedTmp].forEach(f => { try { fs.unlinkSync(f); } catch (e) { /* replaced or never written */ } });
@@ -468,8 +504,22 @@ const ops = {
         if (!list.length) fail('TL_NO_BACKUP');
         const last = path.join(dir, list[list.length - 1]);
         const lastWeed = last.replace('densityMap_fruits_', 'densityMap_weed_');
-        if (fs.existsSync(lastWeed)) fs.copyFileSync(lastWeed, path.join(saveDir, WEED));
-        fs.copyFileSync(last, path.join(saveDir, FRUITS));
+        // Both backups must decode before anything in the save changes.
+        const fruits = fs.readFileSync(last);
+        const weed = fs.existsSync(lastWeed) ? fs.readFileSync(lastWeed) : null;
+        try { core.gdmDecode(fruits); if (weed) core.gdmDecode(weed); }
+        catch (e) { fail('TL_VERIFY'); }
+        failIfGameRunning();
+        const weedFile = path.join(saveDir, WEED);
+        const weedNow = weed && fs.existsSync(weedFile) ? fs.readFileSync(weedFile) : null;
+        if (weed) replaceFile(weedFile, weed);
+        try {
+            replaceFile(path.join(saveDir, FRUITS), fruits);
+        } catch (e) {
+            // The weed map goes back, so both maps stay as they were.
+            if (weedNow) { try { replaceFile(weedFile, weedNow); } catch (err) { fail('TL_ROLLBACK', { name: path.basename(last) }); } }
+            throw e;
+        }
         if (state && path.resolve(state.saveDir) === path.resolve(saveDir)) state = null;
         return last;
     },

@@ -313,7 +313,8 @@ function renderSeasonSummaryPanel(titleEl, bodyEl, year) {
     const log = farm ? loadFieldLog(farm) : null;
     const events = log ? log.events : [];
     if (!events.length) {
-        bodyEl.innerHTML = `<p class="hub-panel-note">${t(farm && farm.saveGamePath ? 'seasonSummaryEmpty' : 'fieldLogNoSave')}</p>`;
+        // Without a save the panel's link-the-save note (openHubPanel) says it all.
+        bodyEl.innerHTML = farm && farm.saveGamePath ? `<p class="hub-panel-note">${t('seasonSummaryEmpty')}</p>` : '';
         return;
     }
     const years = [...new Set(events.map(e => e.y))].sort((a, b) => a - b);

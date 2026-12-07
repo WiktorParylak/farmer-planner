@@ -79,6 +79,15 @@ function readSaveFiles(saveGamePath) {
     return out;
 }
 
+// The farm without its secrets: the FTP server and folder only, the room's number only.
+function diagnosticsFarm(farm) {
+    if (!farm) return farm;
+    const out = { ...farm };
+    if (farm.ftp) out.ftp = { host: farm.ftp.host, dir: farm.ftp.dir };
+    if (farm.room) out.room = { room: farm.room.room, host: !!farm.room.host };
+    return out;
+}
+
 // --- The file -----------------------------------------------------------------
 // info: { appVersion, lang, isDevBuild, settings, farm, farmFiles, log }
 function buildDiagnostics(info) {
@@ -103,7 +112,8 @@ function buildDiagnostics(info) {
             screen: (typeof screen !== 'undefined') ? `${screen.width}x${screen.height}@${window.devicePixelRatio || 1}` : null
         },
         settings: info.settings || {},
-        farm: farm,
+        // The FTP login and a room's keys (multiplayer) never leave this computer, not even encrypted.
+        farm: diagnosticsFarm(farm),
         farmFiles: info.farmFiles || null,
         savegame: farm ? readSaveFiles(farm.saveGamePath) : null,
         log: info.log || []
@@ -111,4 +121,4 @@ function buildDiagnostics(info) {
     return maskDeep(report, homeMasker());
 }
 
-module.exports = { buildDiagnostics };
+module.exports = { buildDiagnostics, diagnosticsFarm };
