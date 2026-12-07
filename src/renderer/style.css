@@ -14955,12 +14955,14 @@ details[open]:not(.gen-need) > summary:not(:has([class*="chevron"]))::before {
   transform: rotate(45deg);
 }
 
-/* --- First steps: the farm's save under its name, the link-the-save note, shortcuts --- */
+/* --- First steps: the farm's save next to its name, the link-the-save note, shortcuts --- */
+/* On the name's line, so the header keeps its height; wraps when narrow. */
 .planner-title-block {
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 20px;
+  row-gap: 2px;
   min-width: 0;
 }
 
