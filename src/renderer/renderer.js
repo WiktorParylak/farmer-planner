@@ -16,6 +16,20 @@ const { DEV_FARM_ID, DEV_MAP_CROPS, buildDevFarm } = require('./dev-farm');
 const { TRANSLATIONS, MONTH_TRANSLATIONS, CROP_NAME_TRANSLATIONS, ANIMAL_SPECIES_TRANSLATIONS, PRODUCTION_FILLTYPE_TRANSLATIONS } = require('./translations');
 const diagnostics = require('./diagnostics');
 const { gameDirForSave, setDefaultGameDir } = require('./mod-locator');
+const { gameRunState } = require('./game-install');
+
+// Before anything writes to the game's files (tramlines, mods, the AFC zip,
+// gameSettings.xml): true while the game runs, and also when Windows couldn't
+// say (it's safer to wait). gameRunningText() then explains which it was.
+let gameCheckUnknown = false;
+async function gameIsRunning() {
+    const state = await gameRunState();
+    gameCheckUnknown = state === 'unknown';
+    return state !== 'closed';
+}
+function gameRunningText(key) {
+    return gameCheckUnknown ? t('gameCheckFailed') : t(key);
+}
 
 // Running from the repo (npm start) rather than from the installed app.
 const IS_DEV_BUILD = !__dirname.includes('app.asar');
@@ -746,19 +760,26 @@ function monthlyHistoryPath(farm) {
 function loadMonthlyHistory(farm) {
     const p = monthlyHistoryPath(farm);
     if (!p || !fs.existsSync(p)) return [];
+    let text;
+    try { text = fs.readFileSync(p, 'utf-8'); } catch (err) { return []; }
     try {
-        const arr = JSON.parse(fs.readFileSync(p, 'utf-8'));
-        return Array.isArray(arr) ? arr : [];
-    } catch (err) {
-        return []; // corrupt log — start fresh rather than break every chart
-    }
+        const arr = JSON.parse(text);
+        if (Array.isArray(arr)) return arr;
+    } catch (err) { /* damaged, below */ }
+    // Damaged: kept under another name, so the next save doesn't write over it.
+    const aside = setAsideBrokenFile(p);
+    reportDataProblem(t('monthlyFileBroken').replace('{file}', aside ? path.basename(aside) : 'monthly.json'));
+    return [];
 }
 
 function saveMonthlyHistory(farm, rows) {
     const p = monthlyHistoryPath(farm);
     if (!p) return;
-    try { fs.writeFileSync(p, JSON.stringify(rows, null, 2), 'utf-8'); }
-    catch (err) { console.error('Could not write monthly history:', err); }
+    try { writeFileSafely(p, JSON.stringify(rows, null, 2)); }
+    catch (err) {
+        console.error('Could not write monthly history:', err);
+        reportDataProblem(t('monthlySaveError'));
+    }
 }
 
 // Average health of the animals in these barns, weighted by head count
@@ -2865,13 +2886,16 @@ function notesPath(farm) {
 function loadNotes(farm) {
     const p = notesPath(farm);
     if (!p || !fs.existsSync(p)) return [];
+    let text;
+    try { text = fs.readFileSync(p, 'utf-8'); } catch (err) { return []; }
     let arr;
-    try {
-        arr = JSON.parse(fs.readFileSync(p, 'utf-8'));
-    } catch (err) {
-        return []; // corrupt file — start fresh rather than break the panel
+    try { arr = JSON.parse(text); } catch (err) { arr = null; }
+    if (!Array.isArray(arr)) {
+        // Damaged: kept under another name, so a new note doesn't write over it.
+        const aside = setAsideBrokenFile(p);
+        reportDataProblem(t('notesFileBroken').replace('{file}', aside ? path.basename(aside) : 'notes.json'));
+        return [];
     }
-    if (!Array.isArray(arr)) return [];
     // Ticks saved before checklists reset yearly count as made this year.
     const year = farmGameYear(farm);
     let migrated = false;
@@ -2907,8 +2931,11 @@ function noteFieldLabel(farm, number) {
 function saveNotes(farm, notes) {
     const p = notesPath(farm);
     if (!p) return;
-    try { fs.writeFileSync(p, JSON.stringify(notes, null, 2), 'utf-8'); }
-    catch (err) { console.error('Could not write notes:', err); }
+    try { writeFileSafely(p, JSON.stringify(notes, null, 2)); }
+    catch (err) {
+        console.error('Could not write notes:', err);
+        showNotice(t('noticeErrorTitle'), t('notesSaveError'), true);
+    }
     if (farm.id === currentFarmId) { refreshNotesBadge(farm); renderTodayPanel(); }
 }
 
@@ -3974,6 +4001,68 @@ function migrateFarmFolderToId(oldFolderName, farmData) {
 // still get their own copy (they change it and save it, or drop it).
 const FARM_FILE_CACHE = new Map();   // jsonPath -> { mtimeMs, size, data }
 
+// Writes a file whole or not at all: a temp file next to it, then a rename,
+// so a crash or a cloud client mid-write never leaves half a file.
+// backup: the version being replaced is kept as <file>.bak first.
+function writeFileSafely(file, text, { backup = false } = {}) {
+    const tmp = file + '.tmp';
+    fs.writeFileSync(tmp, text, 'utf-8');
+    if (backup && fs.existsSync(file)) {
+        try { fs.copyFileSync(file, file + '.bak'); } catch (e) { /* no backup this time */ }
+    }
+    try {
+        fs.renameSync(tmp, file);
+    } catch (e) {
+        // Something (OneDrive, antivirus) holds the file: write it in place.
+        fs.writeFileSync(file, text, 'utf-8');
+        try { fs.unlinkSync(tmp); } catch (err) { /* gone */ }
+    }
+}
+
+// A file that can't be read is renamed out of the way (never written over)
+// and the player is told once, after the start-up dialogs.
+const DATA_PROBLEMS = [];
+let dataProblemsReady = false;
+
+function setAsideBrokenFile(file) {
+    const aside = file.replace(/(\.json)?$/, `.broken-${Date.now()}$1`);
+    try { fs.renameSync(file, aside); return aside; } catch (e) { return null; }
+}
+
+function reportDataProblem(text) {
+    if (DATA_PROBLEMS.includes(text)) return;
+    DATA_PROBLEMS.push(text);
+    if (dataProblemsReady) setTimeout(flushDataProblems, 0);
+}
+
+async function flushDataProblems() {
+    dataProblemsReady = true;
+    while (DATA_PROBLEMS.length) {
+        const text = DATA_PROBLEMS.splice(0).join('\n\n');
+        await showNotice(t('dataProblemTitle'), text, true);
+    }
+}
+
+// A data.json that is empty or not JSON: the last good copy (.bak) takes its
+// place; the damaged one is kept next to it. -> the farm, or null.
+function recoverFarmFile(jsonPath, folder) {
+    const aside = setAsideBrokenFile(jsonPath);
+    const bak = jsonPath + '.bak';
+    let data = null;
+    try {
+        const text = fs.existsSync(bak) ? fs.readFileSync(bak, 'utf-8') : '';
+        if (text.trim()) data = JSON.parse(text);
+    } catch (e) { data = null; }
+    const kept = aside ? path.basename(aside) : 'data.json';
+    if (data && data.id) {
+        try { fs.copyFileSync(bak, jsonPath); } catch (e) { /* read from memory this time */ }
+        reportDataProblem(t('farmRecoveredFromBackup').replace('{farm}', data.name || folder).replace('{file}', kept));
+        return data;
+    }
+    reportDataProblem(t('farmUnreadable').replace('{folder}', folder).replace('{file}', kept));
+    return null;
+}
+
 // Work lists from before field.workFor (also in backups and undo files, or a
 // crop taken back) belong to the crops on the field now.
 function stampFieldWorkCrops(farm) {
@@ -3987,8 +4076,15 @@ function readFarmFile(jsonPath) {
     const hit = FARM_FILE_CACHE.get(jsonPath);
     if (hit && hit.mtimeMs === st.mtimeMs && hit.size === st.size) return structuredClone(hit.data);
     const content = fs.readFileSync(jsonPath, 'utf-8');
-    if (content.trim() === '') return null;
-    const data = JSON.parse(content);
+    let data;
+    try {
+        if (content.trim() === '') throw new Error('empty');
+        data = JSON.parse(content);
+    } catch (e) {
+        const err = new Error('Damaged farm file');
+        err.code = 'FARM_DAMAGED';
+        throw err;
+    }
     stampFieldWorkCrops(data);
     FARM_FILE_CACHE.set(jsonPath, { mtimeMs: st.mtimeMs, size: st.size, data: structuredClone(data) });
     return data;
@@ -4005,7 +4101,13 @@ function getAllFarms() {
             if (fs.statSync(folderPath).isDirectory()) {
                 const jsonPath = path.join(folderPath, 'data.json');
                 if (fs.existsSync(jsonPath)) {
-                    let data = readFarmFile(jsonPath);
+                    let data;
+                    try {
+                        data = readFarmFile(jsonPath);
+                    } catch (e) {
+                        if (e.code !== 'FARM_DAMAGED') throw e;
+                        data = recoverFarmFile(jsonPath, folder);
+                    }
                     if (data) {
                         if (data.id && data.folderName !== data.id) {
                             data = migrateFarmFolderToId(folder, data);
@@ -4063,7 +4165,7 @@ function saveFarmData(farmData, { touch = true, undo = true, restoring = false, 
     const cached = FARM_FILE_CACHE.get(filePath);
     const before = cached ? cached.data : null;
     try {
-        fs.writeFileSync(filePath, JSON.stringify(farmData, null, 2), 'utf-8');
+        writeFileSafely(filePath, JSON.stringify(farmData, null, 2), { backup: true });
         // Keep the cache in step so the next read doesn't parse the file again.
         const st = fs.statSync(filePath);
         FARM_FILE_CACHE.set(filePath, { mtimeMs: st.mtimeMs, size: st.size, data: structuredClone(farmData) });
@@ -7869,6 +7971,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         renderFarmList(getAllFarms());
     }
     await askDiscordOnce();
+    await flushDataProblems();
     await reportUnfinishedUpdate();
     await showWhatsNewAfterUpdate(!languageChosen);
     // Not on the very first start, and not before the tutorial.

@@ -175,6 +175,13 @@ test('mod manager: mods copy, move and rename between libraries', async () => {
 
     await mmT.copyMod(path.join(lib, 'FS25_Unzipped'), libB);
     assert.ok(fs.existsSync(path.join(libB, 'FS25_Unzipped', 'modDesc.xml')), 'folders copy too');
+    // A mod already there is never deleted for good: without the Recycle Bin the copy stops.
+    await assert.rejects(() => mmT.copyMod(src, libB), e => e.code === 'MM_EXISTS');
+    const binned = [];
+    await mmT.copyMod(path.join(lib, 'FS25_Unzipped'), libB, null, null, async p => { binned.push(p); fs.rmSync(p, { recursive: true }); });
+    assert.deepStrictEqual(binned, [path.join(libB, 'FS25_Unzipped')]);
+    assert.ok(fs.existsSync(path.join(libB, 'FS25_Unzipped', 'modDesc.xml')));
+    assert.ok(!fs.readdirSync(libB).some(n => n.endsWith('.fp-part')), 'nothing half-copied left');
 
     const trashed = [];
     await mmT.moveMod(path.join(lib, 'Bad Name.zip'), libB, null, async p => trashed.push(p));

@@ -150,15 +150,6 @@ async function tlBusy(text, fn) {
     }
 }
 
-function tlGameRunning() {
-    return new Promise(resolve => {
-        // The game itself runs as FarmingSimulator2025Game.exe, started by FarmingSimulator2025.exe.
-        require('child_process').execFile('tasklist', ['/FI', 'IMAGENAME eq FarmingSimulator2025*', '/NH'], { windowsHide: true }, (err, out) => {
-            resolve(!err && /FarmingSimulator2025/i.test(out || ''));
-        });
-    });
-}
-
 // ---------- library ----------
 function tlReadLibrary(title) {
     const dir = tlLibraryDir(title);
@@ -611,13 +602,14 @@ async function tlPaste() {
     const save = tlCurrentSave();
     if (!save || !tl.pasteSel.size) return;
     const entries = tl.entries.filter(e => tl.pasteSel.has(e.name));
-    if (await tlGameRunning()) { await showNotice(t('tlTitle'), t('tlGameRunning'), true); return; }
     const ok = await showConfirm({
         title: t('tlPasteTitle'),
         body: t('tlPasteConfirm').replace('{n}', entries.length).replace('{save}', save.name).replace('{map}', save.title || '?').replace('{list}', entries.map(e => e.name).join(', ')),
         confirmText: t('tlPasteYes'), icon: 'fa-road'
     });
     if (ok !== true) return;
+    // The game writes the save itself: checked now, right before writing.
+    if (await gameIsRunning()) { await showNotice(t('tlTitle'), gameRunningText('tlGameRunning'), true); return; }
     const s = tlSettings();
     const r = await tlBusy(t('tlPasting'), () => tlCall('paste', { saveDir: save.dir, entries: entries.map(e => e.file), threshold: s.threshold, converter: s.converter.trim() }));
     if (!r) return;
@@ -628,9 +620,9 @@ async function tlPaste() {
 async function tlRestore() {
     const save = tlCurrentSave();
     if (!save) return;
-    if (await tlGameRunning()) { await showNotice(t('tlTitle'), t('tlGameRunning'), true); return; }
     const ok = await showConfirm({ title: t('tlRestore'), body: t('tlRestoreConfirm').replace('{save}', save.name), confirmText: t('tlRestore'), danger: true });
     if (ok !== true) return;
+    if (await gameIsRunning()) { await showNotice(t('tlTitle'), gameRunningText('tlGameRunning'), true); return; }
     const r = await tlBusy(t('tlRestoring'), () => tlCall('restore', { saveDir: save.dir }));
     if (!r) return;
     tl.loaded = null;

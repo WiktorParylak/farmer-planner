@@ -98,6 +98,22 @@ test('AFC editor: saving into the zip keeps the other files and a backup', async
     assert.strictEqual(afcCore.afcReadZip(originals[0]).xml, AFC_ED_XML, 'the mod as it was before the first change');
 });
 
+test('AFC editor: restoring the oldest of the kept backups works and keeps it', async () => {
+    const zip = await afcEdTestZip();
+    const backups = path.join(tlGameDir(), 'afc-ed-backups3');
+    fs.rmSync(backups, { recursive: true, force: true });
+    const r = afcCore.afcApplyEdits(afcCore.afcReadZip(zip).xml, { 'COW_HOLSTEIN|output|milk|MILK': [{ ageMonth: 24, value: 450 }] });
+    for (let i = 0; i < 5; i++) await afcCore.afcSaveZip(zip, r.xml, backups);
+    const rotating = afcCore.afcBackupList(backups).filter(f => !afcCore.afcIsOriginal(f));
+    assert.strictEqual(rotating.length, 5);
+    const oldest = rotating[rotating.length - 1];
+    const want = afcCore.afcReadZip(oldest).xml;
+    await afcCore.afcRestoreZip(zip, oldest, backups);
+    assert.strictEqual(afcCore.afcReadZip(zip).xml, want);
+    assert.ok(fs.existsSync(oldest), 'the restored backup is still there');
+    assert.ok(!fs.existsSync(zip + '.fp-new'));
+});
+
 test('AFC editor: a broken backup is not restored, and leftovers of a stopped save go', async () => {
     const zip = await afcEdTestZip();
     const backups = path.join(tlGameDir(), 'afc-ed-backups2');

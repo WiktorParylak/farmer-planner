@@ -529,7 +529,7 @@ async function mmRemoveLibrary() {
     });
     if (!answer) return;
     if (answer === 'extra') {
-        if (isActive && await tlGameRunning()) { await showNotice(t('mmTitle'), t('mmGameRunning'), true); return; }
+        if (isActive && await gameIsRunning()) { await showNotice(t('mmTitle'), gameRunningText('mmGameRunning'), true); return; }
         try { await require('electron').shell.trashItem(lib.dir); }
         catch (e) { await showNotice(t('mmRemoveLibrary'), mmErrorText(e), true); return; }
     }
@@ -566,7 +566,7 @@ async function mmActivate(lib, quiet) {
         await showNotice(t('mmTitle'), t('mmNoGameSettings').replace('{dir}', gameDir), true);
         return false;
     }
-    if (await tlGameRunning()) { await showNotice(t('mmTitle'), t('mmGameRunning'), true); return false; }
+    if (await gameIsRunning()) { await showNotice(t('mmTitle'), gameRunningText('mmGameRunning'), true); return false; }
     if (!fs.existsSync(lib.dir)) { await showNotice(t('mmTitle'), t('mmFolderMissing').replace('{dir}', lib.dir), true); return false; }
     let backup;
     try {
@@ -585,7 +585,8 @@ async function mmActivate(lib, quiet) {
 async function mmPlay() {
     const lib = mmCurrentLib();
     if (mmActiveLib().id !== lib.id && !(await mmActivate(lib, true))) return;
-    if (await tlGameRunning()) { await showNotice(t('mmTitle'), t('mmGameRunning'), true); return; }
+    // Only a game that is surely running stops another start.
+    if ((await gameRunState()) === 'running') { await showNotice(t('mmTitle'), t('mmGameRunning'), true); return; }
     require('electron').shell.openExternal(mmCore.FS25_STEAM_URL);
 }
 
@@ -597,8 +598,8 @@ async function mmTrash(p) {
 // The picked library is the one the running game reads from: hands off.
 async function mmLockedByGame(lib) {
     if (mmActiveLib().id !== lib.id) return false;
-    if (!(await tlGameRunning())) return false;
-    await showNotice(t('mmTitle'), t('mmGameRunningFiles'), true);
+    if (!(await gameIsRunning())) return false;
+    await showNotice(t('mmTitle'), gameRunningText('mmGameRunningFiles'), true);
     return true;
 }
 
@@ -606,13 +607,15 @@ function mmModLabel(mod) {
     return `${mmTitle(mod)} ${mod.version ? mod.version : t('mmNoVersion')}`;
 }
 
-// Copy or move `mods` into `target`. A name already there asks first.
+// Copy or move `mods` into `target`. A name already there asks first; the
+// game is checked after the questions, right before the files change.
 async function mmTransfer(mods, target, move) {
     const from = mmCurrentLib();
     if (await mmLockedByGame(from) || await mmLockedByGame(target)) return;
     if (!fs.existsSync(target.dir)) { await showNotice(t('mmTitle'), t('mmFolderMissing').replace('{dir}', target.dir), true); return; }
     let done = 0, skipped = 0, overwriteAll = false;
     const errors = [];
+    const todo = [];
     for (let i = 0; i < mods.length; i++) {
         const mod = mods[i];
         const dest = path.join(target.dir, mod.file);
@@ -630,16 +633,22 @@ async function mmTransfer(mods, target, move) {
             if (!answer) { skipped++; continue; }
             if (answer === 'extra') overwriteAll = true;
         }
-        mm.busy = { text: t(move ? 'mmMoving' : 'mmCopying').replace('{name}', mod.file).replace('{i}', i + 1).replace('{n}', mods.length), frac: i / mods.length };
+        todo.push(mod);
+    }
+    if (todo.length && (await mmLockedByGame(from) || await mmLockedByGame(target))) return;
+    for (let i = 0; i < todo.length; i++) {
+        const mod = todo[i];
+        const dest = path.join(target.dir, mod.file);
+        mm.busy = { text: t(move ? 'mmMoving' : 'mmCopying').replace('{name}', mod.file).replace('{i}', i + 1).replace('{n}', todo.length), frac: i / todo.length };
         mmRenderStatus();
         try {
-            const progress = (a, b) => { mm.busy.frac = (i + (b ? a / b : 1)) / mods.length; mmRenderStatus(); };
+            const progress = (a, b) => { mm.busy.frac = (i + (b ? a / b : 1)) / todo.length; mmRenderStatus(); };
             // The copy being replaced goes to the Recycle Bin, not away for good.
             if (fs.existsSync(dest)) await mmTrash(dest);
             if (move) {
                 await mmCore.moveMod(mod.path, target.dir, mod.file, mmTrash, progress);
             } else {
-                await mmCore.copyMod(mod.path, target.dir, mod.file, progress);
+                await mmCore.copyMod(mod.path, target.dir, mod.file, progress, mmTrash);
             }
             done++;
         } catch (e) {
@@ -682,7 +691,7 @@ async function mmDelete(mods) {
         confirmText: t('mmDelete'),
         danger: true
     });
-    if (!ok) return;
+    if (!ok || await mmLockedByGame(mmCurrentLib())) return;
     const errors = [];
     for (const mod of mods) {
         try { await mmTrash(mod.path); }
@@ -711,7 +720,7 @@ async function mmFetch(name, fromId) {
     mm.busy = { text: t('mmCopying').replace('{name}', file).replace('{i}', 1).replace('{n}', 1), frac: 0 };
     mmRenderStatus();
     try {
-        await mmCore.copyMod(path.join(from.dir, file), target.dir, file, (a, b) => { mm.busy.frac = b ? a / b : 1; mmRenderStatus(); });
+        await mmCore.copyMod(path.join(from.dir, file), target.dir, file, (a, b) => { mm.busy.frac = b ? a / b : 1; mmRenderStatus(); }, mmTrash);
     } catch (e) {
         console.error(e);
         mm.error = mmErrorText(e);
@@ -727,8 +736,9 @@ async function mmInstall(files) {
     if (!fs.existsSync(lib.dir)) { await showNotice(t('mmTitle'), t('mmFolderMissing').replace('{dir}', lib.dir), true); return; }
     const notes = [];
     let done = 0;
-    for (let i = 0; i < files.length; i++) {
-        const src = files[i];
+    // Checks and questions first; the game is checked again right before copying.
+    const todo = [];
+    for (const src of files) {
         const base = path.basename(src);
         const check = mmCore.checkModZip(src);
         if (!check.ok) { notes.push(t('mmInstallBad').replace('{file}', base).replace('{reason}', t('mmReason_' + check.reason))); continue; }
@@ -744,12 +754,17 @@ async function mmInstall(files) {
                 icon: 'fa-clone'
             });
             if (!overwrite) continue;
-            try { await mmTrash(path.join(lib.dir, destName)); } catch (e) { notes.push(base + ': ' + mmErrorText(e)); continue; }
         }
-        mm.busy = { text: t('mmCopying').replace('{name}', base).replace('{i}', i + 1).replace('{n}', files.length), frac: i / files.length };
+        todo.push({ src, base, check, destName });
+    }
+    if (todo.length && await mmLockedByGame(lib)) return;
+    for (let i = 0; i < todo.length; i++) {
+        const { src, base, check, destName } = todo[i];
+        mm.busy = { text: t('mmCopying').replace('{name}', base).replace('{i}', i + 1).replace('{n}', todo.length), frac: i / todo.length };
         mmRenderStatus();
         try {
-            await mmCore.copyMod(src, lib.dir, destName, (a, b) => { mm.busy.frac = (i + (b ? a / b : 1)) / files.length; mmRenderStatus(); });
+            // The copy being replaced goes to the Recycle Bin, not away for good.
+            await mmCore.copyMod(src, lib.dir, destName, (a, b) => { mm.busy.frac = (i + (b ? a / b : 1)) / todo.length; mmRenderStatus(); }, mmTrash);
             done++;
             if (check.rename) notes.push(t('mmInstallRenamed').replace('{file}', base).replace('{name}', destName));
         } catch (e) {

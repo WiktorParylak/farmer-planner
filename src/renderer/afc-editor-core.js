@@ -332,7 +332,8 @@ function afcIsOriginal(file) {
     return AFC_ORIGINAL.test(path.basename(file));
 }
 
-function afcBackupZip(zipPath, backupDir) {
+// keep: a backup that must survive the rotation (the one being restored).
+function afcBackupZip(zipPath, backupDir, keep) {
     fs.mkdirSync(backupDir, { recursive: true });
     const copy = target => {
         fs.copyFileSync(zipPath, target);
@@ -349,7 +350,10 @@ function afcBackupZip(zipPath, backupDir) {
     let backup = path.join(backupDir, `${AFC_EDITOR_MOD}_${backupStamp()}.zip`);
     for (let n = 2; fs.existsSync(backup); n++) backup = path.join(backupDir, `${AFC_EDITOR_MOD}_${backupStamp()}_${n}.zip`);
     copy(backup);
-    afcBackupList(backupDir).filter(f => !afcIsOriginal(f)).slice(AFC_EDITOR_BACKUPS_KEPT).forEach(f => { try { fs.unlinkSync(f); } catch { /* in use */ } });
+    const keepPath = keep ? path.resolve(keep) : null;
+    afcBackupList(backupDir).filter(f => !afcIsOriginal(f)).slice(AFC_EDITOR_BACKUPS_KEPT)
+        .filter(f => path.resolve(f) !== keepPath)
+        .forEach(f => { try { fs.unlinkSync(f); } catch { /* in use */ } });
     return backup;
 }
 
@@ -442,12 +446,20 @@ async function afcSaveZip(zipPath, xml, backupDir) {
 async function afcRestoreZip(zipPath, backupPath, backupDir) {
     afcZipEntry(backupPath);
     await afcCheckZip(backupPath);
-    const current = fs.existsSync(zipPath) ? afcBackupZip(zipPath, backupDir) : null;
+    // The copy to restore is staged first, so the backup of the current zip
+    // (and its rotation) can't take it away.
     const tmp = zipPath + '.fp-new';
     try {
         fs.copyFileSync(backupPath, tmp);
         if (fs.statSync(tmp).size !== fs.statSync(backupPath).size) throw Object.assign(new Error('Copy size mismatch'), { code: 'AFC_ZIP_CHECK' });
         await afcCheckZip(tmp);
+    } catch (e) {
+        try { fs.unlinkSync(tmp); } catch { /* gone */ }
+        throw e;
+    }
+    let current = null;
+    try {
+        current = fs.existsSync(zipPath) ? afcBackupZip(zipPath, backupDir, backupPath) : null;
     } catch (e) {
         try { fs.unlinkSync(tmp); } catch { /* gone */ }
         throw e;

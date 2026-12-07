@@ -84,4 +84,29 @@ function findGameInstall(gameDir) {
     return found;
 }
 
-module.exports = { findGameInstall, installDirsFromLog, steamLibraries };
+// Whether Farming Simulator 25 is running: 'running', 'closed', or 'unknown'
+// when Windows couldn't be asked (tasklist missing, blocked or too slow).
+// The game runs as FarmingSimulator2025Game.exe, started by FarmingSimulator2025.exe.
+const TASKLIST_ARGS = ['/FI', 'IMAGENAME eq FarmingSimulator2025*', '/NH'];
+
+function runStateFrom(err, out) {
+    if (err) return 'unknown';
+    return /FarmingSimulator2025/i.test(String(out || '')) ? 'running' : 'closed';
+}
+
+function gameRunState() {
+    return new Promise(resolve => {
+        require('child_process').execFile('tasklist', TASKLIST_ARGS, { windowsHide: true, timeout: 15000 }, (err, out) => resolve(runStateFrom(err, out)));
+    });
+}
+
+// The same for the workers, which check again right before they write.
+function gameRunStateSync() {
+    try {
+        return runStateFrom(null, require('child_process').execFileSync('tasklist', TASKLIST_ARGS, { windowsHide: true, timeout: 15000, encoding: 'utf-8' }));
+    } catch (e) {
+        return 'unknown';
+    }
+}
+
+module.exports = { findGameInstall, installDirsFromLog, steamLibraries, gameRunState, gameRunStateSync };

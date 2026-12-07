@@ -35,3 +35,13 @@ test('game install: found from the game\'s log; a DLC map says why it can\'t be 
         fs.rmSync(tmp, { recursive: true, force: true });
     }
 });
+
+test('game check: a check that fails counts as running, so nothing writes', async () => {
+    const gi = giT;
+    assert.ok(['running', 'closed', 'unknown'].includes(await gi.gameRunState()));
+    assert.ok(['running', 'closed', 'unknown'].includes(gi.gameRunStateSync()));
+    gameCheckUnknown = true;
+    assert.strictEqual(gameRunningText('tlGameRunning'), t('gameCheckFailed'));
+    gameCheckUnknown = false;
+    assert.strictEqual(gameRunningText('tlGameRunning'), t('tlGameRunning'));
+});

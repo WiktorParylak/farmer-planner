@@ -1063,8 +1063,8 @@ function afcEdApplyChanges(curves) {
 
 // The game holds the mod's zip while it runs.
 async function afcEdGameClosed() {
-    if (!(await tlGameRunning())) return true;
-    await showNotice(t('afcEdTitle'), t('afcEdGameRunning'), true);
+    if (!(await gameIsRunning())) return true;
+    await showNotice(t('afcEdTitle'), gameRunningText('afcEdGameRunning'), true);
     return false;
 }
 

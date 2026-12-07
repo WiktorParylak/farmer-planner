@@ -263,7 +263,7 @@ async function msStart() {
     const files = ms.info.files.filter(f => ms.sel.has(f.rel)).map(f => f.rel);
     if (!files.length) return;
     // The game rewrites a save's layers while it saves.
-    if (fromSave && await tlGameRunning()) { ms.error = t('msGameRunning'); msRender(); return; }
+    if (fromSave && await gameIsRunning()) { ms.error = gameRunningText('msGameRunning'); msRender(); return; }
     ms.running = { i: 0, n: files.length, name: '', frac: 0 };
     ms.result = null; ms.error = '';
     msRender();
