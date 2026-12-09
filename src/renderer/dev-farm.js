@@ -628,6 +628,8 @@ function buildDevFarm({ pl }) {
             { id: "save:dev-mixer2", name: "Kuhn Profile 1880", capacity: null, source: "save" }
         ],
         productions: devProductions(),
+        // A mod production whose recipes the app can't read (its file is gone).
+        productionsUnknown: [{ name: "FS25_GrainMill" }],
         storage: devStorage(),
         supplyRates: {
             defaultOverridesCleaned: true,

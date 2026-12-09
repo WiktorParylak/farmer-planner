@@ -5409,7 +5409,8 @@ function readGameSave(pathToFile) {
         try { result.mixerWagons = readMixerWagonsFromSave(saveFolder, modFiles.findModsDirs(pathToFile)); }
         catch (e) { console.error('Could not read mixer wagons from savegame', e); }
         try {
-            result.productions = readProductionsFromSave(saveFolder, modFiles.findModsDirs(pathToFile));
+            result.productionsUnknown = [];
+            result.productions = readProductionsFromSave(saveFolder, modFiles.findModsDirs(pathToFile), result.productionsUnknown);
             result.feedMixers = feedMixersFromProductions(result.productions);
             // What sits in a mixer (finished feed and the crops waiting to be
             // mixed) is feed on the farm too.
@@ -5723,6 +5724,7 @@ function applyGameSaveToFarm(farm) {
     ['animalBreakdown', 'animalProduction', 'animalBuildings', 'emptyAnimalBuildings', 'feedStock', 'feedBales', 'mixerWagons', 'gameRules', 'forecast', 'storage'].forEach(setIfMoved);
     if (gameData.feedMixers !== undefined && JSON.stringify(gameData.feedMixers) !== JSON.stringify(farm.feedMixers || [])) { farm.feedMixers = gameData.feedMixers; changed = true; }
     if (gameData.productions !== undefined && JSON.stringify(gameData.productions) !== JSON.stringify(farm.productions || [])) { farm.productions = gameData.productions; changed = true; }
+    if (gameData.productionsUnknown !== undefined && JSON.stringify(gameData.productionsUnknown) !== JSON.stringify(farm.productionsUnknown || [])) { farm.productionsUnknown = gameData.productionsUnknown; changed = true; }
     if (gameData.daysPerPeriod !== null && gameData.daysPerPeriod !== farm.daysPerPeriod) { farm.daysPerPeriod = gameData.daysPerPeriod; changed = true; }
     if (gameData.dayInPeriod !== null && gameData.dayInPeriod !== farm.dayInPeriod) { farm.dayInPeriod = gameData.dayInPeriod; changed = true; }
     // Day count and time of day, for what is due in hours (great demands, weather).

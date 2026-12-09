@@ -1208,7 +1208,9 @@ function plainModText(s) {
     return String(s || '').replace(/[<>"'`]/g, '');
 }
 
-function readProductionsFromSave(saveFolder, modsDirs) {
+// unknown (optional): gets { name } of each production whose recipes can't be
+// read (a mod's file is missing, a base game one without Farmer Planner Link).
+function readProductionsFromSave(saveFolder, modsDirs, unknown) {
     const p = path.join(saveFolder, 'placeables.xml');
     if (!fs.existsSync(p)) return [];
     const doc = new DOMParser().parseFromString(fs.readFileSync(p, 'utf-8'), 'text/xml');
@@ -1230,7 +1232,10 @@ function readProductionsFromSave(saveFolder, modsDirs) {
         // Base game productions live in the game's packed data; the link mod
         // reports their recipes (SAVE_RECIPE_BOOK, live-link.js).
         const known = SAVE_RECIPE_BOOK[filename] || null;
-        if (!def && !known) return;
+        if (!def && !known) {
+            if (unknown) unknown.push({ name: plainModText(pl.getAttribute('modName') || filename.replace(/\\/g, '/').split('/').pop().replace(/\.xml$/i, '')) });
+            return;
+        }
         const recipes = def ? [...def.querySelectorAll('productionPoint productions > production')].map(pr => {
             const perMonth = parseFloat(pr.getAttribute('cyclesPerMonth')) || (parseFloat(pr.getAttribute('cyclesPerHour')) || 0) * 24;
             const items = sel => [...pr.querySelectorAll(sel)].map(i => ({ fillType: up(i.getAttribute('fillType')), amount: parseFloat(i.getAttribute('amount')) || 0 }));

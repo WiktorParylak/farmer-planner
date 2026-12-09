@@ -35,6 +35,8 @@ const VIEWS = {
     'rotation': `document.querySelector('.sidebar-item[data-view="rotation"]').click()`,
     'rotation-game': `openRotationView('game')`,
     'crop-generator': `openCropGenerator('settings')`,
+    'crop-generator-goals': `openCropGenerator('goals')`,
+    'crop-generator-land': `(() => { openCropGenerator('settings'); const f = getCurrentFarm(); const s = getCropGenSettings(f); s.offFields['16#0'] = true; s.cropLimits.Oat = 0.5; s.excluded = ['Rice']; s.rules.maxSharePct = 100; saveFarmData(f, { touch: false }); openHubPanel('cropgenerator'); document.querySelector('.cg-grid2').scrollIntoView({ block: 'start' }); })()`,
     'yields-prices': `document.querySelector('.sidebar-item[data-view="yieldforecast"]').click()`,
     'yields-prices-past': `document.querySelector('.sidebar-item[data-view="yieldforecast"]').click(); document.querySelector('.yield-season-arrow[data-season]').click()`,
     'plan-past-season': `viewedSeason = getCurrentFarm().currentSeason - 1; renderSeasonView(); document.querySelector('tr.fields-carried-head').scrollIntoView({ block: 'center' })`,
