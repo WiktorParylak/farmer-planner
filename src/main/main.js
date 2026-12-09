@@ -88,6 +88,8 @@ ipcMain.handle('trash-path', async (event, p) => {
   if (typeof p !== 'string' || !path.isAbsolute(p) || path.parse(p).root === path.resolve(p)) {
     throw new Error('Not a path to trash: ' + p);
   }
+  // Nothing there, nothing to trash (trashItem would fail with "Failed to parse path").
+  if (!fs.existsSync(p)) return;
   await shell.trashItem(path.resolve(p));
 });
 

@@ -217,6 +217,7 @@ test('mod manager: a folder really goes to the Recycle Bin', async () => {
     fs.writeFileSync(path.join(dir, 'modDesc.xml'), mmModDesc('1.0.0.0'));
     await mmTrash(dir);
     assert.ok(!fs.existsSync(dir));
+    await mmTrash(dir); // already gone: nothing to do, no error
     await assert.rejects(mmTrash('relative\\path'), e => !/invoking remote method/.test(e.message));
 });
 
