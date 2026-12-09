@@ -37,7 +37,7 @@ const VIEWS = {
     'crop-generator': `openCropGenerator('settings')`,
     'crop-generator-goals': `openCropGenerator('goals')`,
     'crop-generator-land': `(() => { openCropGenerator('settings'); const f = getCurrentFarm(); const s = getCropGenSettings(f); s.offFields['16#0'] = true; s.cropLimits.Oat = 0.5; s.excluded = ['Rice']; s.rules.maxSharePct = 100; saveFarmData(f, { touch: false }); openHubPanel('cropgenerator'); document.querySelector('.cg-grid2').scrollIntoView({ block: 'start' }); })()`,
-    'crop-generator-proposal': `(() => { openCropGenerator('proposal'); const f = getCurrentFarm(); getCropGenSettings(f).period = 'next'; saveFarmData(f, { touch: false }); openHubPanel('cropgenerator'); const b = document.querySelector('[data-cg-open]'); if (b) b.click(); document.querySelector('.cg-listbar').scrollIntoView({ block: 'start' }); })()`,
+    'crop-generator-proposal': `(() => { openCropGenerator('proposal'); const f = getCurrentFarm(); getCropGenSettings(f).period = 'next'; saveFarmData(f, { touch: false }); openHubPanel('cropgenerator'); const b = document.querySelector('[data-cg-open]'); if (b) b.click(); document.querySelector('.cg-alert, .cg-listbar').scrollIntoView({ block: 'start' }); })()`,
     'yields-prices': `document.querySelector('.sidebar-item[data-view="yieldforecast"]').click()`,
     'yields-prices-past': `document.querySelector('.sidebar-item[data-view="yieldforecast"]').click(); document.querySelector('.yield-season-arrow[data-season]').click()`,
     'plan-past-season': `viewedSeason = getCurrentFarm().currentSeason - 1; renderSeasonView(); document.querySelector('tr.fields-carried-head').scrollIntoView({ block: 'center' })`,

@@ -360,6 +360,56 @@ function cgActiveGoalCount(farm, s, needs) {
         + s.goals.custom.filter(g => !s.goals.off[g.id]).length;
 }
 
+// --- Realistic Crop Rotation ---------------------------------------------------------
+// The mod's name of a crop ('' = a fallow year).
+const cgRcrToken = crop => crop ? cropOrderKey(crop).toUpperCase() : RCR_FALLOW;
+
+// The crops before the crop of the season `offset` seasons from now on
+// farmland d (RCR_DATA's entry), nearest first: the crops planned for the
+// seasons in between (`planned`, season 1 first), this season's crop, then
+// what the save has. This season: the save's own list.
+function cgRcrBefore(d, cropKey, offset, planned, thisCrop) {
+    if (offset <= 0) return rcrCropsBefore(d.rot, cropKey);
+    const now = cgRcrToken(thisCrop);
+    const saved = d.rot ? d.rot.history.slice() : [];
+    if (d.rot && d.rot.active && d.rot.active !== now) saved.unshift(d.rot.active);
+    return [...planned.slice().reverse().map(cgRcrToken), now, ...saved];
+}
+
+// N the crop before leaves (kg/ha), like rcrResidueNitrogen: its n1 plus n2
+// of the last real crop before that one.
+function cgRcrNitrogen(before) {
+    const crops = RCR_DATA.config.crops;
+    const prev = crops[before[0]];
+    if (!prev || !(prev.n1 > 0)) return 0;
+    const older = before.slice(1).find(c => c !== RCR_FALLOW);
+    return (prev.n1 + (older && crops[older] ? crops[older].n2 : 0)) * RCR_N_PER_STEP;
+}
+
+// What the mod says about `crop` on a field in the season `offset` seasons
+// from now: { warnings (its breaks; a soil disease the crop is open to, red,
+// in the next season only), nKg (residue N, the farmlands' average), nFrom }.
+function cgRcrCheck(field, crop, offset, planned) {
+    if (!RCR_DATA || !crop) return { warnings: [], nKg: 0, nFrom: null };
+    const key = cgRcrToken(crop);
+    const data = rcrFieldData(field);
+    const beforeOf = d => cgRcrBefore(d, key, offset, planned, field.crop);
+    const warnings = rcrRotationWarnings(field, crop, beforeOf);
+    const info = RCR_DATA.config.crops[key];
+    if (info && offset <= 1) data.forEach(d => {
+        const seen = rcrVisibleDisease(RCR_DATA.config, d.disease);
+        const groups = [...new Set([...seen.infections, ...seen.reservoir].map(x => x.name))];
+        groups.filter(g => info.diseases.includes(g) && (RCR_DATA.config.groups[g] || {}).relevant).forEach(g => {
+            const text = t('cgRcrDisease').replace('{disease}', rcrDiseaseName(g)).replace('{crop}', translateCropName(crop))
+                + (data.length > 1 ? t('rcrWarnField').replace('{id}', d.id) : '');
+            if (!warnings.some(w => w.text === text)) warnings.push({ level: 'red', text, short: text, disease: g });
+        });
+    });
+    const n = data.map(d => ({ kg: cgRcrNitrogen(beforeOf(d)), from: beforeOf(d)[0] }));
+    const nKg = n.length ? Math.round(n.reduce((sum, x) => sum + x.kg, 0) / n.length) : 0;
+    return { warnings, nKg, nFrom: nKg ? (n.find(x => x.kg) || {}).from : null };
+}
+
 // --- The proposal ------------------------------------------------------------------
 // The crop a field's cycle gives it `offset` seasons from now ('' = fallow, null = no cycle).
 function cgCycleCrop(info, offset) {
@@ -400,7 +450,7 @@ const cgEnough = g => g.unit === 'ha' ? 0.01 : 1;
 // several seasons. Returns { season, offset, rows, goals, usedHa, limitHa,
 // byCrop, revenue, problems }. Rows: one per field of cgFields, with `reason`:
 //   off / growing / hand / leaseEnd / locked / manual / perennial — not the generator's choice;
-//   need (for goal `goal`) / cycle / keep / margin / outside (over the land limit).
+//   need (for goal `goal`) / cycle / keep / margin / fallow (no crop keeps the rules) / outside (over the land limit).
 // Moisture and the field's state from Link describe the field now, not in a
 // later season, so yields here count the soil only.
 function cgProposal(farm, s, season, before) {
@@ -461,10 +511,14 @@ function cgProposal(farm, s, season, before) {
             from += offset;
         }
         const warnings = rotationSequenceWarnings(seq, from, grassLimit);
+        const planned = [];
+        for (let i = 1; i < offset; i++) planned.push(x.earlier[i - 1] !== undefined ? x.earlier[i - 1] : cgPlannedCrop(farm, x.f, i));
+        const rcr = cgRcrCheck(x.f, crop, offset, planned);
+        warnings.push(...rcr.warnings);
         const sow = offset === 0
             ? (cropOrderKey(crop) === cropOrderKey(x.f.crop) && x.f.sowingMonth && cgSowThisSeason(crop, farm.month) ? x.f.sowingMonth : cgSowThisSeason(crop, farm.month))
             : rotationDefaultSowMonth(crop) || null;
-        return (memo[k] = { warnings, red: warnings.some(w => w.level === 'red'), sow, perHa: {} });
+        return (memo[k] = { warnings, red: warnings.some(w => w.level === 'red'), sow, perHa: {}, nKg: rcr.nKg, nFrom: rcr.nFrom });
     };
     // Litres per hectare of `res` from `crop` on this field (null: it doesn't give it).
     const perHa = (x, crop, res) => {
@@ -494,7 +548,14 @@ function cgProposal(farm, s, season, before) {
         const price = vals.length ? vals.reduce((n, v) => n + v, 0) / vals.length : null;
         const y = fieldExpectedYield(x.f, x.idx, crop, rates, null).perHa;
         c.income = price !== null && y !== null ? price * y / 1000 : null;
-        c.margin = c.income !== null ? c.income - fieldInputCostPerHa(farm, x.f, x.idx, crop, rates, market, null).total : null;
+        const cost = fieldInputCostPerHa(farm, x.f, x.idx, crop, rates, market, null);
+        let total = cost.total;
+        // A later season: the N the crops planned before leave, not the save's.
+        if (offset > 0 && RCR_DATA && cost.perKgN !== null) {
+            const mineral = Math.max(0, cost.mineralKg + cost.legumeKg - c.nKg);
+            total += (mineral - cost.mineralKg) * cost.perKgN;
+        }
+        c.margin = c.income !== null ? c.income - total : null;
         return c.margin;
     };
 
@@ -602,7 +663,10 @@ function cgProposal(farm, s, season, before) {
             const score = m - 1e7 * cell(x, crop).warnings.length;
             if (!best || score > best.score) best = { crop, score };
         });
-        take(x, best ? best.crop : x.current, best ? 'margin' : 'keep');
+        if (best) take(x, best.crop, 'margin');
+        // Nothing with a price fits: what is planned when it keeps the rules, else fallow.
+        else if (x.current && pool.includes(x.current) && usable(x, x.current) && !blockedBy(x, x.current)) take(x, x.current, 'keep');
+        else take(x, '', 'fallow');
     });
 
     // Up to three other crops for a field: for its goal first, else by margin.
@@ -637,8 +701,8 @@ function cgProposal(farm, s, season, before) {
             idx: x.idx, key: x.key, label: x.label, number: x.number, area: x.area, state: x.state, reason,
             goal: g ? g.id : null, from: x.f.crop || '', planned: x.current, to, sow: to ? c.sow || '' : '',
             got: a ? a.got : 0, overHa: a && a.over > 0 ? a.over / a.got * x.area : 0,
-            margin, warnings: to ? c.warnings : [],
-            changed: ['need', 'cycle', 'keep', 'margin', 'manual', 'locked'].includes(reason) && cropOrderKey(to) !== cropOrderKey(x.current),
+            margin, warnings: to ? c.warnings : [], nKg: to ? c.nKg || 0 : 0, nFrom: to ? c.nFrom || null : null,
+            changed: ['need', 'cycle', 'keep', 'margin', 'fallow', 'manual', 'locked'].includes(reason) && cropOrderKey(to) !== cropOrderKey(x.current),
             alts: (a && reason !== 'outside') || mine ? alternatives(x, a || mine) : []
         };
     });
@@ -649,6 +713,7 @@ function cgProposal(farm, s, season, before) {
         if (left <= cgEnough(g)) return;
         problems.push({ kind: g.blocked || 'fields', goal: g.id, left, crop: g.blocked === 'nocrop' && !g.crop ? AVAILABLE_CROPS.find(c => s.excluded.includes(c) && cgRateFor(c, g.res, plan) !== null) || null : g.crop });
     });
+    rows.filter(r => r.reason === 'fallow' && r.changed).forEach(r => problems.push({ kind: 'fallow', field: r.key }));
     rows.filter(r => r.changed && r.warnings.some(w => w.level === 'red')).forEach(r => problems.push({ kind: 'red', field: r.key, text: r.warnings.find(w => w.level === 'red').text }));
 
     return { season, offset, rows, goals, usedHa, limitHa: land.limitHa, byCrop, revenue, problems };

@@ -367,3 +367,71 @@ test('crop generator: in the proposal a field can be locked or given another cro
     assert.strictEqual(new Set(heads).size, heads.length);
     cgGroupBy = 'goal';
 });
+
+// ---------- Realistic Crop Rotation ----------
+
+// The proposal's row of a field when the player puts `crop` on it next season.
+function cgPickNext(farm, s, number, crop) {
+    const key = cgFields(farm, s).find(x => x.number === number).key;
+    s.manual[key] = crop;
+    const row = cgProposal(farm, s, (farm.currentSeason || 1) + 1).rows.find(r => r.key === key);
+    delete s.manual[key];
+    return row;
+}
+
+test('crop generator: RCR breaks count this season\'s crop, and a crop that comes back too soon is not proposed', async () => {
+    const { farm, s, season } = await cgNextSeason();
+    assert.ok(RCR_DATA, 'the dev farm carries RCR data');
+    // Field 13: sunflower this season, so canola (the same family) is too soon.
+    const row = cgPickNext(farm, s, '13', 'Canola');
+    assert.ok(row.warnings.some(w => w.level === 'red' && w.text.includes('Realistic Crop Rotation')), JSON.stringify(row.warnings));
+    const p = cgProposal(farm, s, season);
+    const chosen = p.rows.find(r => r.number === '13');
+    assert.ok(cropOrderKey(chosen.to) !== cropOrderKey('Canola') || !s.rules.avoidRed);
+    const reds = p.rows.filter(r => ['need', 'margin', 'keep'].includes(r.reason) && r.warnings.some(w => w.level === 'red'));
+    assert.ok(!reds.length, JSON.stringify(reds.map(r => [r.label, r.reason, r.planned, r.to, r.warnings.map(w => w.text)])));
+    // With the rule off a red crop may be chosen, and the proposal says so.
+    s.rules.avoidRed = false;
+    s.manual[chosen.key] = 'Canola';
+    const off = cgProposal(farm, s, season);
+    assert.ok(off.problems.some(x => x.kind === 'red' && x.field === chosen.key));
+});
+
+test('crop generator: a soil disease keeps the crops open to it off the field next season', async () => {
+    const { farm, s } = await cgNextSeason();
+    // Field 16: sunflower after potato is only yellow…
+    let row = cgPickNext(farm, s, '16', 'Sunflower');
+    assert.ok(!row.warnings.some(w => w.level === 'red'), JSON.stringify(row.warnings));
+    // …until sclerotinia stays in its soil.
+    RCR_DATA.disease[16] = { infections: [], reservoir: [{ name: 'SCLEROTINIA', load: 0.4 }] };
+    row = cgPickNext(farm, s, '16', 'Sunflower');
+    const red = row.warnings.find(w => w.level === 'red');
+    assert.ok(red && red.disease === 'SCLEROTINIA', JSON.stringify(row.warnings));
+    // A crop not open to it is fine.
+    row = cgPickNext(farm, s, '16', 'Maize');
+    assert.ok(!row.warnings.some(w => w.disease));
+    delete RCR_DATA.disease[16];
+});
+
+test('crop generator: N left by a legume before counts in the margin', async () => {
+    const { farm, s } = await cgNextSeason();
+    const i16 = farm.fields.findIndex(f => f.number === '16');
+    farm.fields[i16].crop = 'Soybean';
+    const afterSoy = cgPickNext(farm, s, '16', 'Wheat');
+    assert.strictEqual(afterSoy.nKg, 40, 'soybean: n1 8 steps of 5 kg');
+    farm.fields[i16].crop = 'Barley';
+    const afterBarley = cgPickNext(farm, s, '16', 'Wheat');
+    assert.strictEqual(afterBarley.nKg, 0);
+    assert.ok(afterSoy.margin > afterBarley.margin, `${afterSoy.margin} > ${afterBarley.margin}`);
+});
+
+test('crop generator: without RCR the generator works the same, with no mod warnings', async () => {
+    const { farm, s, season } = await cgNextSeason();
+    delete farm.devCropRotation;
+    loadCropRotationData(farm);
+    assert.strictEqual(RCR_DATA, null);
+    const p = cgProposal(farm, s, season);
+    assert.ok(p.rows.length);
+    assert.ok(p.rows.every(r => r.warnings.every(w => !w.text.includes('Realistic Crop Rotation')) && !r.nKg));
+    assert.deepStrictEqual(cgCropsWithoutRcr(s), []);
+});

@@ -163,7 +163,13 @@ function fieldInputCostPerHa(farm, field, idx, crop, rates, market, limeLitresBy
     const seed = seedPrice !== null && seedRate !== null ? seedRate * seedPrice / 1000 : null;
     const fertilizer = fertPrice !== null && plan ? plan.mineralLitres * fertPrice / 1000 : null;
     const lime = limePrice !== null ? limeL * limePrice / 1000 : null;
-    return { seed, fertilizer, lime, total: [seed, fertilizer, lime].reduce((s, v) => s + (v || 0), 0), known: seed !== null && fertilizer !== null };
+    // For the crop generator: the price of 1 kg N as mineral fertilizer, and the
+    // N the plan counts from the legume before the crop and still buys.
+    const perKgN = fertPrice !== null && plan && plan.density > 0 ? fertPrice / 1000 / plan.density : null;
+    return {
+        seed, fertilizer, lime, total: [seed, fertilizer, lime].reduce((s, v) => s + (v || 0), 0), known: seed !== null && fertilizer !== null,
+        perKgN, legumeKg: plan ? plan.legumeRate : 0, mineralKg: plan ? plan.mineralRate : 0
+    };
 }
 
 // Lime litres per field number this season, from the Supplies lime rows.

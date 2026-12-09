@@ -15193,3 +15193,4 @@ details[open] > summary:not(:has([class*="chevron"]))::before {
   .cg-fdetail { grid-template-columns: minmax(0, 1fr); padding-left: 0; }
   .cg-kpi-val { font-size: var(--fs-4xl); }
 }
+.cg-plus { color: var(--color-primary-dark); font-weight: 600; }

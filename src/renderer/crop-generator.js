@@ -281,6 +281,10 @@ function cgProblemText(x, p, s, farm) {
     const g = x.goal && p.goals.find(v => v.id === x.goal);
     const name = g ? cgGoalLabel(g, s) : '';
     const left = g ? cgGoalAmount(g, x.left) : '';
+    if (x.kind === 'fallow') {
+        const row = p.rows.find(r => r.key === x.field);
+        return t('cgProblemFallow').replace('{field}', row ? row.label : '');
+    }
     if (x.kind === 'red') {
         const row = p.rows.find(r => r.key === x.field);
         return t('cgProblemRed').replace('{field}', row ? row.label : '').replace('{text}', x.text);
@@ -321,7 +325,7 @@ function cgFieldRowHtml(r, p, s, farm) {
     const crop = `<span class="cg-fcrop">${r.planned || !same ? `<span class="cg-from">${r.planned ? escapeHtml(translateCropName(r.planned)) : '—'}</span><i class="fa-solid ${same ? 'fa-equals' : 'fa-arrow-right'}" aria-hidden="true"></i>` : ''}<b>${escapeHtml(cgCropText(r.to))}</b></span>`;
     const why = warn && !kept
         ? `<span class="cg-fwhy"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> ${escapeHtml(warn.text)}</span>`
-        : `<span class="cg-fwhy">${escapeHtml(cgWhyText(r, p, s, farm))}</span>`;
+        : `<span class="cg-fwhy">${escapeHtml(cgWhyText(r, p, s, farm))}${r.nKg > 0 ? ` · <span class="cg-plus">${escapeHtml(t('cgWhyN').replace('{kg}', r.nKg).replace('{crop}', rcrCropName(r.nFrom)))}</span>` : ''}</span>`;
     const sow = `<span class="cg-fsow">${r.sow ? escapeHtml(cgMonthText(r.sow)) : '—'}</span>`;
     const mine = r.reason === 'locked' || r.reason === 'manual';
     const lock = kept ? '' : `<button type="button" class="cg-icon-btn${mine ? ' is-locked' : ''}" data-cg-lock="${escapeHtml(r.key)}" data-cg-crop-to="${escapeHtml(r.to)}" aria-pressed="${mine}" aria-label="${escapeHtml(t(mine ? 'cgUnlock' : 'cgLock').replace('{field}', r.label))}" data-fp-tip="${escapeHtml(t(mine ? 'cgUnlock' : 'cgLock').replace('{field}', r.label))}"><i class="fa-solid ${mine ? 'fa-lock' : 'fa-lock-open'}" aria-hidden="true"></i></button>`;
@@ -351,7 +355,7 @@ function cgFieldListHtml(p, s, farm) {
         const groupOf = r => {
             if (r.reason === 'manual' || r.reason === 'locked') return 'mine';
             if (r.reason === 'need') return (p.goals.find(g => g.id === r.goal) || {}).group || 'sale';
-            return r.reason === 'cycle' ? 'rotation' : 'sale';
+            return r.reason === 'cycle' || r.reason === 'fallow' ? 'rotation' : 'sale';
         };
         ['mine', ...s.priority].forEach(g => {
             const rows = planned.filter(r => groupOf(r) === g);

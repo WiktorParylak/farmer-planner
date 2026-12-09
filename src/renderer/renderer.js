@@ -10,7 +10,7 @@ const modFiles = require('./mod-files');
 const { readMapCrops, readModL10n, readPfSeedRates, readMapAnimalFood } = require('./map-crops');
 const { readAnimalMods, easFoodFactor, easMilkFactor, afcShearMonths, AFC_FIRST_SHEAR_AGE, parseEasSubTypeBody } = require('./animal-mods');
 const { readMoistureSystem, moistureYieldFactor } = require('./moisture-mod');
-const { readRealisticCropRotation, rcrCropsBefore, rcrReturnConflicts, rcrResidueNitrogen, rcrVisibleDisease, RCR_FALLOW } = require('./crop-rotation-mod');
+const { readRealisticCropRotation, rcrCropsBefore, rcrReturnConflicts, rcrResidueNitrogen, rcrVisibleDisease, RCR_FALLOW, RCR_N_PER_STEP } = require('./crop-rotation-mod');
 const grassCore = require('./grassland-core');
 const { DEV_FARM_ID, DEV_MAP_CROPS, buildDevFarm } = require('./dev-farm');
 const { TRANSLATIONS, MONTH_TRANSLATIONS, CROP_NAME_TRANSLATIONS, ANIMAL_SPECIES_TRANSLATIONS, PRODUCTION_FILLTYPE_TRANSLATIONS } = require('./translations');
@@ -3801,13 +3801,15 @@ function rcrDiseaseName(group) {
 // The mod's rotation warnings for a crop on a field ({ level, text, short }):
 // the worst reason per farmland it comes back too soon — red right after,
 // yellow later. short: the reason without the mod's name and the crop.
-function rcrRotationWarnings(field, crop) {
+// beforeOf(d): the crops before it on farmland d, nearest first, when they
+// aren't the save's (the crop generator plans seasons ahead).
+function rcrRotationWarnings(field, crop, beforeOf) {
     if (!RCR_DATA || !crop) return [];
     const key = cropOrderKey(crop);
     const data = rcrFieldData(field);
     const out = [];
     data.forEach(d => {
-        const c = rcrReturnConflicts(RCR_DATA.config, rcrCropsBefore(d.rot, key), key)[0];
+        const c = rcrReturnConflicts(RCR_DATA.config, beforeOf ? beforeOf(d) : rcrCropsBefore(d.rot, key), key)[0];
         if (!c) return;
         const why = c.kind === 'family'
             ? t('rcrWarnFamily').replace('{family}', t('rcrFamily_' + c.family) === 'rcrFamily_' + c.family ? c.family : t('rcrFamily_' + c.family))
