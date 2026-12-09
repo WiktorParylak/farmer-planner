@@ -2,6 +2,11 @@
 
 Polska wersja listy zmian, pokazywana w aplikacji w oknie „Co nowego”. Wersje, których tu nie ma, aplikacja pokazuje po angielsku z `CHANGELOG.md`.
 
+## 0.11.6 — unreleased
+
+**Poprawki**
+- **Menedżer modów: usuwanie kończyło się błędem „Failed to create FileOperation instance”**: usunięcie biblioteki razem z folderem, usunięcie moda oraz przenoszenie, pakowanie, rozpakowywanie i aktualizacja modów (wszystko, co przenosi plik do Kosza) nie działały w Windowsie. Kosz znów działa.
+
 ## 0.11.5 — 2026-12-07
 
 **Nowe**

@@ -2,6 +2,11 @@
 
 All notable changes to Farmer Planner. Installers for every version are on the [Releases](https://github.com/WiktorParylak/farmer-planner/releases) page.
 
+## 0.11.6 — unreleased
+
+**Fixed**
+- **Mod manager: deleting failed with "Failed to create FileOperation instance"**: removing a library together with its folder, deleting a mod, and moving, zipping, unzipping or updating mods (anything that sends a file to the Recycle Bin) failed on Windows. The Recycle Bin now works.
+
 ## 0.11.5 — 2026-12-07
 
 **New**

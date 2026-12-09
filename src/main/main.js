@@ -82,6 +82,15 @@ ipcMain.handle('trash-farm-folder', async (event, folderName) => {
   }
 });
 
+// The mod manager's Recycle Bin. shell.trashItem only works here: in the
+// renderer Windows fails with "Failed to create FileOperation instance".
+ipcMain.handle('trash-path', async (event, p) => {
+  if (typeof p !== 'string' || !path.isAbsolute(p) || path.parse(p).root === path.resolve(p)) {
+    throw new Error('Not a path to trash: ' + p);
+  }
+  await shell.trashItem(path.resolve(p));
+});
+
 ipcMain.handle('open-farm-folder', (event, folderName) => {
   const p = farmFolderPath(folderName);
   return p && fs.existsSync(p) ? shell.openPath(p) : null;
