@@ -215,3 +215,155 @@ test('crop generator: a goal of your own, and a production it cannot read', asyn
     await wait(40);
     assert.strictEqual(getCurrentFarm().cropGenerator.goals.custom.length, 0);
 });
+
+// ---------- step 3: the proposal ----------
+
+// The dev farm planned for next season, with the farm's needs switched off
+// when `alone` (so a goal of the test's own is the only one).
+async function cgNextSeason(alone) {
+    const farm = await freshFarm();
+    const s = getCropGenSettings(farm);
+    s.period = 'next';
+    if (alone) cgFarmNeeds(farm, s).forEach(r => { s.goals.off[r.id] = true; });
+    return { farm, s, season: (farm.currentSeason || 1) + 1 };
+}
+const cgRow = (p, key) => p.rows.find(r => r.key === key);
+
+test('crop generator: fields it may not change keep their crop, a hand plan stays as it is', async () => {
+    const { farm, s, season } = await cgNextSeason();
+    s.offFields['2#0'] = true;
+    farm.fields[0].nextCrop = { crop: 'Barley', sowingMonth: 'SEPTEMBER', manual: true };
+    // Field 13: fallow next season, set by hand.
+    const i13 = farm.fields.findIndex(f => f.number === '13');
+    farm.fields[i13].nextCrop = { crop: '', manual: true };
+    const p = cgProposal(farm, s, season);
+    assert.strictEqual(p.rows.length, cgFields(farm, s).length, 'a row for every field');
+    assert.deepStrictEqual([cgRow(p, '1#0').reason, cgRow(p, '1#0').to, cgRow(p, '1#0').changed], ['hand', 'Barley', false]);
+    assert.deepStrictEqual([cgRow(p, '13#0').reason, cgRow(p, '13#0').to], ['hand', ''], 'fallow by hand stays fallow');
+    assert.strictEqual(cgRow(p, '2#0').reason, 'off');
+    assert.strictEqual(cgRow(p, '2#0').to, cgPlannedCrop(farm, farm.fields[1], 1), 'left out: what is planned stays');
+    const lease = p.rows.find(r => r.number === '7');
+    assert.deepStrictEqual([lease.reason, lease.to], ['leaseEnd', ''], 'nothing after the lease');
+    assert.ok(p.rows.filter(r => r.state === 'on').every(r => ['need', 'cycle', 'keep', 'margin', 'outside', 'perennial'].includes(r.reason)));
+});
+
+test('crop generator: a small need gets the smallest field that covers it (#39)', async () => {
+    const { farm, s, season } = await cgNextSeason(true);
+    cgAddCustomGoal(s, 'Canola', 1500, 'l', 'sale');
+    const p = cgProposal(farm, s, season);
+    const got = p.rows.filter(r => r.reason === 'need');
+    assert.strictEqual(got.length, 1, 'one field is enough');
+    assert.strictEqual(got[0].to, 'Canola');
+    assert.ok(got[0].overHa > 0 && got[0].overHa < got[0].area, 'the surplus is shown in hectares');
+    // Without that field, the next pick is no smaller.
+    s.offFields[got[0].key] = true;
+    const next = cgProposal(farm, s, season).rows.find(r => r.reason === 'need');
+    assert.ok(next && next.area >= got[0].area, `${next && next.area} >= ${got[0].area}`);
+    assert.strictEqual(p.problems.filter(x => x.goal).length, 0, 'covered');
+});
+
+test('crop generator: the most land per crop, the share rule and the land limit hold', async () => {
+    const { farm, s, season } = await cgNextSeason(true);
+    cgAddCustomGoal(s, 'Maize', 20, 'ha', 'sale');
+    s.cropLimits.Maize = 3;
+    let p = cgProposal(farm, s, season);
+    assert.ok((p.byCrop.Maize || 0) <= 3 + 1e-6, `maize ${p.byCrop.Maize} ha`);
+    assert.ok(p.problems.some(x => x.kind === 'cropLimit'), 'the limit is named as the reason');
+
+    delete s.cropLimits.Maize;
+    s.rules.maxSharePct = 20;
+    p = cgProposal(farm, s, season);
+    const share = 0.2 * p.limitHa;
+    Object.entries(p.byCrop).forEach(([crop, ha]) => {
+        if (ha <= share + 1e-6) return;
+        const own = p.rows.filter(r => r.to === crop && (r.reason === 'need' || r.reason === 'margin'));
+        assert.ok(own.length <= 1, `${crop}: ${ha} ha over ${share} from ${own.length} fields`);
+    });
+
+    s.limitHa = 10;
+    p = cgProposal(farm, s, season);
+    assert.ok(p.usedHa <= 10 + 1e-6, `used ${p.usedHa}`);
+    const out = p.rows.filter(r => r.reason === 'outside');
+    assert.ok(out.length, 'the rest stays outside');
+    assert.ok(out.every(r => r.to === r.planned && !r.changed));
+});
+
+test('crop generator: the first priority gets the land first', async () => {
+    const { farm, s, season } = await cgNextSeason();
+    s.limitHa = 6;
+    const first = group => {
+        s.priority = [group, ...CG_GROUPS.filter(g => g !== group)];
+        const p = cgProposal(farm, s, season);
+        return p.goals.filter(g => g.group === group).reduce((n, g) => n + g.planned, 0);
+    };
+    assert.ok(first('animals') > 0, 'animals first: feed is planned');
+    assert.ok(first('production') > 0, 'productions first: their inputs are planned');
+    s.priority = ['production', 'animals', 'biogas', 'rotation', 'sale'];
+    const p = cgProposal(farm, s, season);
+    const need = p.rows.filter(r => r.reason === 'need');
+    assert.ok(need.length && p.goals.find(g => g.id === need[0].goal).group === 'production');
+});
+
+test('crop generator: left-out crops are never chosen, and no red rotation warning with the rule on', async () => {
+    const { farm, s, season } = await cgNextSeason();
+    s.excluded = ['Wheat', 'Barley', 'Maize'];
+    const p = cgProposal(farm, s, season);
+    const chosen = p.rows.filter(r => ['need', 'keep', 'margin', 'cycle'].includes(r.reason) && r.to);
+    assert.ok(chosen.length);
+    assert.ok(chosen.every(r => !s.excluded.includes(r.to)), chosen.map(r => r.to).join(', '));
+    assert.ok(p.rows.filter(r => r.changed).every(r => !r.warnings.some(w => w.level === 'red')));
+    assert.ok(p.rows.filter(r => r.reason === 'need' || r.reason === 'margin').every(r => r.sow), 'every crop it picks has a sowing month');
+});
+
+test('crop generator: a field\'s harvest counts once — grass is hay or silage, not both', async () => {
+    const { farm, s, season } = await cgNextSeason();
+    const p = cgProposal(farm, s, season);
+    const plan = getFeedPlan(farm);
+    const rough = ['feed:HAY', 'feed:SILAGE', 'feed:GRASS'];
+    const fixed = p.goals.filter(g => rough.includes(g.id)).reduce((n, g) => n + g.fixed, 0);
+    const grass = p.rows.filter(r => r.reason === 'perennial');
+    assert.ok(grass.length >= 2, 'the dev farm keeps its meadows');
+    const expected = grass.reduce((n, r) => {
+        const f = farm.fields[r.idx];
+        return n + fieldExpectedYield(f, r.idx, r.to, getSupplyRates(), null, cgRateFor(r.to, 'feed:HAY', plan)).perHa * r.area;
+    }, 0);
+    assert.ok(Math.abs(fixed - expected) < 1, `${fixed} vs ${expected}`);
+});
+
+test('crop generator: in the proposal a field can be locked or given another crop', async () => {
+    const farm = await freshFarm();
+    getCropGenSettings(farm).period = 'next';
+    saveFarmData(farm);
+    await cgOpen('proposal');
+    assert.ok(document.querySelector('.cg-summary .cg-kpi'), 'the summary is on top');
+    const row = document.querySelector('[data-cg-lock]');
+    const key = row.dataset.cgLock, crop = row.dataset.cgCropTo;
+    row.click();
+    await wait(40);
+    assert.strictEqual(getCurrentFarm().cropGenerator.locks[key], crop, 'locked on the crop it shows');
+    let s = getCurrentFarm().cropGenerator;
+    let r = cgCurrentProposal(getCurrentFarm(), s).rows.find(x => x.key === key);
+    assert.deepStrictEqual([r.reason, r.to], ['locked', crop]);
+    document.querySelector(`[data-cg-lock="${key}"]`).click();
+    await wait(40);
+    assert.ok(!(key in getCurrentFarm().cropGenerator.locks), 'unlocked');
+
+    // Another crop from the list under the row.
+    document.querySelector(`[data-cg-open="${key}"]`).click();
+    await wait(40);
+    const alt = document.querySelector(`[data-cg-pick="${key}"]`);
+    assert.ok(alt, 'other crops are offered');
+    alt.click();
+    await wait(40);
+    s = getCurrentFarm().cropGenerator;
+    assert.strictEqual(s.manual[key], alt.dataset.cgPickCrop);
+    r = cgCurrentProposal(getCurrentFarm(), s).rows.find(x => x.key === key);
+    assert.deepStrictEqual([r.reason, r.to], ['manual', alt.dataset.cgPickCrop]);
+
+    // Grouped by crop: one heading per crop.
+    document.querySelector('[data-cg-groupby="crop"]').click();
+    await wait(40);
+    const heads = [...document.querySelectorAll('.cg-fields > .cg-fgroup')].map(h => h.textContent);
+    assert.strictEqual(new Set(heads).size, heads.length);
+    cgGroupBy = 'goal';
+});

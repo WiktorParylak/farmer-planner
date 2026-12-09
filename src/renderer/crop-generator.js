@@ -246,6 +246,160 @@ function cgGoalsHtml(farm, s, needs) {
     return `${cgSourcesNote(farm)}${unknown}${groups}${empty}${cgCustomGoalsHtml(farm, s)}`;
 }
 
+// --- Step 3: the proposal ---------------------------------------------------------------
+// How the list of fields is grouped ('goal' | 'crop'), and the rows opened.
+let cgGroupBy = 'goal';
+const cgOpenRows = new Set();
+// Fields the generator didn't plan: listed folded at the end.
+const CG_KEPT_REASONS = ['off', 'growing', 'hand', 'leaseEnd', 'outside', 'perennial'];
+
+// The proposal the view shows: the first season planned.
+function cgCurrentProposal(farm, s) {
+    return cgProposal(farm, s, cgSeasons(farm, s).first);
+}
+
+function cgGoalLabel(g, s) {
+    if (!g.custom) return cgResourceLabel(g.res);
+    return translateCropName(g.crop) + (g.unit === 'ha' ? ' · ' + t('cgCustomHa') + ' ' + cgHa(g.need) : '');
+}
+
+function cgGoalAmount(g, v) {
+    return g.unit === 'ha' ? cgHa(v) : cgLitres(v);
+}
+
+// The goals that needed land when the proposal began: { g, want, got, pct, left }.
+function cgCoverage(p) {
+    return p.goals.map(g => {
+        const want = g.need - g.stock;
+        if (!(want > cgEnough(g))) return null;
+        const got = g.fixed + g.planned;
+        return { g, want, got, pct: Math.round(got / want * 100), left: Math.max(0, want - got) };
+    }).filter(Boolean);
+}
+
+function cgProblemText(x, p, s, farm) {
+    const g = x.goal && p.goals.find(v => v.id === x.goal);
+    const name = g ? cgGoalLabel(g, s) : '';
+    const left = g ? cgGoalAmount(g, x.left) : '';
+    if (x.kind === 'red') {
+        const row = p.rows.find(r => r.key === x.field);
+        return t('cgProblemRed').replace('{field}', row ? row.label : '').replace('{text}', x.text);
+    }
+    if (x.kind === 'nocrop') return t(x.crop ? 'cgProblemNoCropExcluded' : 'cgProblemNoCrop').replace('{goal}', name).replace('{crop}', x.crop ? translateCropName(x.crop) : '');
+    return t('cgProblem_' + x.kind).replace('{goal}', name).replace('{left}', left)
+        .replace('{pct}', s.rules.maxSharePct).replace('{ha}', cgHa(p.limitHa));
+}
+
+function cgWhyText(r, p, s, farm) {
+    const g = r.goal && p.goals.find(v => v.id === r.goal);
+    if (r.reason === 'need' && g) {
+        const consumers = g.custom ? '' : (cgFarmNeeds(farm, s).find(n => n.id === g.id) || { consumers: [] }).consumers.map(c => c.name).join(', ');
+        let text = g.custom ? t('cgWhyCustom').replace('{goal}', cgGoalLabel(g, s)) : t('cgWhyNeed').replace('{goal}', cgGoalLabel(g, s)).replace('{who}', consumers);
+        if (r.overHa > 0.05) text += ' · ' + t('cgWhyOver').replace('{ha}', cgHa(r.overHa));
+        return text;
+    }
+    if (r.reason === 'margin') return t('cgWhyMargin').replace('{money}', r.margin !== null ? finMoney(r.margin) : '—');
+    if (r.reason === 'leaseEnd') return t('cgLeaseUntil').replace('{season}', (cgFields(farm, s).find(x => x.key === r.key) || {}).leaseUntil);
+    return t('cgWhy_' + r.reason);
+}
+
+// "April", not "APRIL".
+function cgMonthText(month) {
+    const m = String(translateMonth(month) || '').toLocaleLowerCase(FIN_LOCALE());
+    return m.charAt(0).toLocaleUpperCase(FIN_LOCALE()) + m.slice(1);
+}
+
+function cgCropText(crop) {
+    return crop ? translateCropName(crop) : t('cgFallow');
+}
+
+function cgFieldRowHtml(r, p, s, farm) {
+    const open = cgOpenRows.has(r.key);
+    const kept = CG_KEPT_REASONS.includes(r.reason);
+    const warn = r.warnings[0];
+    const same = cropOrderKey(r.planned) === cropOrderKey(r.to);
+    const crop = `<span class="cg-fcrop">${r.planned || !same ? `<span class="cg-from">${r.planned ? escapeHtml(translateCropName(r.planned)) : '—'}</span><i class="fa-solid ${same ? 'fa-equals' : 'fa-arrow-right'}" aria-hidden="true"></i>` : ''}<b>${escapeHtml(cgCropText(r.to))}</b></span>`;
+    const why = warn && !kept
+        ? `<span class="cg-fwhy"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> ${escapeHtml(warn.text)}</span>`
+        : `<span class="cg-fwhy">${escapeHtml(cgWhyText(r, p, s, farm))}</span>`;
+    const sow = `<span class="cg-fsow">${r.sow ? escapeHtml(cgMonthText(r.sow)) : '—'}</span>`;
+    const mine = r.reason === 'locked' || r.reason === 'manual';
+    const lock = kept ? '' : `<button type="button" class="cg-icon-btn${mine ? ' is-locked' : ''}" data-cg-lock="${escapeHtml(r.key)}" data-cg-crop-to="${escapeHtml(r.to)}" aria-pressed="${mine}" aria-label="${escapeHtml(t(mine ? 'cgUnlock' : 'cgLock').replace('{field}', r.label))}" data-fp-tip="${escapeHtml(t(mine ? 'cgUnlock' : 'cgLock').replace('{field}', r.label))}"><i class="fa-solid ${mine ? 'fa-lock' : 'fa-lock-open'}" aria-hidden="true"></i></button>`;
+    const more = kept || !r.alts.length ? '' : `<button type="button" class="cg-icon-btn" data-cg-open="${escapeHtml(r.key)}" aria-expanded="${open}" aria-label="${escapeHtml(t('cgOtherCrops').replace('{field}', r.label))}"><i class="fa-solid ${open ? 'fa-chevron-up' : 'fa-chevron-down'}" aria-hidden="true"></i></button>`;
+    const detail = open && r.alts.length ? `<div class="cg-fdetail">
+        ${r.warnings.length > 1 ? `<div class="cg-why">${r.warnings.map(w => `<div><span class="cg-k">${escapeHtml(t('cgRotation'))}</span><span>${escapeHtml(w.text)}</span></div>`).join('')}</div>` : '<div></div>'}
+        <div class="cg-alts"><span class="cg-k">${escapeHtml(t('cgInstead'))}</span>${r.alts.map(o => {
+            const g = o.goal && p.goals.find(v => v.id === o.goal);
+            const sub = g ? cgGoalAmount(g, o.got) : t('cgAltMargin').replace('{money}', finMoney(o.margin));
+            return `<button type="button" class="cg-alt" data-cg-pick="${escapeHtml(r.key)}" data-cg-pick-crop="${escapeHtml(o.crop)}">${escapeHtml(translateCropName(o.crop))} <small>${escapeHtml(sub)}</small></button>`;
+        }).join('')}</div>
+    </div>` : '';
+    return `<div class="cg-frow${warn && !kept ? ' cg-frow--warn' : ''}${open ? ' is-open' : ''}">
+        <span class="cg-fnum">${escapeHtml(r.label)}</span><span class="cg-fha">${cgHa(r.area)}</span>
+        ${crop}${why}${sow}<span class="cg-factions">${lock}${more}</span>${detail}
+    </div>`;
+}
+
+function cgFieldListHtml(p, s, farm) {
+    const kept = p.rows.filter(r => CG_KEPT_REASONS.includes(r.reason));
+    const planned = p.rows.filter(r => !CG_KEPT_REASONS.includes(r.reason));
+    const groups = [];
+    if (cgGroupBy === 'crop') {
+        const crops = [...new Set(planned.map(r => r.to))].sort((a, b) => planned.filter(r => r.to === b).reduce((n, r) => n + r.area, 0) - planned.filter(r => r.to === a).reduce((n, r) => n + r.area, 0));
+        crops.forEach(c => groups.push({ title: cgCropText(c), icon: 'fa-wheat-awn', rows: planned.filter(r => r.to === c) }));
+    } else {
+        const groupOf = r => {
+            if (r.reason === 'manual' || r.reason === 'locked') return 'mine';
+            if (r.reason === 'need') return (p.goals.find(g => g.id === r.goal) || {}).group || 'sale';
+            return r.reason === 'cycle' ? 'rotation' : 'sale';
+        };
+        ['mine', ...s.priority].forEach(g => {
+            const rows = planned.filter(r => groupOf(r) === g);
+            if (rows.length) groups.push({ title: g === 'mine' ? t('cgGroupMine') : t('cgGroup_' + g), icon: g === 'mine' ? 'fa-user' : CG_GROUP_ICONS[g], rows });
+        });
+    }
+    const head = (title, icon, rows) => `<h4 class="cg-fgroup"><i class="fa-solid ${icon}" aria-hidden="true"></i> ${escapeHtml(title)} <span>${escapeHtml(t('cgFieldsCount').replace('{n}', rows.length).replace('{ha}', cgHa(rows.reduce((n, r) => n + r.area, 0))))}</span></h4>`;
+    const body = groups.map(g => head(g.title, g.icon, g.rows) + g.rows.map(r => cgFieldRowHtml(r, p, s, farm)).join('')).join('');
+    const why = [...new Set(kept.map(r => t('cgKept_' + r.reason)))].join(', ');
+    const keptHtml = kept.length ? `<details class="cg-fkept"><summary>${escapeHtml(t('cgKeptTitle').replace('{n}', kept.length).replace('{ha}', cgHa(kept.reduce((n, r) => n + r.area, 0))))} <span class="cg-muted">(${escapeHtml(why)})</span></summary>
+        ${kept.map(r => cgFieldRowHtml(r, p, s, farm)).join('')}</details>` : '';
+    const empty = planned.length ? '' : `<p class="cg-empty cg-fields-empty">${escapeHtml(t('cgNoFieldsPlanned'))}</p>`;
+    return `<section class="cg-card cg-fields">${body}${empty}${keptHtml}</section>`;
+}
+
+function cgProposalHtml(farm, s, p) {
+    const cover = cgCoverage(p);
+    const done = cover.filter(c => c.left <= cgEnough(c.g)).length;
+    const season = t('cgProposalSeason').replace('{season}', p.season);
+    const kpis = `<div class="cg-summary">
+        <div class="cg-kpi"><span class="cg-kpi-val">${cgNum(p.usedHa, 1)}<small> ha</small></span><span class="cg-kpi-lab">${escapeHtml(t('cgKpiLand').replace('{ha}', cgHa(p.limitHa)))}</span></div>
+        <div class="cg-kpi"><span class="cg-kpi-val">${done}<small> / ${cover.length}</small></span><span class="cg-kpi-lab">${escapeHtml(t('cgKpiGoals'))}</span></div>
+        <div class="cg-kpi"><span class="cg-kpi-val">${escapeHtml(finMoney(p.revenue))}</span><span class="cg-kpi-lab">${escapeHtml(t('cgKpiRevenue'))}</span></div>
+    </div>`;
+    const bars = cover.map(c => {
+        const short = c.left > cgEnough(c.g);
+        const ha = short && c.g.res && !c.g.custom ? (cgFarmNeeds(farm, s).find(n => n.id === c.g.id) || {}) : null;
+        const about = ha && ha.refHa && ha.short > 0 ? ' ≈ ' + cgHa(ha.refHa * c.left / ha.short) : '';
+        return `<li${short ? ' class="is-short"' : ''}><span class="cg-cover-name">${escapeHtml(cgGoalLabel(c.g, s))}</span>
+            <span class="cg-bar" role="img" aria-label="${c.pct}%"><span class="cg-bar-fill" style="width:${Math.min(100, Math.max(0, c.pct))}%"></span></span>
+            <span class="cg-cover-val">${c.pct > 200 ? '&gt; 200%' : c.pct + '%'}${short ? `<small>${escapeHtml(t('cgShortBy').replace('{left}', cgGoalAmount(c.g, c.left)) + about)}</small>` : ''}</span></li>`;
+    }).join('');
+    const mix = Object.entries(p.byCrop).filter(([, ha]) => ha > 0).sort((a, b) => b[1] - a[1]);
+    const mixHtml = mix.length ? `<div class="cg-cropmix" role="img" aria-label="${escapeHtml(t('cgCropMix') + ': ' + mix.map(([c, ha]) => translateCropName(c) + ' ' + cgHa(ha)).join(', '))}">${mix.map(([c, ha]) => `<span style="flex:${ha.toFixed(2)};--crop-color:${rotationCropColor(c)}" data-fp-tip="${escapeHtml(translateCropName(c) + ' · ' + cgHa(ha))}">${escapeHtml(translateCropName(c))} ${cgNum(ha, 1)}</span>`).join('')}</div>` : '';
+    const coverCard = `<section class="cg-card">
+        ${cgCardHead('fa-bullseye', t('cgCoverTitle'), escapeHtml(season))}
+        ${cover.length ? `<ul class="cg-cover">${bars}</ul>` : `<p class="cg-card-hint">${escapeHtml(t('cgCoverNone'))}</p>`}
+        ${mixHtml}
+    </section>`;
+    const problems = p.problems.map(x => cgProblemText(x, p, s, farm));
+    const alert = problems.length ? `<div class="cg-alert" role="status"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i><div><b>${escapeHtml(t('cgProblemsCount').replace('{n}', problems.length))}</b><ul>${problems.map(x => `<li>${escapeHtml(x)}</li>`).join('')}</ul></div></div>` : '';
+    const seg = ['goal', 'crop'].map(v => `<button type="button" class="view-tab${cgGroupBy === v ? ' is-active' : ''}" data-cg-groupby="${v}" aria-pressed="${cgGroupBy === v}">${escapeHtml(t('cgGroupBy_' + v))}</button>`).join('');
+    return `${kpis}${coverCard}${alert}
+        <div class="cg-listbar"><h3 class="cg-card-title"><i class="fa-solid fa-map-location-dot" aria-hidden="true"></i> ${escapeHtml(t('cgFieldsTitle'))}</h3>
+        <div class="view-tabs cg-seg" role="group" aria-label="${escapeHtml(t('cgGroupByLabel'))}">${seg}</div></div>
+        ${cgFieldListHtml(p, s, farm)}`;
+}
+
 // --- The view -------------------------------------------------------------------------
 function renderCropGeneratorPanel(titleEl, bodyEl) {
     titleEl.textContent = t('cgTitle');
@@ -256,14 +410,22 @@ function renderCropGeneratorPanel(titleEl, bodyEl) {
     const land = cgLand(farm, s, fields);
     const needs = cgFarmNeeds(farm, s);
     const goals = cgActiveGoalCount(farm, s, needs);
+    const p = s.step >= 2 ? cgCurrentProposal(farm, s) : null;
     const subs = [
         t('cgStepSubSettings').replace('{ha}', cgHa(land.limitHa)),
         t('cgStepSubGoals').replace('{n}', goals),
-        '', ''
+        p ? t('cgStepSubProposal').replace('{n}', p.rows.filter(r => !CG_KEPT_REASONS.includes(r.reason)).length).replace('{w}', p.problems.length) : '',
+        ''
     ];
     let page = '', info = subs[s.step];
     if (s.step === 0) page = cgSettingsHtml(farm, s);
     else if (s.step === 1) page = cgGoalsHtml(farm, s, needs);
+    else if (s.step === 2) {
+        page = cgProposalHtml(farm, s, p);
+        const cover = cgCoverage(p);
+        info = t('cgProposalInfo').replace('{used}', cgNum(p.usedHa, 1)).replace('{ha}', cgHa(p.limitHa))
+            .replace('{done}', cover.filter(c => c.left <= cgEnough(c.g)).length).replace('{all}', cover.length);
+    }
     else page = `<p class="hub-panel-note">${escapeHtml(t('cgSoon'))}</p>`;
     bodyEl.innerHTML = `<div class="cg-view">
         <p class="cg-lead">${escapeHtml(t('cgLead'))}</p>
@@ -319,6 +481,21 @@ function cgChanged(farm) {
         const c = ctx();
         if (!c) return;
         const { farm, s } = c;
+        if (d.cgGroupby) { cgGroupBy = d.cgGroupby; return rerenderKeepingFocus(() => openHubPanel('cropgenerator')); }
+        if (d.cgOpen) {
+            if (cgOpenRows.has(d.cgOpen)) cgOpenRows.delete(d.cgOpen); else cgOpenRows.add(d.cgOpen);
+            return rerenderKeepingFocus(() => openHubPanel('cropgenerator'));
+        }
+        if (d.cgLock) {
+            if (s.locks[d.cgLock] !== undefined || s.manual[d.cgLock] !== undefined) { delete s.locks[d.cgLock]; delete s.manual[d.cgLock]; }
+            else s.locks[d.cgLock] = d.cgCropTo || '';
+            return cgChanged(farm);
+        }
+        if (d.cgPick) {
+            delete s.locks[d.cgPick];
+            s.manual[d.cgPick] = d.cgPickCrop;
+            return cgChanged(farm);
+        }
         if (d.cgPrio) { if (cgMovePriority(s, d.cgPrio, parseInt(d.cgBy, 10))) cgChanged(farm); return; }
         if (d.cgField) {
             if (s.offFields[d.cgField]) delete s.offFields[d.cgField]; else s.offFields[d.cgField] = true;

@@ -8,7 +8,7 @@
 
 const CG_VERSION = 2;
 // What the land can be used for, in the default order.
-const CG_GROUPS = ['animals', 'production', 'rotation', 'sale', 'biogas'];
+const CG_GROUPS = ['animals', 'production', 'biogas', 'rotation', 'sale'];
 const CG_GROUP_ICONS = { animals: 'fa-cow', production: 'fa-industry', rotation: 'fa-arrows-spin', sale: 'fa-coins', biogas: 'fa-fire' };
 const CG_STEPS = ['settings', 'goals', 'proposal', 'apply'];
 const CG_PERIODS = ['this', 'next', 'multi'];
@@ -27,8 +27,8 @@ function cgDefaultSettings() {
         cropLimits: {},         // crop -> at most so many ha
         rules: { avoidRed: true, maxSharePct: 40, reservePct: 10 },
         goals: { off: {}, amounts: {}, custom: [] },
-        locks: {},
-        manual: {}
+        locks: {},             // field key -> the crop it keeps (the first season planned)
+        manual: {}             // field key -> the crop the player picked instead
     };
 }
 
@@ -55,6 +55,7 @@ function getCropGenSettings(farm) {
     if (!Array.isArray(s.goals.custom)) s.goals.custom = [];
     if (!s.locks || typeof s.locks !== 'object') s.locks = {};
     if (!s.manual || typeof s.manual !== 'object') s.manual = {};
+    [s.locks, s.manual].forEach(m => Object.keys(m).forEach(k => { if (typeof m[k] !== 'string') delete m[k]; }));
     return s;
 }
 
@@ -357,4 +358,298 @@ function cgRemoveCustomGoal(s, id) {
 function cgActiveGoalCount(farm, s, needs) {
     return (needs || cgFarmNeeds(farm, s)).filter(r => !r.off && !r.buyOnly && !r.fromFarm && r.short > 0).length
         + s.goals.custom.filter(g => !s.goals.off[g.id]).length;
+}
+
+// --- The proposal ------------------------------------------------------------------
+// The crop a field's cycle gives it `offset` seasons from now ('' = fallow, null = no cycle).
+function cgCycleCrop(info, offset) {
+    if (!info) return null;
+    return (offset > 0 ? rotationSlotAt(info.rot, info.index + offset) : info.slot).crop || '';
+}
+
+// What is planned on a field already for the season `offset` seasons from now:
+// this season's crop, the next season's crop, a later step, else its cycle.
+function cgPlannedCrop(farm, field, offset) {
+    if (offset <= 0) return field.crop || '';
+    const e = offset === 1 ? field.nextCrop : (field.planAhead || []).find(p => planAheadStep(p, farm.currentSeason || 1) === offset);
+    if (e) return e.crop || '';
+    const c = cgCycleCrop(fieldRotationInfo(farm, field), offset);
+    return c === null ? '' : c;
+}
+
+// The goals the land is shared out for, one list in the order of the player's
+// priorities: the farm's needs that are on (not bought, not made by the farm)
+// and the player's own goals. { id, group, unit 'l'|'ha', res, crop (own goal),
+// need, stock, fixed (given by fields the generator doesn't change), planned }.
+function cgGoalList(farm, s, offset) {
+    const goals = cgFarmNeeds(farm, s)
+        .filter(r => !r.off && !r.buyOnly && !r.fromFarm)
+        .map(r => ({ id: r.id, group: r.group, unit: 'l', res: r.res, crop: null, need: r.need, stock: offset > 0 && s.period === 'multi' ? 0 : r.stock, fixed: 0, planned: 0 }));
+    s.goals.custom.filter(g => !s.goals.off[g.id]).forEach(g => goals.push({
+        id: g.id, group: g.group, unit: g.unit, res: g.unit === 'l' ? 'crop:' + g.crop : null, crop: g.crop, need: g.amount, stock: 0, fixed: 0, planned: 0, custom: true
+    }));
+    return goals;
+}
+
+const cgLeft = g => g.need - g.stock - g.fixed - g.planned;
+// Below this a goal counts as covered (litres, or hectares for a goal in ha).
+const cgEnough = g => g.unit === 'ha' ? 0.01 : 1;
+
+// The proposal for one season (`season`, from farm.currentSeason on). `before`:
+// { fieldIdx: [crops of the seasons planned before this one] } for a plan over
+// several seasons. Returns { season, offset, rows, goals, usedHa, limitHa,
+// byCrop, revenue, problems }. Rows: one per field of cgFields, with `reason`:
+//   off / growing / hand / leaseEnd / locked / manual / perennial — not the generator's choice;
+//   need (for goal `goal`) / cycle / keep / margin / outside (over the land limit).
+// Moisture and the field's state from Link describe the field now, not in a
+// later season, so yields here count the soil only.
+function cgProposal(farm, s, season, before) {
+    const now = farm.currentSeason || 1;
+    const offset = season - now;
+    const prior = before || {};
+    const rates = getSupplyRates();
+    const plan = getFeedPlan(farm);
+    const market = getFarmMarket(farm);
+    const history = loadSeasonHistory(farm, now);
+    const grassLimit = grasslandSeasonLimit(farm);
+    const pool = genCropPool(s);
+    const list = cgFields(farm, s);
+    const land = cgLand(farm, s, list);
+    const goals = cgGoalList(farm, s, offset);
+    const byId = {};
+    goals.forEach(g => { byId[g.id] = g; });
+
+    // The fields, and what each one does without the generator.
+    const fields = list.map(x => {
+        const f = farm.fields[x.idx];
+        const info = fieldRotationInfo(farm, f);
+        const earlier = prior[x.idx] || [];
+        const current = offset > 0 && earlier.length >= offset ? earlier[offset - 1] : cgPlannedCrop(farm, f, offset);
+        const prevCrop = offset === 0 ? '' : (earlier[offset - 2] !== undefined ? earlier[offset - 2] : cgPlannedCrop(farm, f, offset - 1));
+        let status = x.state === 'on' ? 'free' : x.state, keep = current;
+        if (x.state === 'growing') keep = f.crop || '';
+        else if (x.state === 'hand') keep = cgHandPlanCrop(farm, f, season);
+        else if (x.state === 'leaseEnd') keep = '';
+        // Picked or locked by the player: for the first season planned.
+        else if (s.manual[x.key] !== undefined && season === cgSeasons(farm, s).first) { status = 'manual'; keep = s.manual[x.key]; }
+        else if (s.locks[x.key] !== undefined && season === cgSeasons(farm, s).first) { status = 'locked'; keep = s.locks[x.key]; }
+        else if (offset > 0 && isPerennialCrop(prevCrop) && !s.excluded.includes(prevCrop)) {
+            // Grassland stays on until its limit, counting the seasons planned before this one.
+            let run = 0;
+            for (let i = offset - 2; i >= 0 && earlier[i] !== undefined && cropOrderKey(earlier[i]) === cropOrderKey(prevCrop); i--) run++;
+            if (run >= offset - 1 && cropOrderKey(f.crop) === cropOrderKey(prevCrop)) run += grasslandSeasonCount(f, history, now);
+            if (run < grassLimit) { status = 'perennial'; keep = prevCrop; }
+        }
+        return { ...x, f, info, earlier, current: current || '', status, keep: keep || '' };
+    });
+
+    // Per field and crop: rotation warnings, sowing month, yields.
+    const memo = {}, timelines = {};
+    const cell = (x, crop) => {
+        const k = x.idx + '|' + crop;
+        if (memo[k]) return memo[k];
+        const base = timelines[x.idx] || (timelines[x.idx] = rotationTimeline(farm, x.f, history, 3, 0));
+        const seq = base.map(e => ({ ...e, crops: e.crops.slice() }));
+        let from = seq.findIndex(e => e.current);
+        if (offset === 0) seq[from].crops = [crop];
+        else {
+            for (let i = 1; i < offset; i++) {
+                const c = x.earlier[i - 1] !== undefined ? x.earlier[i - 1] : cgPlannedCrop(farm, x.f, i);
+                seq.push({ season: now + i, crops: c ? [c] : [] });
+            }
+            seq.push({ season, crops: [crop] });
+            from += offset;
+        }
+        const warnings = rotationSequenceWarnings(seq, from, grassLimit);
+        const sow = offset === 0
+            ? (cropOrderKey(crop) === cropOrderKey(x.f.crop) && x.f.sowingMonth && cgSowThisSeason(crop, farm.month) ? x.f.sowingMonth : cgSowThisSeason(crop, farm.month))
+            : rotationDefaultSowMonth(crop) || null;
+        return (memo[k] = { warnings, red: warnings.some(w => w.level === 'red'), sow, perHa: {} });
+    };
+    // Litres per hectare of `res` from `crop` on this field (null: it doesn't give it).
+    const perHa = (x, crop, res) => {
+        const c = cell(x, crop);
+        if (!(res in c.perHa)) {
+            const rate = res.startsWith('crop:') ? (cropOrderKey(res.slice(5)) === cropOrderKey(crop) ? getCropYieldRate(crop) : null) : cgRateFor(crop, res, plan);
+            c.perHa[res] = rate === null || rate === undefined ? null : fieldExpectedYield(x.f, x.idx, crop, rates, null, rate).perHa;
+        }
+        return c.perHa[res];
+    };
+    // How much of goal g a field gives with `crop` (0: nothing).
+    const amount = (x, crop, g) => {
+        if (g.unit === 'ha') return cropOrderKey(crop) === cropOrderKey(g.crop) ? x.area : 0;
+        const ph = perHa(x, crop, g.res);
+        return ph > 0 ? ph * x.area : 0;
+    };
+    const usable = (x, crop) => {
+        const c = cell(x, crop);
+        return !!c.sow && !(s.rules.avoidRed && c.red);
+    };
+    const marginOf = (x, crop) => {
+        const c = cell(x, crop);
+        if ('margin' in c) return c.margin;
+        const ft = genCropFillType(market, crop);
+        const row = market && ft ? market.prices[ft] : null;
+        const vals = row ? row.filter(v => v !== null) : [];
+        const price = vals.length ? vals.reduce((n, v) => n + v, 0) / vals.length : null;
+        const y = fieldExpectedYield(x.f, x.idx, crop, rates, null).perHa;
+        c.income = price !== null && y !== null ? price * y / 1000 : null;
+        c.margin = c.income !== null ? c.income - fieldInputCostPerHa(farm, x.f, x.idx, crop, rates, market, null).total : null;
+        return c.margin;
+    };
+
+    // What a field's harvest counts for. Its crop goes to one goal only (grass
+    // is hay, silage or grass, wheat is feed or the mill's) — the one `main`,
+    // else the one with the most still to cover; the straw of a cereal counts
+    // on top. `key`: 'fixed' for fields the generator doesn't change, 'planned'.
+    const isStraw = g => g.res === 'feed:STRAW';
+    const count = (x, crop, key, main) => {
+        if (!crop) return;
+        let to = main && !isStraw(main) ? main : null;
+        if (!to) goals.forEach(g => {
+            if (isStraw(g) || !(amount(x, crop, g) > 0)) return;
+            if (!to || cgLeft(g) > cgLeft(to)) to = g;
+        });
+        goals.forEach(g => {
+            if (g !== to && !isStraw(g)) return;
+            const a = amount(x, crop, g);
+            if (a > 0) g[key] += a;
+        });
+    };
+    fields.filter(x => x.status !== 'free').forEach(x => count(x, x.keep, 'fixed'));
+
+    // The land the generator plans, and the hectares of each crop it gave.
+    const assigned = {};
+    const byCrop = {};
+    let usedHa = 0;
+    // The player's own picks and locks take their land first.
+    fields.filter(x => x.status === 'manual' || x.status === 'locked').forEach(x => {
+        usedHa += x.area;
+        if (x.keep) byCrop[x.keep] = (byCrop[x.keep] || 0) + x.area;
+    });
+    const shareHa = s.rules.maxSharePct / 100 * land.limitHa;
+    // Why a crop can't go on a field now: 'limit' (land), 'cropLimit', 'share', or null.
+    const blockedBy = (x, crop) => {
+        if (usedHa + x.area > land.limitHa + 1e-6) return 'limit';
+        const had = byCrop[crop] || 0;
+        if (s.cropLimits[crop] > 0 && had + x.area > s.cropLimits[crop] + 1e-6) return 'cropLimit';
+        // The first field of a crop always may: one big field alone can be over the share.
+        if (had > 0 && had + x.area > shareHa + 1e-6) return 'share';
+        return null;
+    };
+    const take = (x, crop, reason, goal, got) => {
+        assigned[x.idx] = { crop, reason, goal: goal ? goal.id : null, got: got || 0 };
+        usedHa += x.area;
+        if (crop) byCrop[crop] = (byCrop[crop] || 0) + x.area;
+        count(x, crop, 'planned', goal);
+    };
+
+    // A goal takes whole fields until it is covered. When one field covers what
+    // is left, the smallest that does (the least over the need); else the one
+    // that gives the most. Fewer rotation warnings first.
+    const cover = g => {
+        const crops = g.crop ? pool.filter(c => cropOrderKey(c) === cropOrderKey(g.crop)) : pool.filter(c => (g.res.startsWith('feed:') || g.res.startsWith('ft:')) && cgRateFor(c, g.res, plan) !== null);
+        if (!crops.length) { g.blocked = 'nocrop'; return; }
+        for (let guard = 0; guard < 400 && cgLeft(g) > cgEnough(g); guard++) {
+            const left = cgLeft(g);
+            const why = {};
+            let best = null;
+            fields.forEach(x => {
+                if (x.status !== 'free' || assigned[x.idx]) return;
+                crops.forEach(crop => {
+                    if (!usable(x, crop)) return;
+                    const got = amount(x, crop, g);
+                    if (!(got > 0)) return;
+                    const b = blockedBy(x, crop);
+                    if (b) { why[b] = true; return; }
+                    const o = { x, crop, got, full: got >= left - cgEnough(g), warn: cell(x, crop).warnings.length };
+                    if (!best || (o.full !== best.full ? o.full
+                        : o.warn !== best.warn ? o.warn < best.warn
+                        : o.full ? o.got < best.got : o.got > best.got)) best = o;
+                });
+            });
+            if (!best) { g.blocked = why.limit ? 'limit' : why.cropLimit ? 'cropLimit' : why.share ? 'share' : 'fields'; break; }
+            take(best.x, best.crop, 'need', g, best.got);
+            // The field that covered it: how much over the need it gives.
+            if (cgLeft(g) < 0) assigned[best.x.idx].over = -cgLeft(g);
+        }
+    };
+
+    s.priority.forEach(group => {
+        if (group === 'rotation') {
+            // Fields with a cycle take its step.
+            fields.forEach(x => {
+                if (x.status !== 'free' || assigned[x.idx] || !x.info) return;
+                const crop = cgCycleCrop(x.info, offset);
+                if (crop === null || (crop && (!usable(x, crop) || s.excluded.includes(crop)))) return;
+                if (usedHa + x.area > land.limitHa + 1e-6) return;
+                take(x, crop, 'cycle');
+            });
+        }
+        goals.filter(g => g.group === group).sort((a, b) => cgLeft(b) - cgLeft(a)).forEach(cover);
+    });
+
+    // The land left: what is planned already when it has no warnings, else the best margin.
+    fields.filter(x => x.status === 'free' && !assigned[x.idx]).sort((a, b) => b.area - a.area).forEach(x => {
+        if (usedHa + x.area > land.limitHa + 1e-6) { assigned[x.idx] = { crop: x.current, reason: 'outside' }; count(x, x.current, 'fixed'); return; }
+        if (x.current && pool.includes(x.current) && usable(x, x.current) && !cell(x, x.current).warnings.length) { take(x, x.current, 'keep'); return; }
+        let best = null;
+        pool.forEach(crop => {
+            if (!usable(x, crop) || isPerennialCrop(crop) || blockedBy(x, crop)) return;
+            const m = marginOf(x, crop);
+            if (m === null) return;
+            // A crop without rotation warnings always beats one with them.
+            const score = m - 1e7 * cell(x, crop).warnings.length;
+            if (!best || score > best.score) best = { crop, score };
+        });
+        take(x, best ? best.crop : x.current, best ? 'margin' : 'keep');
+    });
+
+    // Up to three other crops for a field: for its goal first, else by margin.
+    const alternatives = (x, a) => {
+        const out = [];
+        const seen = new Set([cropOrderKey(a.crop || '')]);
+        const g = a.goal && byId[a.goal];
+        if (g) {
+            pool.filter(c => !seen.has(cropOrderKey(c)) && usable(x, c) && amount(x, c, g) > 0)
+                .map(c => ({ crop: c, goal: g.id, got: amount(x, c, g) }))
+                .sort((p, q) => q.got - p.got).slice(0, 3)
+                .forEach(o => { seen.add(cropOrderKey(o.crop)); out.push(o); });
+        }
+        pool.filter(c => !seen.has(cropOrderKey(c)) && usable(x, c) && !isPerennialCrop(c))
+            .map(c => ({ crop: c, margin: marginOf(x, c) })).filter(o => o.margin !== null)
+            .sort((p, q) => q.margin - p.margin).slice(0, Math.max(0, 3 - out.length))
+            .forEach(o => out.push(o));
+        return out;
+    };
+
+    let revenue = 0;
+    const rows = fields.map(x => {
+        const a = x.status === 'free' ? assigned[x.idx] : null;
+        const mine = x.status === 'manual' || x.status === 'locked' ? { crop: x.keep } : null;
+        const to = a ? a.crop || '' : x.keep;
+        const c = to ? cell(x, to) : { warnings: [], sow: '' };
+        const reason = a ? a.reason : x.status;
+        const g = a && a.goal ? byId[a.goal] : null;
+        const margin = to && x.status !== 'leaseEnd' ? marginOf(x, to) : null;
+        if (reason === 'margin' || reason === 'keep') revenue += (c.income || 0) * x.area;
+        return {
+            idx: x.idx, key: x.key, label: x.label, number: x.number, area: x.area, state: x.state, reason,
+            goal: g ? g.id : null, from: x.f.crop || '', planned: x.current, to, sow: to ? c.sow || '' : '',
+            got: a ? a.got : 0, overHa: a && a.over > 0 ? a.over / a.got * x.area : 0,
+            margin, warnings: to ? c.warnings : [],
+            changed: ['need', 'cycle', 'keep', 'margin', 'manual', 'locked'].includes(reason) && cropOrderKey(to) !== cropOrderKey(x.current),
+            alts: (a && reason !== 'outside') || mine ? alternatives(x, a || mine) : []
+        };
+    });
+
+    const problems = [];
+    goals.forEach(g => {
+        const left = cgLeft(g);
+        if (left <= cgEnough(g)) return;
+        problems.push({ kind: g.blocked || 'fields', goal: g.id, left, crop: g.blocked === 'nocrop' && !g.crop ? AVAILABLE_CROPS.find(c => s.excluded.includes(c) && cgRateFor(c, g.res, plan) !== null) || null : g.crop });
+    });
+    rows.filter(r => r.changed && r.warnings.some(w => w.level === 'red')).forEach(r => problems.push({ kind: 'red', field: r.key, text: r.warnings.find(w => w.level === 'red').text }));
+
+    return { season, offset, rows, goals, usedHa, limitHa: land.limitHa, byCrop, revenue, problems };
 }
