@@ -360,6 +360,21 @@ function cgActiveGoalCount(farm, s, needs) {
         + s.goals.custom.filter(g => !s.goals.off[g.id]).length;
 }
 
+// The plan over all the seasons asked for: one proposal per season, each made
+// on the crops the ones before it chose.
+function cgPlan(farm, s) {
+    const { first, count } = cgSeasons(farm, s);
+    const now = farm.currentSeason || 1;
+    const before = {};
+    const out = [];
+    for (let k = 0; k < count; k++) {
+        const p = cgProposal(farm, s, first + k, before);
+        p.rows.forEach(r => { (before[r.idx] = before[r.idx] || {})[first + k - now] = r.to; });
+        out.push(p);
+    }
+    return out;
+}
+
 // --- Realistic Crop Rotation ---------------------------------------------------------
 // The mod's name of a crop ('' = a fallow year).
 const cgRcrToken = crop => crop ? cropOrderKey(crop).toUpperCase() : RCR_FALLOW;
@@ -389,11 +404,11 @@ function cgRcrNitrogen(before) {
 // What the mod says about `crop` on a field in the season `offset` seasons
 // from now: { warnings (its breaks; a soil disease the crop is open to, red,
 // in the next season only), nKg (residue N, the farmlands' average), nFrom }.
-function cgRcrCheck(field, crop, offset, planned) {
+function cgRcrCheck(field, crop, offset, planned, thisCrop) {
     if (!RCR_DATA || !crop) return { warnings: [], nKg: 0, nFrom: null };
     const key = cgRcrToken(crop);
     const data = rcrFieldData(field);
-    const beforeOf = d => cgRcrBefore(d, key, offset, planned, field.crop);
+    const beforeOf = d => cgRcrBefore(d, key, offset, planned, thisCrop !== undefined ? thisCrop : field.crop);
     const warnings = rcrRotationWarnings(field, crop, beforeOf);
     const info = RCR_DATA.config.crops[key];
     if (info && offset <= 1) data.forEach(d => {
@@ -431,10 +446,10 @@ function cgPlannedCrop(farm, field, offset) {
 // priorities: the farm's needs that are on (not bought, not made by the farm)
 // and the player's own goals. { id, group, unit 'l'|'ha', res, crop (own goal),
 // need, stock, fixed (given by fields the generator doesn't change), planned }.
-function cgGoalList(farm, s, offset) {
+function cgGoalList(farm, s, later) {
     const goals = cgFarmNeeds(farm, s)
         .filter(r => !r.off && !r.buyOnly && !r.fromFarm)
-        .map(r => ({ id: r.id, group: r.group, unit: 'l', res: r.res, crop: null, need: r.need, stock: offset > 0 && s.period === 'multi' ? 0 : r.stock, fixed: 0, planned: 0 }));
+        .map(r => ({ id: r.id, group: r.group, unit: 'l', res: r.res, crop: null, need: r.need, stock: later ? 0 : r.stock, fixed: 0, planned: 0 }));
     s.goals.custom.filter(g => !s.goals.off[g.id]).forEach(g => goals.push({
         id: g.id, group: g.group, unit: g.unit, res: g.unit === 'l' ? 'crop:' + g.crop : null, crop: g.crop, need: g.amount, stock: 0, fixed: 0, planned: 0, custom: true
     }));
@@ -446,8 +461,8 @@ const cgLeft = g => g.need - g.stock - g.fixed - g.planned;
 const cgEnough = g => g.unit === 'ha' ? 0.01 : 1;
 
 // The proposal for one season (`season`, from farm.currentSeason on). `before`:
-// { fieldIdx: [crops of the seasons planned before this one] } for a plan over
-// several seasons. Returns { season, offset, rows, goals, usedHa, limitHa,
+// { fieldIdx: { offset: crop } } — the crops the generator chose for the seasons
+// before this one (offset 0 = this season), for a plan over several seasons. Returns { season, offset, rows, goals, usedHa, limitHa,
 // byCrop, revenue, problems }. Rows: one per field of cgFields, with `reason`:
 //   off / growing / hand / leaseEnd / locked / manual / perennial — not the generator's choice;
 //   need (for goal `goal`) / cycle / keep / margin / fallow (no crop keeps the rules) / outside (over the land limit).
@@ -465,7 +480,8 @@ function cgProposal(farm, s, season, before) {
     const pool = genCropPool(s);
     const list = cgFields(farm, s);
     const land = cgLand(farm, s, list);
-    const goals = cgGoalList(farm, s, offset);
+    const first = cgSeasons(farm, s).first;
+    const goals = cgGoalList(farm, s, season > first);
     const byId = {};
     goals.forEach(g => { byId[g.id] = g; });
 
@@ -473,24 +489,33 @@ function cgProposal(farm, s, season, before) {
     const fields = list.map(x => {
         const f = farm.fields[x.idx];
         const info = fieldRotationInfo(farm, f);
-        const earlier = prior[x.idx] || [];
-        const current = offset > 0 && earlier.length >= offset ? earlier[offset - 1] : cgPlannedCrop(farm, f, offset);
-        const prevCrop = offset === 0 ? '' : (earlier[offset - 2] !== undefined ? earlier[offset - 2] : cgPlannedCrop(farm, f, offset - 1));
-        let status = x.state === 'on' ? 'free' : x.state, keep = current;
-        if (x.state === 'growing') keep = f.crop || '';
-        else if (x.state === 'hand') keep = cgHandPlanCrop(farm, f, season);
-        else if (x.state === 'leaseEnd') keep = '';
+        const chosen = prior[x.idx] || {};
+        // The crop of the season `i` seasons from now: chosen before, else the plan.
+        const cropAt = i => chosen[i] !== undefined ? chosen[i] : (i === 0 ? f.crop || '' : cgPlannedCrop(farm, f, i));
+        const current = cgPlannedCrop(farm, f, offset);
+        const prevCrop = offset === 0 ? '' : cropAt(offset - 1);
+        // Seasons after the first: a hand plan and the end of a lease, season by season.
+        let state = x.state;
+        if (season > first && state !== 'off') {
+            if (cgHandPlanCrop(farm, f, season) !== null) state = 'hand';
+            else if (x.leaseUntil !== null && season > x.leaseUntil) state = 'leaseEnd';
+            else state = 'on';
+        }
+        let status = state === 'on' ? 'free' : state, keep = current;
+        if (state === 'growing') keep = f.crop || '';
+        else if (state === 'hand') keep = cgHandPlanCrop(farm, f, season);
+        else if (state === 'leaseEnd') keep = '';
         // Picked or locked by the player: for the first season planned.
-        else if (s.manual[x.key] !== undefined && season === cgSeasons(farm, s).first) { status = 'manual'; keep = s.manual[x.key]; }
-        else if (s.locks[x.key] !== undefined && season === cgSeasons(farm, s).first) { status = 'locked'; keep = s.locks[x.key]; }
+        else if (s.manual[x.key] !== undefined && season === first) { status = 'manual'; keep = s.manual[x.key]; }
+        else if (s.locks[x.key] !== undefined && season === first) { status = 'locked'; keep = s.locks[x.key]; }
         else if (offset > 0 && isPerennialCrop(prevCrop) && !s.excluded.includes(prevCrop)) {
             // Grassland stays on until its limit, counting the seasons planned before this one.
-            let run = 0;
-            for (let i = offset - 2; i >= 0 && earlier[i] !== undefined && cropOrderKey(earlier[i]) === cropOrderKey(prevCrop); i--) run++;
-            if (run >= offset - 1 && cropOrderKey(f.crop) === cropOrderKey(prevCrop)) run += grasslandSeasonCount(f, history, now);
+            let run = 0, i = offset - 1;
+            for (; i >= 1 && cropOrderKey(cropAt(i)) === cropOrderKey(prevCrop); i--) run++;
+            if (i === 0 && cropOrderKey(cropAt(0)) === cropOrderKey(prevCrop)) run += grasslandSeasonCount(f, history, now);
             if (run < grassLimit) { status = 'perennial'; keep = prevCrop; }
         }
-        return { ...x, f, info, earlier, current: current || '', status, keep: keep || '' };
+        return { ...x, state, f, info, cropAt, current: current || '', status, keep: keep || '' };
     });
 
     // Per field and crop: rotation warnings, sowing month, yields.
@@ -503,8 +528,10 @@ function cgProposal(farm, s, season, before) {
         let from = seq.findIndex(e => e.current);
         if (offset === 0) seq[from].crops = [crop];
         else {
+            const here = x.cropAt(0);
+            seq[from].crops = here ? [here] : [];
             for (let i = 1; i < offset; i++) {
-                const c = x.earlier[i - 1] !== undefined ? x.earlier[i - 1] : cgPlannedCrop(farm, x.f, i);
+                const c = x.cropAt(i);
                 seq.push({ season: now + i, crops: c ? [c] : [] });
             }
             seq.push({ season, crops: [crop] });
@@ -512,8 +539,8 @@ function cgProposal(farm, s, season, before) {
         }
         const warnings = rotationSequenceWarnings(seq, from, grassLimit);
         const planned = [];
-        for (let i = 1; i < offset; i++) planned.push(x.earlier[i - 1] !== undefined ? x.earlier[i - 1] : cgPlannedCrop(farm, x.f, i));
-        const rcr = cgRcrCheck(x.f, crop, offset, planned);
+        for (let i = 1; i < offset; i++) planned.push(x.cropAt(i));
+        const rcr = cgRcrCheck(x.f, crop, offset, planned, x.cropAt(0));
         warnings.push(...rcr.warnings);
         const sow = offset === 0
             ? (cropOrderKey(crop) === cropOrderKey(x.f.crop) && x.f.sowingMonth && cgSowThisSeason(crop, farm.month) ? x.f.sowingMonth : cgSowThisSeason(crop, farm.month))
@@ -717,4 +744,109 @@ function cgProposal(farm, s, season, before) {
     rows.filter(r => r.changed && r.warnings.some(w => w.level === 'red')).forEach(r => problems.push({ kind: 'red', field: r.key, text: r.warnings.find(w => w.level === 'red').text }));
 
     return { season, offset, rows, goals, usedHa, limitHa: land.limitHa, byCrop, revenue, problems };
+}
+
+// --- Applying and undoing -------------------------------------------------------------
+// What a field keeps for "undo": its crop this season and its plan ahead.
+const CG_UNDO_PROPS = ['crop', 'sowingMonth', 'state', 'catchCrop', 'catchSowingMonth', 'tillage', 'nextCrop', 'planAhead'];
+const cgClone = v => (v === undefined ? null : JSON.parse(JSON.stringify(v)));
+
+// What applying the plan changes, season by season: [{ p, rows }] (only seasons with changes).
+function cgChanges(plans) {
+    return plans.map(p => ({ p, rows: p.rows.filter(r => r.changed) })).filter(c => c.rows.length);
+}
+
+// What the feed planner should use a field's crop for ('sale', 'silage'…), or
+// null to leave it as it is: the goal it was planned for decides.
+function cgFeedUse(p, r) {
+    const g = r.goal && p.goals.find(x => x.id === r.goal);
+    if (!g || !r.to) return null;
+    if (g.res === 'feed:STRAW') return 'straw';
+    if (g.res && g.res.startsWith('feed:')) return cgUseFor(r.to, g.res.slice(5));
+    return 'sale';
+}
+
+function cgSetFeedUse(feedPlan, field, p, r, keepSet) {
+    const key = fertPlanSoilKey(field, r.idx) + '::' + r.to;
+    const use = cgFeedUse(p, r);
+    if (use && use !== 'straw' && (!keepSet || !feedPlan.fieldUse[key])) feedPlan.fieldUse[key] = use;
+    // The straw of a cereal goes to the barns when the farm needs straw.
+    if (use === 'straw' || (cropStrawRate(r.to) !== null && p.goals.some(g => g.res === 'feed:STRAW'))) feedPlan.strawFields[key] = true;
+}
+
+// Writes the plan's changes into the farm (this season's crop, the next
+// season's crop, later steps) and the feed planner's uses, with a backup of the
+// fields and an undo for this season. Returns how many fields changed.
+function cgApply(farm, plans) {
+    const now = farm.currentSeason || 1;
+    const changes = cgChanges(plans);
+    if (!changes.length) return 0;
+    writeFieldsBackup(farm, JSON.parse(JSON.stringify(farm.fields || [])), 'generator');
+    const feedPlan = getFeedPlan(farm);
+    const undo = { at: new Date().toISOString(), season: now, fields: [], fieldUse: cgClone(feedPlan.fieldUse || {}), strawFields: cgClone(feedPlan.strawFields || {}) };
+    const seen = new Set();
+    changes.forEach((c, i) => c.rows.forEach(r => {
+        const field = farm.fields[r.idx];
+        if (!field) return;
+        if (!seen.has(r.idx)) {
+            seen.add(r.idx);
+            const before = {};
+            CG_UNDO_PROPS.forEach(k => { before[k] = cgClone(field[k]); });
+            undo.fields.push({ idx: r.idx, number: field.number, before });
+        }
+        if (c.p.offset === 0) {
+            applyRotationSlot(field, { crop: r.to, catchCrop: '', sowingMonth: r.sow || '', generated: true });
+            if (r.sow) field.sowingMonth = r.sow;
+        } else {
+            const plan = fieldPlanEntries(farm, field);
+            plan[c.p.offset] = { crop: r.to, sowingMonth: r.sow || '' };
+            writeFieldPlanEntries(field, plan, !!fieldRotationInfo(farm, field));
+        }
+        // The nearest season decides what the feed planner uses the field and crop for.
+        cgSetFeedUse(feedPlan, field, c.p, r, i > 0);
+    }));
+    const { tmr, ...rest } = feedPlan;
+    farm.feedPlan = { ...rest, tmrShares: tmr };
+    const s = getCropGenSettings(farm);
+    s.undo = undo;
+    s.manual = {};
+    s.locks = {};
+    return seen.size;
+}
+
+// The undo of the last apply, while it is still this season's (a new season
+// clears it: it would put last season's crops back).
+function cgUndoInfo(farm) {
+    const undo = farm && farm.cropGenerator && farm.cropGenerator.undo;
+    if (!undo || !Array.isArray(undo.fields)) return null;
+    if (undo.season != null && undo.season !== (farm.currentSeason || 1)) return null;
+    return undo;
+}
+
+// Puts the fields back as they were. Crops set by hand on the timeline since
+// then stay, a fallow year in place of a generator's crop before them.
+function cgUndo(farm) {
+    const undo = cgUndoInfo(farm);
+    if (!undo) return false;
+    undo.fields.forEach(u => {
+        const field = farm.fields[u.idx];
+        if (!field || String(field.number) !== String(u.number)) return;
+        const manual = fieldPlanEntries(farm, field).map(e => (e && e.manual ? e : null));
+        CG_UNDO_PROPS.forEach(k => {
+            if (u.before[k] === null) delete field[k];
+            else field[k] = cgClone(u.before[k]);
+        });
+        if (manual.some(Boolean)) {
+            const plan = fieldPlanEntries(farm, field);
+            manual.forEach((e, k) => { if (e) plan[k] = e; });
+            writeFieldPlanEntries(field, plan, !!fieldRotationInfo(farm, field));
+        }
+    });
+    const feedPlan = getFeedPlan(farm);
+    feedPlan.fieldUse = undo.fieldUse || {};
+    feedPlan.strawFields = undo.strawFields || {};
+    const { tmr, ...rest } = feedPlan;
+    farm.feedPlan = { ...rest, tmrShares: tmr };
+    delete farm.cropGenerator.undo;
+    return true;
 }

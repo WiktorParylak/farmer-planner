@@ -484,6 +484,7 @@ const TUTORIAL_CHAPTERS = [
             tutInfo('c13', () => tqa('#fields-body .weeds-toggle')),
             tutInfo('c10', ['#total-ha-sum', '#sown-ha-sum']),
             tutInfo('c15', '.sidebar-item--rotation'),
+            tutInfo('c21', '.sidebar-item--cropgenerator'),
             // The timeline: also a place to edit the plan, then back to the table.
             tutClick('c17', '#fields-view-switch button[data-view="timeline"]', () => getFieldsViewMode() === 'timeline'),
             tutInfo('c18', () => tq('#fields-timeline .timeline-bar.is-editable') || tq('#fields-timeline .timeline-table')),

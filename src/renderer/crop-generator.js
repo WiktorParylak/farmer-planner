@@ -23,13 +23,13 @@ function cgStepsHtml(s, subs) {
     }).join('')}</ol>`;
 }
 
-function cgActionBarHtml(s, info) {
+function cgActionBarHtml(s, info, changes) {
     const last = s.step === CG_STEPS.length - 1;
     const back = s.step > 0
         ? `<button type="button" class="btn btn--secondary cg-back" data-cg-go="${s.step - 1}"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i> ${escapeHtml(t('cgBack'))}</button>`
         : '';
     const next = last
-        ? `<button type="button" class="btn btn--primary btn--lg cg-next" data-cg-apply disabled>${escapeHtml(t('cgApplyPlan'))} <i class="fa-solid fa-check" aria-hidden="true"></i></button>`
+        ? `<button type="button" class="btn btn--primary btn--lg cg-next" data-cg-apply${changes ? '' : ' disabled'}>${escapeHtml(t('cgApplyPlan'))} <i class="fa-solid fa-check" aria-hidden="true"></i></button>`
         : `<button type="button" class="btn btn--primary btn--lg cg-next" data-cg-go="${s.step + 1}">${escapeHtml(t('cgNextTo').replace('{step}', cgStepLabel(s.step + 1)))} <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></button>`;
     return `<footer class="cg-actionbar">${back}<span class="cg-actionbar-info">${escapeHtml(info || '')}</span>${next}</footer>`;
 }
@@ -253,10 +253,12 @@ const cgOpenRows = new Set();
 // Fields the generator didn't plan: listed folded at the end.
 const CG_KEPT_REASONS = ['off', 'growing', 'hand', 'leaseEnd', 'outside', 'perennial'];
 
-// The proposal the view shows: the first season planned.
+// The proposal of the first season planned.
 function cgCurrentProposal(farm, s) {
-    return cgProposal(farm, s, cgSeasons(farm, s).first);
+    return cgPlan(farm, s)[0];
 }
+// Which season of a plan over several the proposal shows (0 = the first).
+let cgSeasonIdx = 0;
 
 function cgGoalLabel(g, s) {
     if (!g.custom) return cgResourceLabel(g.res);
@@ -317,7 +319,8 @@ function cgCropText(crop) {
     return crop ? translateCropName(crop) : t('cgFallow');
 }
 
-function cgFieldRowHtml(r, p, s, farm) {
+// readOnly: a later season of a plan over several — it follows from the first.
+function cgFieldRowHtml(r, p, s, farm, readOnly) {
     const open = cgOpenRows.has(r.key);
     const kept = CG_KEPT_REASONS.includes(r.reason);
     const warn = r.warnings[0];
@@ -328,8 +331,8 @@ function cgFieldRowHtml(r, p, s, farm) {
         : `<span class="cg-fwhy">${escapeHtml(cgWhyText(r, p, s, farm))}${r.nKg > 0 ? ` · <span class="cg-plus">${escapeHtml(t('cgWhyN').replace('{kg}', r.nKg).replace('{crop}', rcrCropName(r.nFrom)))}</span>` : ''}</span>`;
     const sow = `<span class="cg-fsow">${r.sow ? escapeHtml(cgMonthText(r.sow)) : '—'}</span>`;
     const mine = r.reason === 'locked' || r.reason === 'manual';
-    const lock = kept ? '' : `<button type="button" class="cg-icon-btn${mine ? ' is-locked' : ''}" data-cg-lock="${escapeHtml(r.key)}" data-cg-crop-to="${escapeHtml(r.to)}" aria-pressed="${mine}" aria-label="${escapeHtml(t(mine ? 'cgUnlock' : 'cgLock').replace('{field}', r.label))}" data-fp-tip="${escapeHtml(t(mine ? 'cgUnlock' : 'cgLock').replace('{field}', r.label))}"><i class="fa-solid ${mine ? 'fa-lock' : 'fa-lock-open'}" aria-hidden="true"></i></button>`;
-    const more = kept || !r.alts.length ? '' : `<button type="button" class="cg-icon-btn" data-cg-open="${escapeHtml(r.key)}" aria-expanded="${open}" aria-label="${escapeHtml(t('cgOtherCrops').replace('{field}', r.label))}"><i class="fa-solid ${open ? 'fa-chevron-up' : 'fa-chevron-down'}" aria-hidden="true"></i></button>`;
+    const lock = kept || readOnly ? '' : `<button type="button" class="cg-icon-btn${mine ? ' is-locked' : ''}" data-cg-lock="${escapeHtml(r.key)}" data-cg-crop-to="${escapeHtml(r.to)}" aria-pressed="${mine}" aria-label="${escapeHtml(t(mine ? 'cgUnlock' : 'cgLock').replace('{field}', r.label))}" data-fp-tip="${escapeHtml(t(mine ? 'cgUnlock' : 'cgLock').replace('{field}', r.label))}"><i class="fa-solid ${mine ? 'fa-lock' : 'fa-lock-open'}" aria-hidden="true"></i></button>`;
+    const more = kept || readOnly || !r.alts.length ? '' : `<button type="button" class="cg-icon-btn" data-cg-open="${escapeHtml(r.key)}" aria-expanded="${open}" aria-label="${escapeHtml(t('cgOtherCrops').replace('{field}', r.label))}"><i class="fa-solid ${open ? 'fa-chevron-up' : 'fa-chevron-down'}" aria-hidden="true"></i></button>`;
     const detail = open && r.alts.length ? `<div class="cg-fdetail">
         ${r.warnings.length > 1 ? `<div class="cg-why">${r.warnings.map(w => `<div><span class="cg-k">${escapeHtml(t('cgRotation'))}</span><span>${escapeHtml(w.text)}</span></div>`).join('')}</div>` : '<div></div>'}
         <div class="cg-alts"><span class="cg-k">${escapeHtml(t('cgInstead'))}</span>${r.alts.map(o => {
@@ -344,7 +347,7 @@ function cgFieldRowHtml(r, p, s, farm) {
     </div>`;
 }
 
-function cgFieldListHtml(p, s, farm) {
+function cgFieldListHtml(p, s, farm, readOnly) {
     const kept = p.rows.filter(r => CG_KEPT_REASONS.includes(r.reason));
     const planned = p.rows.filter(r => !CG_KEPT_REASONS.includes(r.reason));
     const groups = [];
@@ -363,15 +366,31 @@ function cgFieldListHtml(p, s, farm) {
         });
     }
     const head = (title, icon, rows) => `<h4 class="cg-fgroup"><i class="fa-solid ${icon}" aria-hidden="true"></i> ${escapeHtml(title)} <span>${escapeHtml(t('cgFieldsCount').replace('{n}', rows.length).replace('{ha}', cgHa(rows.reduce((n, r) => n + r.area, 0))))}</span></h4>`;
-    const body = groups.map(g => head(g.title, g.icon, g.rows) + g.rows.map(r => cgFieldRowHtml(r, p, s, farm)).join('')).join('');
+    const body = groups.map(g => head(g.title, g.icon, g.rows) + g.rows.map(r => cgFieldRowHtml(r, p, s, farm, readOnly)).join('')).join('');
     const why = [...new Set(kept.map(r => t('cgKept_' + r.reason)))].join(', ');
     const keptHtml = kept.length ? `<details class="cg-fkept"><summary>${escapeHtml(t('cgKeptTitle').replace('{n}', kept.length).replace('{ha}', cgHa(kept.reduce((n, r) => n + r.area, 0))))} <span class="cg-muted">(${escapeHtml(why)})</span></summary>
-        ${kept.map(r => cgFieldRowHtml(r, p, s, farm)).join('')}</details>` : '';
+        ${kept.map(r => cgFieldRowHtml(r, p, s, farm, true)).join('')}</details>` : '';
     const empty = planned.length ? '' : `<p class="cg-empty cg-fields-empty">${escapeHtml(t('cgNoFieldsPlanned'))}</p>`;
     return `<section class="cg-card cg-fields">${body}${empty}${keptHtml}</section>`;
 }
 
-function cgProposalHtml(farm, s, p) {
+// A plan over several seasons: field × season, and which season to look at.
+function cgSeasonsHtml(plans, idx) {
+    const cell = r => {
+        const kept = CG_KEPT_REASONS.includes(r.reason);
+        const tip = cgCropText(r.to) + (r.changed ? ' · ' + t('cgChangedTip') : '');
+        return `<td><span class="rotation-cell cg-scell${r.to ? '' : ' is-empty'}${kept ? ' is-kept' : ''}" style="--crop-color:${rotationCropColor(r.to)}" data-fp-tip="${escapeHtml(tip)}">${r.changed ? '<i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> ' : ''}${escapeHtml(cgCropText(r.to))}</span></td>`;
+    };
+    const rows = plans[0].rows.map(r0 => `<tr><th scope="row">${escapeHtml(r0.label)}</th>${plans.map(p => cell(p.rows.find(r => r.key === r0.key))).join('')}</tr>`).join('');
+    const seg = plans.map((p, i) => `<button type="button" class="view-tab${i === idx ? ' is-active' : ''}" data-cg-season="${i}" aria-pressed="${i === idx}">${escapeHtml(t('season') + ' ' + p.season)}</button>`).join('');
+    return `<section class="cg-card">
+        ${cgCardHead('fa-table-cells', t('cgSeasonsTitle'), escapeHtml(t('cgSeasonsHint')))}
+        <div class="cg-table-wrap"><table class="cg-table cg-seasons"><thead><tr><th>${escapeHtml(t('cgColField'))}</th>${plans.map(p => `<th>${escapeHtml(t('season') + ' ' + p.season)}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>
+        <div class="view-tabs cg-seg" role="group" aria-label="${escapeHtml(t('cgSeasonPick'))}">${seg}</div>
+    </section>`;
+}
+
+function cgProposalHtml(farm, s, p, plans) {
     const cover = cgCoverage(p);
     const done = cover.filter(c => c.left <= cgEnough(c.g)).length;
     const season = t('cgProposalSeason').replace('{season}', p.season);
@@ -398,10 +417,47 @@ function cgProposalHtml(farm, s, p) {
     const problems = p.problems.map(x => cgProblemText(x, p, s, farm));
     const alert = problems.length ? `<div class="cg-alert" role="status"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i><div><b>${escapeHtml(t('cgProblemsCount').replace('{n}', problems.length))}</b><ul>${problems.map(x => `<li>${escapeHtml(x)}</li>`).join('')}</ul></div></div>` : '';
     const seg = ['goal', 'crop'].map(v => `<button type="button" class="view-tab${cgGroupBy === v ? ' is-active' : ''}" data-cg-groupby="${v}" aria-pressed="${cgGroupBy === v}">${escapeHtml(t('cgGroupBy_' + v))}</button>`).join('');
-    return `${kpis}${coverCard}${alert}
+    const multi = plans && plans.length > 1;
+    const readOnly = multi && p !== plans[0];
+    const note = readOnly ? `<p class="cg-note"><i class="fa-solid fa-circle-info" aria-hidden="true"></i><span>${escapeHtml(t('cgLaterSeasonNote'))}</span></p>` : '';
+    return `${multi ? cgSeasonsHtml(plans, plans.indexOf(p)) : ''}${kpis}${coverCard}${alert}${note}
         <div class="cg-listbar"><h3 class="cg-card-title"><i class="fa-solid fa-map-location-dot" aria-hidden="true"></i> ${escapeHtml(t('cgFieldsTitle'))}</h3>
         <div class="view-tabs cg-seg" role="group" aria-label="${escapeHtml(t('cgGroupByLabel'))}">${seg}</div></div>
-        ${cgFieldListHtml(p, s, farm)}`;
+        ${cgFieldListHtml(p, s, farm, readOnly)}`;
+}
+
+// --- Step 4: apply ----------------------------------------------------------------------
+function cgUseText(use) {
+    if (!use) return '—';
+    if (use === 'straw') return t('cgUseStraw');
+    const key = 'feedUse_' + use;
+    return t(key) === key ? use : t(key);
+}
+
+function cgWhereText(p) {
+    if (p.offset === 0) return t('cgWhere_this');
+    if (p.offset === 1) return t('cgWhere_next');
+    return t('cgWhere_later');
+}
+
+function cgApplyHtml(farm, s, plans) {
+    const undo = cgUndoInfo(farm);
+    const undoHtml = undo ? `<div class="cg-undo" role="status"><i class="fa-solid fa-rotate-left" aria-hidden="true"></i>
+        <span>${escapeHtml(t('cgAppliedAt').replace('{date}', new Date(undo.at).toLocaleString(FIN_LOCALE())).replace('{n}', undo.fields.length))}</span>
+        <button type="button" class="btn btn--sm btn--secondary" data-cg-undo>${escapeHtml(t('cgUndo'))}</button></div>` : '';
+    const changes = cgChanges(plans);
+    if (!changes.length) return `${undoHtml}<section class="cg-card"><p class="cg-empty">${escapeHtml(t('cgNoChanges'))}</p></section>`;
+    const sections = changes.map(c => `<section class="cg-card">
+        ${cgCardHead('fa-list-check', t('cgApplySeason').replace('{season}', c.p.season).replace('{n}', c.rows.length), escapeHtml(cgWhereText(c.p)))}
+        <div class="cg-table-wrap"><table class="cg-table cg-diff">
+            <thead><tr><th>${escapeHtml(t('cgColField'))}</th><th class="num">ha</th><th>${escapeHtml(t('cgColNow'))}</th><th><span class="cg-sr-only">→</span></th><th>${escapeHtml(t('cgColAfter'))}</th><th>${escapeHtml(t('cgColFeedUse'))}</th></tr></thead>
+            <tbody>${c.rows.map(r => `<tr><td><b>${escapeHtml(r.label)}</b></td><td class="num">${cgNum(r.area, 1)}</td>
+                <td class="cg-muted">${r.planned ? escapeHtml(translateCropName(r.planned)) : '—'}</td><td><i class="fa-solid fa-arrow-right" aria-hidden="true"></i></td>
+                <td><b>${escapeHtml(cgCropText(r.to))}</b>${r.sow ? ` <span class="cg-muted">· ${escapeHtml(cgMonthText(r.sow))}</span>` : ''}</td>
+                <td>${escapeHtml(cgUseText(cgFeedUse(c.p, r)))}</td></tr>`).join('')}</tbody>
+        </table></div>
+    </section>`).join('');
+    return `${undoHtml}<p class="cg-note"><i class="fa-solid fa-shield-halved" aria-hidden="true"></i><span>${escapeHtml(t('cgApplyNote'))}</span></p>${sections}`;
 }
 
 // --- The view -------------------------------------------------------------------------
@@ -414,28 +470,31 @@ function renderCropGeneratorPanel(titleEl, bodyEl) {
     const land = cgLand(farm, s, fields);
     const needs = cgFarmNeeds(farm, s);
     const goals = cgActiveGoalCount(farm, s, needs);
-    const p = s.step >= 2 ? cgCurrentProposal(farm, s) : null;
+    const plans = s.step >= 2 ? cgPlan(farm, s) : null;
+    if (plans && !(cgSeasonIdx < plans.length)) cgSeasonIdx = 0;
+    const p = plans ? plans[cgSeasonIdx] : null;
+    const changed = plans ? new Set(cgChanges(plans).flatMap(c => c.rows.map(r => r.key))).size : 0;
     const subs = [
         t('cgStepSubSettings').replace('{ha}', cgHa(land.limitHa)),
         t('cgStepSubGoals').replace('{n}', goals),
-        p ? t('cgStepSubProposal').replace('{n}', p.rows.filter(r => !CG_KEPT_REASONS.includes(r.reason)).length).replace('{w}', p.problems.length) : '',
-        ''
+        plans ? t('cgStepSubProposal').replace('{n}', plans[0].rows.filter(r => !CG_KEPT_REASONS.includes(r.reason)).length).replace('{w}', plans.reduce((n, x) => n + x.problems.length, 0)) : '',
+        plans ? t('cgStepSubApply').replace('{n}', changed) : ''
     ];
     let page = '', info = subs[s.step];
     if (s.step === 0) page = cgSettingsHtml(farm, s);
     else if (s.step === 1) page = cgGoalsHtml(farm, s, needs);
     else if (s.step === 2) {
-        page = cgProposalHtml(farm, s, p);
+        page = cgProposalHtml(farm, s, p, plans);
         const cover = cgCoverage(p);
         info = t('cgProposalInfo').replace('{used}', cgNum(p.usedHa, 1)).replace('{ha}', cgHa(p.limitHa))
             .replace('{done}', cover.filter(c => c.left <= cgEnough(c.g)).length).replace('{all}', cover.length);
     }
-    else page = `<p class="hub-panel-note">${escapeHtml(t('cgSoon'))}</p>`;
+    else page = cgApplyHtml(farm, s, plans);
     bodyEl.innerHTML = `<div class="cg-view">
         <p class="cg-lead">${escapeHtml(t('cgLead'))}</p>
         ${cgStepsHtml(s, subs)}
         <div class="cg-page" data-cg-page="${CG_STEPS[s.step]}">${page}</div>
-        ${cgActionBarHtml(s, info)}
+        ${cgActionBarHtml(s, info, changed)}
     </div>`;
 }
 
@@ -462,6 +521,38 @@ function cgGoToStep(step) {
     if (current) current.focus();
 }
 
+// "Apply in the plan": made again on the farm as saved now (a sync may have
+// come in meanwhile), written, and the plan views drawn again.
+function cgApplyNow() {
+    const shown = getCurrentFarm();
+    const farm = shown && reloadFarm(shown.id);
+    if (!farm) return;
+    const n = cgApply(farm, cgPlan(farm, getCropGenSettings(farm)));
+    if (!n) return;
+    saveFarmData(farm);
+    renderSeasonView();
+    openHubPanel('cropgenerator');
+    showAutoSyncToast(t('cgAppliedToast').replace('{n}', n), 3000);
+}
+
+async function cgUndoNow() {
+    const shown = getCurrentFarm();
+    const undo = cgUndoInfo(shown);
+    if (!undo) return;
+    const ok = await showConfirm({
+        title: t('cgUndoTitle'),
+        body: t('cgUndoBody').replace('{n}', undo.fields.length).replace('{date}', new Date(undo.at).toLocaleString(FIN_LOCALE())),
+        confirmText: t('cgUndo'), icon: 'fa-rotate-left'
+    });
+    if (ok !== true) return;
+    const farm = reloadFarm(shown.id);
+    if (!farm || !cgUndo(farm)) return;
+    saveFarmData(farm);
+    renderSeasonView();
+    openHubPanel('cropgenerator');
+    showAutoSyncToast(t('cgUndoneToast'), 2500);
+}
+
 // A change to the settings: saved, and the view drawn again where it was.
 function cgChanged(farm) {
     saveFarmData(farm);
@@ -485,6 +576,9 @@ function cgChanged(farm) {
         const c = ctx();
         if (!c) return;
         const { farm, s } = c;
+        if (d.cgSeason !== undefined) { cgSeasonIdx = parseInt(d.cgSeason, 10) || 0; return rerenderKeepingFocus(() => openHubPanel('cropgenerator')); }
+        if (d.cgApply !== undefined) return cgApplyNow();
+        if (d.cgUndo !== undefined) return cgUndoNow();
         if (d.cgGroupby) { cgGroupBy = d.cgGroupby; return rerenderKeepingFocus(() => openHubPanel('cropgenerator')); }
         if (d.cgOpen) {
             if (cgOpenRows.has(d.cgOpen)) cgOpenRows.delete(d.cgOpen); else cgOpenRows.add(d.cgOpen);

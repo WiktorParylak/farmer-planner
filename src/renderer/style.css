@@ -15194,3 +15194,15 @@ details[open] > summary:not(:has([class*="chevron"]))::before {
   .cg-kpi-val { font-size: var(--fs-4xl); }
 }
 .cg-plus { color: var(--color-primary-dark); font-weight: 600; }
+
+/* Crop generator: season by season, and step 4 */
+.cg-seasons th[scope="row"] { font-family: var(--font-display); font-size: var(--fs-lg); font-weight: 800; white-space: nowrap; }
+.cg-seasons td { padding: 4px 6px; }
+.cg-scell { max-width: 150px; }
+.cg-scell.is-kept { opacity: 0.6; }
+.cg-scell i { font-size: 0.85em; }
+.cg-diff td:first-child, .cg-diff th:first-child { width: auto; white-space: nowrap; }
+.cg-diff td:nth-child(4) { width: 24px; color: var(--color-ink-faint); }
+.cg-undo { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 14px; border: 1px solid var(--color-primary); border-radius: var(--radius-medium); background-color: var(--color-surface-soft); font-size: var(--fs-sm); }
+.cg-undo > i { color: var(--color-primary); }
+.cg-undo > span { flex: 1; min-width: 200px; }

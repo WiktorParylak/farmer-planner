@@ -435,3 +435,140 @@ test('crop generator: without RCR the generator works the same, with no mod warn
     assert.ok(p.rows.every(r => r.warnings.every(w => !w.text.includes('Realistic Crop Rotation')) && !r.nKg));
     assert.deepStrictEqual(cgCropsWithoutRcr(s), []);
 });
+
+// ---------- several seasons ----------
+
+test('crop generator: a plan over several seasons builds each on the ones before — no cereal after cereal with RCR', async () => {
+    const { farm, s } = await cgNextSeason();
+    s.period = 'multi';
+    s.seasons = 3;
+    const plans = cgPlan(farm, s);
+    assert.strictEqual(plans.length, 3);
+    plans.forEach((p, k) => assert.strictEqual(p.season, plans[0].season + k));
+    const cereal = c => {
+        const d = RCR_DATA && RCR_DATA.config && RCR_DATA.config.crops[cgRcrToken(c)];
+        return !!d && d.family === 'CEREAL';
+    };
+    const picked = ['need', 'margin'];
+    plans.forEach((p, k) => p.rows.filter(r => picked.includes(r.reason) && cereal(r.to) && !r.warnings.length).forEach(r => {
+        const prev = k ? plans[k - 1].rows.find(x => x.key === r.key).to : '';
+        if (k) assert.ok(!cereal(prev) || !p.rows.find(x => x.key === r.key).warnings.length, `field ${r.label}, season ${p.season}: ${prev} then ${r.to}`);
+    }));
+    plans.slice(1).forEach(p => p.rows.filter(r => r.changed).forEach(r => assert.ok(!r.warnings.some(w => w.level === 'red'), `field ${r.label}, season ${p.season}: ${r.to}`)));
+    // Goals count from zero stock after the first season.
+    plans.slice(1).forEach(p => assert.ok(p.goals.every(g => !g.stock), 'no stock in season ' + p.season));
+});
+
+test('crop generator: a field planned by hand stays as it is, season by season', async () => {
+    const { farm, s } = await cgNextSeason();
+    s.period = 'multi';
+    s.seasons = 3;
+    const f = farm.fields[0];
+    delete f.rotation;
+    f.nextCrop = { crop: 'Barley', sowingMonth: 'SEPTEMBER', manual: true };
+    f.planAhead = [{ step: 2, crop: '', sowingMonth: '', manual: true }, { step: 3, crop: 'Canola', sowingMonth: 'AUGUST', manual: true }];
+    // Wheat this season, off next summer: barley and the fallow year go in next
+    // season, canola the one after — as on the timeline.
+    const plans = cgPlan(farm, s);
+    const rows = plans.map(p => p.rows.find(r => r.idx === 0));
+    assert.deepStrictEqual(rows.map(r => [r.reason, r.to, r.changed]), [['hand', 'Barley', false], ['hand', 'Canola', false], ['hand', '', false]]);
+    plans.forEach((p, k) => assert.strictEqual(rows[k].to, cgHandPlanCrop(farm, f, p.season)));
+});
+
+test('crop generator: a leased field gets nothing after its lease, a field bought at the end goes on', async () => {
+    const farm = await freshFarm();
+    const s = getCropGenSettings(farm);
+    s.period = 'multi';
+    s.seasons = 3;
+    const plans = cgPlan(farm, s);
+    plans.forEach(p => {
+        const seven = p.rows.find(r => r.number === '7');
+        if (p.season > 3) assert.deepStrictEqual([seven.reason, seven.to], ['leaseEnd', ''], 'season ' + p.season);
+        else assert.notStrictEqual(seven.reason, 'leaseEnd', 'season ' + p.season);
+        assert.notStrictEqual(p.rows.find(r => r.number === '8').reason, 'leaseEnd');
+    });
+});
+
+// ---------- apply and undo ----------
+
+test('crop generator: applying writes next season\'s crops and the feed planner, undo puts them back', async () => {
+    const { farm, s } = await cgNextSeason();
+    saveFarmData(farm);
+    const plans = cgPlan(farm, s);
+    const changes = cgChanges(plans)[0].rows;
+    assert.ok(changes.length, 'the dev farm has changes to make');
+    const before = JSON.stringify(farm.fields.map(f => [f.nextCrop || null, f.planAhead || null]));
+    const n = cgApply(farm, plans);
+    assert.strictEqual(n, new Set(changes.map(r => r.idx)).size);
+    changes.forEach(r => assert.strictEqual((farm.fields[r.idx].nextCrop || {}).crop, r.to, 'field ' + r.label));
+    assert.ok(changes.every(r => !(farm.fields[r.idx].nextCrop || {}).manual), 'written as the generator\'s, not by hand');
+    const need = changes.find(r => r.reason === 'need' && cgFeedUse(plans[0], r) && cgFeedUse(plans[0], r) !== 'straw');
+    if (need) assert.strictEqual(getFeedPlan(farm).fieldUse[fertPlanSoilKey(farm.fields[need.idx], need.idx) + '::' + need.to], cgFeedUse(plans[0], need));
+    assert.ok(cgUndoInfo(farm));
+    assert.strictEqual(cgChanges(cgPlan(farm, getCropGenSettings(farm))).length, 0, 'after applying, the plan matches');
+    assert.ok(cgUndo(farm));
+    assert.strictEqual(JSON.stringify(farm.fields.map(f => [f.nextCrop || null, f.planAhead || null])), before);
+    assert.strictEqual(cgUndoInfo(farm), null);
+});
+
+test('crop generator: several seasons go to the next crop and the steps after it', async () => {
+    const { farm, s } = await cgNextSeason();
+    s.period = 'multi';
+    s.seasons = 3;
+    const plans = cgPlan(farm, s);
+    const later = cgChanges(plans).filter(c => c.p.offset >= 2);
+    assert.ok(later.length, 'changes after next season');
+    cgApply(farm, plans);
+    later.forEach(c => c.rows.forEach(r => {
+        const e = fieldPlanEntries(farm, farm.fields[r.idx])[c.p.offset];
+        assert.ok(e && cropOrderKey(e.crop) === cropOrderKey(r.to), `field ${r.label} step ${c.p.offset}`);
+    }));
+});
+
+test('crop generator: undo keeps the crops set by hand since, a fallow year in place of its crop before them', async () => {
+    const farm = await freshFarm();
+    const f = farm.fields[0];
+    delete f.rotation;
+    getCropGenSettings(farm).undo = { at: new Date().toISOString(), season: farm.currentSeason, fields: [{ idx: 0, number: f.number, before: { nextCrop: null, planAhead: null } }] };
+    f.nextCrop = { crop: 'Barley', sowingMonth: 'OCTOBER' };
+    f.planAhead = [{ step: 2, crop: 'Canola', sowingMonth: 'AUGUST', manual: true }];
+    assert.ok(cgUndo(farm));
+    assert.strictEqual(f.planAhead && f.planAhead[0].crop, 'Canola', 'the crop set by hand stays');
+    assert.strictEqual(f.nextCrop && f.nextCrop.crop, '', 'the generator\'s crop before it is gone, a fallow year holds its place');
+});
+
+test('crop generator: its undo ends with its season', async () => {
+    const farm = await freshFarm();
+    getCropGenSettings(farm).undo = { at: new Date().toISOString(), season: farm.currentSeason, fields: [] };
+    saveFarmData(farm);
+    assert.ok(cgUndoInfo(getCurrentFarm()), 'offered in its season');
+    const done = runNewSeason();
+    await answerDialog('confirm');
+    await answerDialog('confirm');
+    await done;
+    const now = getCurrentFarm();
+    assert.strictEqual(cgUndoInfo(now), null, 'not after a new season');
+    assert.ok(!now.cropGenerator.undo, 'and gone from the farm');
+    getCropGenSettings(now).undo = { at: new Date().toISOString(), season: now.currentSeason - 1, fields: [] };
+    assert.strictEqual(cgUndoInfo(now), null, 'one left from an older season is not offered');
+});
+
+test('crop generator: "Apply in the plan" on the last step, then undo', async () => {
+    const farm = await freshFarm();
+    getCropGenSettings(farm).period = 'next';
+    saveFarmData(farm);
+    await cgOpen('apply');
+    assert.ok(document.querySelector('.cg-diff tbody tr'), 'the changes are listed');
+    const apply = document.querySelector('[data-cg-apply]');
+    assert.ok(!apply.disabled);
+    apply.click();
+    await wait(60);
+    assert.ok(cgUndoInfo(getCurrentFarm()), 'applied');
+    assert.ok(document.querySelector('[data-cg-apply]').disabled, 'nothing left to apply');
+    assert.ok(document.querySelector('.cg-undo'));
+    document.querySelector('[data-cg-undo]').click();
+    await answerDialog('confirm');
+    await wait(60);
+    assert.strictEqual(cgUndoInfo(getCurrentFarm()), null, 'undone');
+    assert.ok(document.querySelector('.cg-diff tbody tr'), 'the changes are there to apply again');
+});
