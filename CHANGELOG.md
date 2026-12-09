@@ -4,6 +4,9 @@ All notable changes to Farmer Planner. Installers for every version are on the [
 
 ## 0.11.6 — unreleased
 
+**Changed**
+- **The crop generator is being rebuilt from scratch**: it has its own item in the sidebar, under *Crop rotation*, and leads you through four steps — *Settings*, *Goals*, *Proposal* and *Apply* — with the steps on top and *Back* / *Next* at the bottom. The *Generator* tab of the crop rotation view is gone, and settings of the old generator are reset.
+
 **Fixed**
 - **Mod manager: deleting failed with "Failed to create FileOperation instance"**: removing a library together with its folder, deleting a mod, and moving, zipping, unzipping or updating mods (anything that sends a file to the Recycle Bin) failed on Windows. The Recycle Bin now works.
 

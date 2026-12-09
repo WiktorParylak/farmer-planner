@@ -4,6 +4,9 @@ Polska wersja listy zmian, pokazywana w aplikacji w oknie „Co nowego”. Wersj
 
 ## 0.11.6 — unreleased
 
+**Zmiany**
+- **Generator upraw budowany od nowa**: ma własną pozycję w pasku bocznym, pod *Płodozmianem*, i prowadzi przez cztery kroki — *Ustawienia*, *Cele*, *Propozycja* i *Zastosuj* — z krokami u góry i przyciskami *Wstecz* / *Dalej* na dole. Zakładka *Generator* w widoku płodozmianu zniknęła, a ustawienia starego generatora są kasowane.
+
 **Poprawki**
 - **Menedżer modów: usuwanie kończyło się błędem „Failed to create FileOperation instance”**: usunięcie biblioteki razem z folderem, usunięcie moda oraz przenoszenie, pakowanie, rozpakowywanie i aktualizacja modów (wszystko, co przenosi plik do Kosza) nie działały w Windowsie. Kosz znów działa.
 

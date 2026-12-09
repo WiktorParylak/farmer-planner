@@ -2520,6 +2520,8 @@ window.openHubPanel = function (type) {
         renderSeasonSummaryPanel(titleEl, bodyEl);
     } else if (type === 'rotation') {
         renderRotationPanel(titleEl, bodyEl);
+    } else if (type === 'cropgenerator') {
+        renderCropGeneratorPanel(titleEl, bodyEl);
     } else if (type === 'feedplan') {
         renderFeedPlanPanel(titleEl, bodyEl, modalEl);
     } else if (type === 'breednorms') {
