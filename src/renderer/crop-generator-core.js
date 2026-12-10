@@ -241,7 +241,7 @@ function cgRateFor(crop, res, plan) {
     const use = cgUseFor(crop, id);
     if (!use) return null;
     const rate = getCropYieldRate(crop) || 0;
-    if ((feedCropUses(crop) || {})[use] === 'ROUGHAGE') return rate * cutsPerYear(crop, plan);
+    if ((feedCropUses(crop) || {})[use] === 'ROUGHAGE') return rate * cutsPerYear(crop);
     if (use === 'silage') return FEED_SILAGE_OWN_YIELD.includes(crop) ? rate : plan.chaffYield;
     return rate;
 }
@@ -513,7 +513,9 @@ function cgProposal(farm, s, season, before) {
             let run = 0, i = offset - 1;
             for (; i >= 1 && cropOrderKey(cropAt(i)) === cropOrderKey(prevCrop); i--) run++;
             if (i === 0 && cropOrderKey(cropAt(0)) === cropOrderKey(prevCrop)) run += grasslandSeasonCount(f, history, now);
-            if (run < grassLimit) { status = 'perennial'; keep = prevCrop; }
+            // Marked to plough up this season (grassland window): it doesn't carry on.
+            const ploughed = i === 0 && f.grass && f.grass.plough && cropOrderKey(f.grass.crop) === cropOrderKey(prevCrop);
+            if (run < grassLimit && !ploughed) { status = 'perennial'; keep = prevCrop; }
         }
         return { ...x, state, f, info, cropAt, current: current || '', status, keep: keep || '' };
     });

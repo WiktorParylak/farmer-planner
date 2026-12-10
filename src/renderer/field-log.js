@@ -121,54 +121,6 @@ function fieldLogArea(farm, g) {
     return area > 0 ? area : null;
 }
 
-// What the log just found ticks off in the cut plan. A row of several game
-// fields counts once all of them show it this month.
-// - Mowing: this month's planned cut if there is one not done, else the
-//   earliest not done; with every cut done (or no plan) a new cut is added,
-//   made in this month.
-// - Fertilizer or manure, lime, rolling: the next cut not made yet (the checks
-//   of a cut are the work before it), once.
-// Ticked by the game = cut.game[key]; an unticked check stays so, as only new
-// work ticks. Returns the rows it changed.
-const CUT_LOG_CHECKS = { fertilized: ['fertilize', 'manure'], limed: ['lime'], rolled: ['roll'] };
-function tickCutsFromLog(farm, log, found, stamp) {
-    const sameCrop = (a, b) => cropOrderKey(a || '') === cropOrderKey(b || '');
-    const month = String(stamp.m || '').toUpperCase();
-    const allThisMonth = (ids, types, crop) => ids.every(id => log.events.some(e => types.includes(e.type) && e.id === id
-        && e.y === stamp.y && e.m === stamp.m && (!crop || sameCrop(e.crop, crop))));
-    const mark = (cut, key) => { cut[key] = true; cut.game = { ...(cut.game || {}), [key]: true }; };
-    return (farm.fields || []).filter(field => {
-        if (!field.crop || !isCutCrop(field.crop)) return false;
-        const ids = gameFieldIds(field);
-        const hit = found.filter(x => ids.includes(x.id));
-        if (!hit.length) return false;
-        if (!Array.isArray(field.cuts)) field.cuts = [];
-        let changed = false;
-        if (hit.some(x => x.type === 'mow' && sameCrop(x.crop, field.crop)) && allThisMonth(ids, ['mow'], field.crop)) {
-            const undone = field.cuts.filter(c => !c.harvested);
-            let cut = undone.find(c => String(c.month || '').toUpperCase() === month) || undone[0];
-            if (!cut) {
-                const last = field.cuts[field.cuts.length - 1];
-                cut = { month, use: last ? last.use : defaultCutUse(farm), harvested: false, fertilized: false, limed: false, rolled: false };
-                field.cuts.push(cut);
-            }
-            mark(cut, 'harvested');
-            changed = true;
-        }
-        Object.entries(CUT_LOG_CHECKS).forEach(([key, types]) => {
-            if (!hit.some(x => types.includes(x.type)) || !allThisMonth(ids, types)) return;
-            const next = field.cuts.find(c => !c.harvested);
-            if (!next || next[key]) return;
-            mark(next, key);
-            // Linked to the field like the checks in the Cuts window.
-            if (key === 'limed') applyLiming(field, farm.currentSeason || 1);
-            if (key === 'rolled') { field.rolling = true; field.rollingDone = true; }
-            changed = true;
-        });
-        return changed;
-    });
-}
-
 // Called on every read of the save. Returns true when the log gained something
 // the planner should show.
 function recordFieldLog(farm, gameData) {
@@ -226,10 +178,10 @@ function recordFieldLog(farm, gameData) {
             || JSON.stringify(log.fields) !== JSON.stringify(fields);
         if (!moved) return false;
         saveFieldLog(farm, { ...log, savePath: farm.saveGamePath, day, daysPerPeriod: dpp, year, fields });
-        const ticked = found.length ? tickCutsFromLog(farm, log, found, stamp) : [];
+        const ticked = found.length ? grassApplyGameEvents(farm, log, found, stamp) : [];
         if (ticked.length) {
             saveFarmData(farm, { touch: false });
-            showAutoSyncToast(t('cutTickedFromGame').replace('{list}', ticked.map(f => f.number).join(', ')), 5000);
+            showAutoSyncToast(t('grassFromGameToast').replace('{list}', ticked.map(f => f.number).join(', ')), 5000);
         }
         return added > 0 || due || rolledBack;
     } catch (e) {
@@ -296,8 +248,9 @@ function seasonSummaryRows(events) {
 function seasonSummaryPlannedCuts(farm) {
     const out = {};
     (farm.fields || []).forEach(f => {
-        if (!f.crop || !isCutCrop(f.crop) || !Array.isArray(f.cuts) || !f.cuts.length) return;
-        out[f.crop] = (out[f.crop] || 0) + f.cuts.length * Math.max(1, gameFieldIds(f).length);
+        if (!f.crop || !isCutCrop(f.crop)) return;
+        const n = grassFieldSchedule(farm, f, null).length;
+        if (n) out[f.crop] = (out[f.crop] || 0) + n * Math.max(1, gameFieldIds(f).length);
     });
     return out;
 }

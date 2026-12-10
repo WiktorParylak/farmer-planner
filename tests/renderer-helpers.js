@@ -44,7 +44,7 @@ window.FT = (() => {
         return {
             number: '1', area: '5.00', crop: 'Wheat', sowingMonth: 'OCTOBER', state: 'To Plant', tillage: null,
             rolling: false, catchCrop: '', catchSowingMonth: '', limeAppliedSeason: null, limePh: null,
-            cuts: [], manure: false, fertilizer: false, ...extra
+            manure: false, fertilizer: false, ...extra
         };
     }
 

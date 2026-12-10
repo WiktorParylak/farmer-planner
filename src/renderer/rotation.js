@@ -207,7 +207,8 @@ function rotationHarvestMonth(field) {
 // its crop and stays sown. afterMonth: when the crop before it comes off.
 function applyRotationSlot(field, slot, afterMonth) {
     const crop = slot.crop || '';
-    const carriesOn = crop && isPerennialCrop(crop) && cropOrderKey(field.crop) === cropOrderKey(crop);
+    const ploughed = field.grass && field.grass.plough && cropOrderKey(field.grass.crop) === cropOrderKey(field.crop);
+    const carriesOn = crop && isPerennialCrop(crop) && cropOrderKey(field.crop) === cropOrderKey(crop) && !ploughed;
     if (!carriesOn) {
         if (cropOrderKey(field.crop) !== cropOrderKey(crop)) field.tillage = null;
         field.crop = crop;

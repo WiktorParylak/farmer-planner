@@ -115,11 +115,12 @@ function meadowLiveState(field, byId) {
     const growing = games.some(g => st.firstRegrowthState != null && st.minHarvest != null
         && g.growthState >= st.firstRegrowthState && g.growthState < st.minHarvest);
     if (!growing) return st.minHarvest != null && games.every(g => g.growthState >= st.minHarvest) ? { kind: 'ready' } : null;
-    // Ready again: the crop file's regrowth from the last cut made (this month if none is ticked).
-    const a = cropFileRead(field.crop);
-    const lastCut = (field.cuts || []).filter(c => c.harvested && c.month).pop();
-    const from = String((lastCut && lastCut.month) || getFarmCurrentMonth(getCurrentFarm()) || '').toUpperCase();
-    return { kind: 'regrowing', month: a && a.regrowAfter && from ? a.regrowAfter[from] || null : null };
+    // Ready again: the crop's regrowth from the last cut made (this month if none is).
+    const farm = getCurrentFarm();
+    const made = grassFieldSchedule(farm, field, null).filter(c => c.done);
+    const from = String((made.length && made[made.length - 1].month) || getFarmCurrentMonth(farm) || '').toUpperCase();
+    const regrow = grasslandInfo(field.crop).regrowAfter;
+    return { kind: 'regrowing', month: from ? regrow[from] || null : null };
 }
 
 // The meadow's state as words (Today, the cuts window), '' when there is none to tell.
@@ -144,22 +145,21 @@ function todayGrowsPlannedCrop(field, byId) {
 }
 
 // { key, fields: [{ idx, field, extra }] } groups for the current season.
-// Grassland work between cuts, for the next cut not made yet (what the Cuts
-// window asks for it): fertilizer once a cut is made this month or the one
-// before, rolling before the first cut of the season, from its month back.
-function todayCutWork(farm, field, idx, month) {
-    const cuts = Array.isArray(field.cuts) ? field.cuts : [];
-    const nextIdx = cuts.findIndex(c => !c.harvested);
-    if (nextIdx < 0) return {};
-    const next = cuts[nextIdx];
-    const need = cutChecksNeeded(farm, field, idx, nextIdx);
+// Grassland work for the next cut (what the grassland window asks for it):
+// fertilizer once a cut is made this month or the one before, rolling before
+// the first cut of the season, from its month back.
+function todayCutWork(farm, field, idx, month, schedule) {
+    const next = schedule.find(c => !c.done);
+    if (!next) return {};
+    const need = grassPrepNeeded(farm, field, idx);
     const m = ALL_MONTHS.indexOf(month);
     const out = {};
-    const lastDone = cuts.slice(0, nextIdx).reverse().find(c => c.harvested);
-    const ago = lastDone ? (m - ALL_MONTHS.indexOf(String(lastDone.month || '').toUpperCase()) + 12) % 12 : null;
-    if (need.fertilized && !next.fertilized && ago !== null && ago <= 1) out.work = t('cutFertilizeNow');
-    const before = (ALL_MONTHS.indexOf(String(next.month || '').toUpperCase()) - m + 12) % 12;
-    if (!lastDone && need.rolled && !next.rolled && before <= 1) out.roll = t('work_roll');
+    const made = schedule.filter(c => c.done);
+    const lastDone = made[made.length - 1];
+    const ago = lastDone ? (m - ALL_MONTHS.indexOf(lastDone.month) + 12) % 12 : null;
+    if (need.fert && !next.prep.fert && ago !== null && ago <= 1) out.work = t('grassFertilizeNow');
+    const before = (ALL_MONTHS.indexOf(next.month) - m + 12) % 12;
+    if (!lastDone && need.roll && !next.prep.roll && before <= 1) out.roll = t('work_roll');
     return out;
 }
 
@@ -180,12 +180,13 @@ function todayFieldGroups(farm) {
         if (!planted && sow === month) tasks.sow = t('work_sow');
         else if (isSowingOverdue(field, month)) tasks.late = t('work_sow');
         if (planted && !cut && sow && cal[sow] && fieldInHarvestWindow(field, month) && todayGrowsPlannedCrop(field, saveById)) tasks.harvest = todayHarvestText(field, saveById);
-        if (isCutCrop(field.crop) && fieldCutDue(field, month) && !todayMownLive(field, saveById)) {
+        const schedule = isCutCrop(field.crop) ? grassFieldSchedule(farm, field, month) : null;
+        if (schedule && grassCutDue(farm, field, month, schedule) && !todayMownLive(field, saveById)) {
             // Nothing to mow while it grows back; under way, how far it got.
             const meadow = meadowLiveState(field, saveById);
-            if (!meadow || meadow.kind !== 'regrowing') tasks.mow = meadow && meadow.kind === 'mowing' ? meadowLiveText(meadow) : t('cutDueNow');
+            if (!meadow || meadow.kind !== 'regrowing') tasks.mow = meadow && meadow.kind === 'mowing' ? meadowLiveText(meadow) : t('grassCutDueNow');
         }
-        if (isCutCrop(field.crop)) Object.assign(tasks, todayCutWork(farm, field, idx, month));
+        if (schedule) Object.assign(tasks, todayCutWork(farm, field, idx, month, schedule));
         if (planted && !cut && fieldHarvestState(field, ctx.month, ctx.saveById, ctx.yearPassed) === 'harvested' && !fieldCatchStillOn(field, ctx.month, ctx.saveById)) tasks.finish = t('today_finish');
         // Weeds on an unsown field belong to what grows there now, not the planned crop.
         if (planted && field.weeds === 'needed') tasks.weeds = t('work_weeds');
@@ -416,8 +417,9 @@ function todayFieldChipHtml(item, farm, group) {
     const parts = [t('todayField').replace('{n}', num) + (name ? ' · ' + name : ''), translateCropName(f.crop)];
     if (item.extra) parts.push(item.extra);
     const text = escapeHtml(parts.join(' · '));
-    // A job opens the field on its work list, the rest on its crop.
-    const tab = ['work', 'weeds', 'roll'].includes(group) ? 'work' : 'crop';
+    // A job opens the field on its work list, the rest on its crop; grassland work the grassland window.
+    const tab = isCutCrop(f.crop) && ['mow', 'work', 'roll'].includes(group) ? 'grass'
+        : ['work', 'weeds', 'roll'].includes(group) ? 'work' : 'crop';
     return `<button type="button" class="today-chip today-field" data-idx="${item.idx}" data-tab="${tab}" title="${text}">
         <span class="today-chip-main">${text}</span>
         ${area ? `<span class="today-chip-ha">${area.toFixed(2)} ha</span>` : ''}
@@ -567,6 +569,7 @@ function renderTodayPanel() {
         }
         if (e.target.closest('.today-new-season')) { runNewSeason(); return; }
         const field = e.target.closest('.today-field');
+        if (field && field.dataset.tab === 'grass') { openGrassModal(parseInt(field.dataset.idx, 10)); return; }
         if (field) { openFieldModal(parseInt(field.dataset.idx, 10), field.dataset.tab); return; }
         const view = e.target.closest('.today-view');
         if (view) showPlannerView(view.dataset.view);

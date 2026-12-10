@@ -8001,20 +8001,7 @@ button.table-chip-toggle:hover {
   }
 }
 
-/* Cuts (Pokosy) timeline — sowing -> cut 1 -> cut 2 -> add cut. */
-.cuts-modal .modal-content.cuts-content {
-  max-width: min(1100px, 94vw);
-  width: min(1100px, 94vw);
-  align-items: stretch;
-  text-align: left;
-  gap: 14px;
-}
-
-.cuts-content h3 {
-  text-align: center;
-}
-
-.cuts-intro {
+.modal-intro {
   margin: 0;
   font-size: var(--fs-base);
   color: var(--color-ink-soft);
@@ -8069,201 +8056,8 @@ button.table-chip-toggle:hover {
   color: var(--color-primary-dark);
 }
 
-/* How the meadow stands in the game now (Farmer Planner Link). */
-.cuts-live {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  margin: 0;
-  font-size: var(--fs-sm);
-  font-weight: 600;
-  color: var(--color-primary-dark);
-}
-
-.cuts-live[hidden] {
-  display: none;
-}
-
-.cuts-timeline {
-  display: flex;
-  align-items: flex-start;
-  gap: 0;
-  padding: 26px 8px 12px;
-  overflow-x: auto;
-}
-
-.cuts-node {
-  position: relative;
-  flex: 0 0 auto;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  width: 172px;
-}
-
-.cuts-node-label {
-  position: absolute;
-  top: -22px;
-  left: 4px;
-  font-size: var(--fs-base);
-  font-weight: 700;
-  color: var(--color-ink);
-}
-
-.cuts-node select.feed-input {
-  width: 100%;
-  padding: 8px 12px;
-  border-radius: var(--radius-pill);
-  border: 1px solid var(--color-border-strong);
-  background-color: var(--color-surface-soft);
-  font-family: var(--font-body);
-  font-size: var(--fs-base);
-  color: var(--color-ink);
-}
-
-.cuts-node select.cuts-use {
-  width: auto;
-  align-self: flex-start;
-  padding: 4px 10px;
-  font-size: var(--fs-sm);
-}
-
-.cuts-node.is-done select.cuts-month {
-  border-color: var(--color-primary);
-  box-shadow: 0 0 0 2px var(--color-primary-soft);
-}
-
-.cuts-remove {
-  position: absolute;
-  top: -10px;
-  right: -8px;
-  z-index: 1;
-  width: 22px;
-  height: 22px;
-  padding: 0;
-  border: 1px solid var(--color-border-strong);
-  border-radius: 50%;
-  background-color: var(--color-surface);
-  color: var(--color-ink-soft);
-  font-size: var(--fs-xs);
-  cursor: pointer;
-}
-
-.cuts-remove:hover {
-  border-color: var(--color-rust);
-  color: var(--color-rust);
-}
-
-.cuts-checks {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  font-size: var(--fs-base);
-  color: var(--color-ink);
-}
-
-.cuts-checks label {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  cursor: pointer;
-}
-
-.cuts-game-mark {
-  font-size: var(--fs-xs);
-  color: var(--color-primary-dark);
-}
-
-.cuts-node-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  white-space: nowrap;
-}
-
-.cuts-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 1px 7px;
-  border-radius: var(--radius-pill);
-  background-color: var(--color-surface-soft);
-  border: 1px solid var(--color-border);
-  color: var(--color-ink-soft);
-  font-size: var(--fs-xs);
-  font-weight: 700;
-}
-
-.cuts-badge--game {
-  background-color: var(--color-primary-soft);
-  border-color: transparent;
-  color: var(--color-primary-dark);
-}
-
-.cuts-use-row {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.cuts-yield {
-  font-size: var(--fs-sm);
-  color: var(--color-ink-soft);
-  white-space: nowrap;
-}
-
-.cuts-warn {
-  display: flex;
-  align-items: flex-start;
-  gap: 6px;
-  font-size: var(--fs-sm);
-  color: var(--color-rust);
-}
-
-.cuts-summary {
-  margin: 0;
-  font-size: var(--fs-base);
-  color: var(--color-ink-soft);
-}
-
-.cuts-content .modal-buttons .cuts-replan {
-  margin-right: auto;
-}
-
-/* Connector between nodes, level with the month pills. */
-.cuts-link {
-  flex: 1 0 24px;
-  max-width: 120px;
-  height: 0;
-  margin-top: 18px;
-  border-top: 2px solid var(--color-border-strong);
-}
-
-.cuts-add {
-  flex: 0 0 auto;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 16px;
-  border: 1px dashed var(--color-primary);
-  border-radius: var(--radius-pill);
-  background: transparent;
-  color: var(--color-primary-dark);
-  font-family: var(--font-body);
-  font-size: var(--fs-base);
-  font-weight: 700;
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-.cuts-add:hover {
-  background-color: var(--color-primary-soft);
-}
-
 /* Fields table: "Cuts" button in the state column. */
-.cuts-open {
+.grass-open {
   padding: 0;
   border: none;
   background: none;
@@ -8271,7 +8065,7 @@ button.table-chip-toggle:hover {
   border-radius: var(--radius-pill);
 }
 
-.cuts-open:hover .badge {
+.grass-open:hover .badge {
   box-shadow: 0 0 0 2px var(--color-primary);
 }
 
@@ -8286,8 +8080,304 @@ button.table-chip-toggle:hover {
 }
 
 .feed-use-cuts {
+  font: inherit;
+  font-size: var(--fs-sm);
+  color: var(--color-primary-dark);
+  text-decoration: underline;
+}
+
+.feed-use-cuts:focus-visible,
+.grass-open:focus-visible {
+  outline: 2px solid var(--color-accent-dark);
+  outline-offset: 2px;
+}
+
+/* Grassland window (grassland-view.js). */
+.grass-modal .modal-content.grass-content {
+  width: min(720px, 94vw);
+  max-width: min(720px, 94vw);
+  align-items: stretch;
+  text-align: left;
+  gap: 12px;
+}
+
+.grass-content h3,
+.grass-content .modal-intro {
+  text-align: left;
+}
+
+.grass-live {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--color-primary-dark);
+}
+
+.grass-live[hidden] {
+  display: none;
+}
+
+.grass-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-height: 64vh;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.grass-section .hub-panel-subtitle {
+  margin-top: 0;
+}
+
+.grass-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px 24px;
+  padding: 12px 14px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-medium);
+  background-color: var(--color-surface-soft);
+}
+
+.grass-age {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.grass-age small {
+  font-size: var(--fs-xs);
+  color: var(--color-ink-soft);
+}
+
+.grass-age.is-over b,
+.grass-age.is-over small {
+  color: var(--color-rust-dark);
+}
+
+.grass-head .cg-toggle {
+  max-width: 340px;
+}
+
+.grass-months {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.grass-month {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 2px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-small);
+  background-color: var(--color-surface);
+  font-size: var(--fs-xs);
+  color: var(--color-ink-soft);
+}
+
+.grass-month-mark {
+  height: 14px;
+  font-size: var(--fs-xs);
+}
+
+.grass-month.is-planned {
+  border-style: dashed;
+  border-color: var(--color-primary);
+  color: var(--color-primary-dark);
+}
+
+.grass-month.is-done {
+  border-color: var(--color-primary);
+  background-color: var(--color-primary-soft);
+  color: var(--color-primary-dark);
+  font-weight: 700;
+}
+
+.grass-month.is-now {
+  box-shadow: 0 0 0 2px var(--color-accent);
+}
+
+.grass-month-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.grass-cuts {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.grass-cut {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-medium);
+  background-color: var(--color-surface);
+}
+
+.grass-cut.is-done {
+  background-color: var(--color-surface-soft);
+}
+
+.grass-cut.is-empty {
+  color: var(--color-ink-soft);
+}
+
+.grass-cut-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+
+.grass-status {
+  padding: 1px 8px;
+  border-radius: var(--radius-pill);
+  background-color: var(--color-surface-alt);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--color-ink-soft);
+}
+
+.grass-status.is-done,
+.grass-status.is-game {
+  background-color: var(--color-primary-soft);
+  color: var(--color-primary-dark);
+}
+
+.grass-status.is-now {
+  background-color: var(--color-accent-soft);
+  color: var(--color-accent-dark);
+}
+
+.grass-cut-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.grass-cut-row select.feed-input {
+  width: auto;
+  min-width: 140px;
+}
+
+.grass-cut-yield {
   font-size: var(--fs-sm);
   color: var(--color-ink-soft);
+}
+
+.grass-cut-row .grass-mark,
+.grass-cut-row .grass-undo {
+  margin-left: auto;
+}
+
+.grass-undo {
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-small);
+  background-color: var(--color-surface);
+  color: var(--color-ink-soft);
+  cursor: pointer;
+}
+
+.grass-undo:hover {
+  border-color: var(--color-rust);
+  color: var(--color-rust-dark);
+}
+
+.grass-cut-prep {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  font-size: var(--fs-sm);
+  color: var(--color-ink-soft);
+}
+
+.grass-prep {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--color-ink);
+  cursor: pointer;
+}
+
+.grass-prep[aria-pressed="true"] .cg-check {
+  border-color: var(--color-primary);
+  background-color: var(--color-primary);
+  color: var(--color-surface);
+}
+
+.grass-undo:focus-visible,
+.grass-prep:focus-visible {
+  outline: 2px solid var(--color-accent-dark);
+  outline-offset: 2px;
+}
+
+.grass-add {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  font-size: var(--fs-sm);
+}
+
+.grass-add select.feed-input {
+  width: auto;
+}
+
+.grass-total {
+  margin: 0;
+  font-weight: 600;
+  color: var(--color-ink);
+}
+
+.grassland-crops-field {
+  grid-column: 1 / -1;
+}
+
+.grassland-crops-field .cg-chips {
+  margin: 4px 0;
+}
+
+@media (max-width: 640px) {
+  .grass-months {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
 }
 
 /* Shared trend charts (Finance, Animals) — series colors validated with the
@@ -11656,14 +11746,6 @@ button.timeline-bar:hover {
 
 .timeline-cut.is-done {
   background-color: var(--color-primary-dark);
-}
-
-.timeline-cut.is-auto:not(.is-done) {
-  border-style: dashed;
-}
-
-.timeline-cut.is-early {
-  border-color: var(--color-rust);
 }
 
 .timeline-legend {

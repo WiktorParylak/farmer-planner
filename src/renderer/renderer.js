@@ -4154,6 +4154,8 @@ function getAllFarms() {
                             data = migrateFarmFolderToId(folder, data);
                         }
                         localizeSavePath(data);
+                        // The cut plan before 0.12.0 -> field.grass (grassland.js), saved once.
+                        if (migrateFarmGrass(data)) saveFarmData(data, { touch: false, undo: false, quiet: true });
                         farms.push(data);
                     }
                 }
@@ -4363,6 +4365,7 @@ function loadFarmConfigs(farm) {
     // available; a farm's own imported animal-defs data is merged on top
     // below, per subType.
     ANIMAL_NEEDS_DATA = JSON.parse(JSON.stringify(DEFAULT_ANIMALS));
+    GRASSLAND_OVERRIDES = farm && farm.grasslandOverrides && typeof farm.grasslandOverrides === 'object' ? { ...farm.grasslandOverrides } : {};
     if (!farm) { AVAILABLE_CROPS = sortedAvailableCrops(null); return; }
     if (ensureFieldIds(farm)) saveFarmData(farm, { touch: false });
 
@@ -5944,7 +5947,7 @@ function loadSeasonFields(farm, seasonNum) {
     const archivePath = path.join(appDataDir, farm.folderName, 'seasons', `season_${seasonNum}.json`);
     if (!fs.existsSync(archivePath)) return [];
     try {
-        return JSON.parse(fs.readFileSync(archivePath, 'utf-8')).fields || [];
+        return migrateSeasonFieldsGrass(JSON.parse(fs.readFileSync(archivePath, 'utf-8')).fields || []);
     } catch (e) {
         console.error(e);
         return [];
@@ -5985,8 +5988,8 @@ window.renderSeasonView = function () {
 
     const currentActiveSeason = farm.currentSeason || 1;
     const isPastSeason = viewedSeason < currentActiveSeason;
-    // Grassland without a cut plan gets one (fields-table.js).
-    if (!isPastSeason && !isEditMode && typeof fillAutoCutPlans === 'function' && fillAutoCutPlans(farm)) saveFarmData(farm);
+    // Grassland fields keep their state from the first time they show (grassland.js).
+    if (!isPastSeason && !isEditMode && ensureGrassFields(farm)) saveFarmData(farm, { touch: false, keepUndo: true });
     const fieldsToDisplay = loadSeasonFields(farm, viewedSeason);
 
     renderFieldsTable(fieldsToDisplay);
@@ -6212,16 +6215,6 @@ function showNotice(title, body, isError = false) {
     });
 }
 
-// Crops that keep growing for years once sown — "New Season" carries them
-// over (still planted) instead of clearing the field.
-// Grassland whose file has no withered state (it doesn't die off); the old
-// names for crops whose file wasn't read.
-const PERENNIAL_CROPS = FEED_GRASSLAND_CROPS;
-function isPerennialCrop(crop) {
-    const a = cropFileRead(crop);
-    if (a) return !!a.cutCrop && !(a.witheredStates && a.witheredStates.length);
-    return PERENNIAL_CROPS.some(c => cropOrderKey(c) === cropOrderKey(crop || ''));
-}
 // Crops whose fruit XML has <soil consumesLime="false">: harvesting them
 // doesn't lower pH. Base game (data/foliage/*/*.xml): grass, every meadow,
 // oilseed radish and both rices; cut crops (grassland, teff, field grass)
@@ -6236,9 +6229,9 @@ function cropKeepsLime(crop) {
 function clearFieldForNewSeason(field, i, seasonNum, supplyRatesForLime) {
     // Read before the crop is cleared.
     const keepsLime = cropKeepsLime(field.crop);
-    if (isPerennialCrop(field.crop)) {
-        // Grassland stays sown for years: keep the crop, sowing
-        // month and tillage; only this season's work is cleared.
+    if (grassNewSeason(getCurrentFarm(), field)) {
+        // Grassland stays sown for years (unless it is ploughed up): keep the
+        // crop, sowing month and tillage; its cuts start over (grassland.js).
         field.state = "Planted";
     } else {
         field.crop = "";
@@ -6250,10 +6243,6 @@ function clearFieldForNewSeason(field, i, seasonNum, supplyRatesForLime) {
     field.catchSowingMonth = "";
     field.rolling = false;
     field.rollingDone = false;
-    // Grassland that stays: a fresh cut plan with the same uses (fields-table.js).
-    field.cuts = field.crop && isCutCrop(field.crop) && typeof nextSeasonCuts === 'function' ? nextSeasonCuts(getCurrentFarm(), field) : [];
-    if (field.cuts.length) field.cutsCrop = field.crop;
-    delete field.cutsTouched;
     // limeAppliedSeason is intentionally left untouched — it's
     // display-only metadata now (see limePh below for the actual
     // decaying value).
@@ -6869,6 +6858,7 @@ if (settingsBtn) {
         renderFieldBackupChoice(farm);
         const grassLimitInput = document.getElementById('grassland-limit-input');
         if (grassLimitInput) grassLimitInput.value = grasslandSeasonLimit(farm);
+        renderGrasslandCropChips();
         const currencySelect = document.getElementById('currency-select');
         if (currencySelect) currencySelect.value = (farm && farm.currency) || 'auto';
         refreshCurrencyRateField(farm);
@@ -6909,9 +6899,6 @@ function refreshImportInfo() {
             : t('noCropsLoadedYet');
         if (LIVE_CROPS_KEY) info += ' ' + t('cropsFromLink');
         else if (mapCropsInfo && mapCropsInfo.ok) info += ' ' + t('cropsFromMapMod').replace('{mod}', mapCropsInfo.modName);
-        // Which crops the crop files make grassland (cut several times, carried over).
-        const grassland = AVAILABLE_CROPS.filter(isCutCrop);
-        if (grassland.length) info += ' ' + t('grasslandOnMap').replace('{list}', grassland.map(translateCropName).join(', '));
         cropsLoadedInfo.innerText = info;
     }
     if (animalDefsLoadedInfo) {
@@ -7128,6 +7115,17 @@ function applyFarmSettings(target) {
         const v = grassLimitInput ? parseInt(grassLimitInput.value, 10) : NaN;
         if (farm && v > 0 && v !== grasslandSeasonLimit(farm)) {
             farm.grasslandMaxSeasons = v;
+            saveFarmData(farm);
+            if (!isEditMode) renderSeasonView();
+        }
+    }
+
+    {
+        const farm = getCurrentFarm();
+        const overrides = grasslandCropChipOverrides();
+        if (farm && overrides && JSON.stringify(overrides) !== JSON.stringify(farm.grasslandOverrides || {})) {
+            farm.grasslandOverrides = overrides;
+            GRASSLAND_OVERRIDES = { ...overrides };
             saveFarmData(farm);
             if (!isEditMode) renderSeasonView();
         }

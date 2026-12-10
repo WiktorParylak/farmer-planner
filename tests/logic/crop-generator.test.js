@@ -322,7 +322,8 @@ test('crop generator: a field\'s harvest counts once — grass is hay or silage,
     const rough = ['feed:HAY', 'feed:SILAGE', 'feed:GRASS'];
     const fixed = p.goals.filter(g => rough.includes(g.id)).reduce((n, g) => n + g.fixed, 0);
     const grass = p.rows.filter(r => r.reason === 'perennial');
-    assert.ok(grass.length >= 2, 'the dev farm keeps its meadows');
+    assert.ok(grass.length >= 1, 'the dev farm keeps its meadow');
+    assert.ok(!grass.some(r => farm.fields[r.idx].grass && farm.fields[r.idx].grass.plough), 'not one marked to plough up');
     const expected = grass.reduce((n, r) => {
         const f = farm.fields[r.idx];
         return n + fieldExpectedYield(f, r.idx, r.to, getSupplyRates(), null, cgRateFor(r.to, 'feed:HAY', plan)).perHa * r.area;

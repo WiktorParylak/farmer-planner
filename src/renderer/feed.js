@@ -149,47 +149,20 @@ function applyMapAnimalFood(mapFood) {
 
 // Which feed category a crop can go to, per "use" option in the field table.
 // 'sale' is always offered on top of these. Grassland crops are cut several
-// times a year: by their cut plan (Pokosy), else by cutsPerYear().
-// Grassland as the crop files say (CROP_AGRONOMY cutCrop: grows back after a
-// cut, leaves a windrow — grassland-core.js), so a map's own meadows count;
-// these names only for a crop whose file wasn't read.
-const FEED_GRASSLAND_CROPS = ['Grass', 'Meadow', 'Alfalfa', 'Clover'];
-const CUT_CROPS = [...FEED_GRASSLAND_CROPS, 'Teffgrass', 'Fieldgrass'];
+// times a season: each cut by its own use (grassland.js).
+// The crop's fruit file, or null when it wasn't read.
 function cropFileRead(crop) {
     const a = typeof CROP_AGRONOMY !== 'undefined' ? CROP_AGRONOMY[cropOrderKey(crop || '')] : null;
     return a && (a.readyStates || a.cutStates) ? a : null;
-}
-// Crops cut several times a season — the fields table shows "Cuts" (Pokosy)
-// for them instead of the sown badge.
-function isCutCrop(crop) {
-    const a = cropFileRead(crop);
-    if (a) return !!a.cutCrop;
-    // No crop file (a DLC map's): the running game's rule, as Farmer Planner Link reports it.
-    const live = LIVE_CROP_STATES[cropOrderKey(crop || '')];
-    if (live) return !!(live.regrows && live.windrow && live.windrow !== 'STRAW');
-    return CUT_CROPS.some(c => cropOrderKey(c) === cropOrderKey(crop || ''));
-}
-// The months a crop is fully grown in an established field ([] = unknown).
-function cropCutMonths(crop) {
-    const a = cropFileRead(crop);
-    return a && Array.isArray(a.cutMonths) ? a.cutMonths : [];
-}
-// Cuts a year: from the crop file, else the feed planner's fallback.
-function cutsPerYear(crop, plan) {
-    return cropCutMonths(crop).length || (plan && plan.grassCuts) || 3;
 }
 // Feed uses of a crop: the table below, grassland as roughage.
 function feedCropUses(crop) {
     return FEED_CROP_USES[crop] || (isCutCrop(crop) ? { feed: 'ROUGHAGE' } : null);
 }
-// What a cut is for -> feed category (sale = none).
-const CUT_USES = ['grass', 'hay', 'silage', 'sale'];
-const CUT_USE_CATEGORY = { grass: 'GRASS', hay: 'HAY', silage: 'SILAGE' };
 // Chopped whole for silage at their own harvest yield (the maize chaff-yield
 // setting doesn't apply to them).
 const FEED_SILAGE_OWN_YIELD = ['Greenrye'];
 const FEED_CROP_USES = {
-    Grass: { feed: 'ROUGHAGE' }, Meadow: { feed: 'ROUGHAGE' }, Alfalfa: { feed: 'ROUGHAGE' }, Clover: { feed: 'ROUGHAGE' },
     Maize: { silage: 'SILAGE', grain: 'PIG_BASE' }, Silagemaize: { silage: 'SILAGE' }, Sorghum: { silage: 'SILAGE', grain: 'PIG_BASE' },
     Greenrye: { silage: 'SILAGE' },
     Wheat: { feed: 'GRAIN' }, Barley: { feed: 'GRAIN' }, Oat: { feed: 'OAT' },
@@ -380,7 +353,6 @@ function getFeedPlan(farm) {
         tmr: validTmrShares(saved.tmrShares) || defaultTmrShares(),
         fieldUse: { ...(saved.fieldUse || {}) },
         strawFields: { ...(saved.strawFields || {}) },
-        grassCuts: parseFloat(saved.grassCuts) > 0 ? parseFloat(saved.grassCuts) : 3,
         chaffYield: parseFloat(saved.chaffYield) > 0 ? parseFloat(saved.chaffYield) : Math.round((cropAgronomy('Maize', 'yield') || 9200) * 4),
         strawYield: parseFloat(saved.strawYield) > 0 ? parseFloat(saved.strawYield) : null,
         mixer: normalizeMixerPlan(saved.mixer)
@@ -1050,21 +1022,21 @@ function buildFeedSupply(farm, plan, rates) {
 
         const key = fertPlanKey(f, i) + (isCatch ? ':catch' : '');
 
-        // Grassland with its cuts planned (Pokosy): each cut goes to its own
-        // use — fresh grass, hay or silage — instead of the global cuts/year.
-        const cuts = !isCatch && Array.isArray(f.cuts) ? f.cuts : [];
-        if (cuts.length && uses.feed === 'ROUGHAGE') {
+        // Grassland: a whole season of cuts (made and planned, grassland.js; a year's
+        // harvest, so cuts planned in months gone by count too), each
+        // to its own use — fresh grass, hay or silage.
+        if (!isCatch && uses.feed === 'ROUGHAGE') {
+            const schedule = grassFieldSchedule(farm, f, null);
             const perCut = fieldExpectedYield(f, i, crop, rates, farm).litres;
-            let litres = 0;
+            const y = grassCore.grassYield(schedule, perCut);
             const rowCategories = {};
-            cuts.forEach(c => {
-                const cat = CUT_USE_CATEGORY[c.use];
-                if (!cat) return;
-                byCategory[cat] = (byCategory[cat] || 0) + perCut;
-                rowCategories[cat] = (rowCategories[cat] || 0) + perCut;
-                litres += perCut;
+            FEED_ROUGHAGE.forEach(cat => {
+                if (!(y[cat] > 0)) return;
+                byCategory[cat] = (byCategory[cat] || 0) + y[cat];
+                rowCategories[cat] = y[cat];
             });
-            rows.push({ key, idx: i, number: (f.number || '').toString().trim() || ('#' + (i + 1)), crop, isCatch, area, use: 'cuts', uses: [], cuts: cuts.length, litres, byCategory: rowCategories, strawPossible: false, straw: 0 });
+            const litres = y.total - y.sale;
+            rows.push({ key, idx: i, number: (f.number || '').toString().trim() || ('#' + (i + 1)), crop, isCatch, area, use: 'cuts', uses: [], cuts: schedule.length, litres, byCategory: rowCategories, strawPossible: false, straw: 0 });
             return;
         }
 
@@ -1078,7 +1050,7 @@ function buildFeedSupply(farm, plan, rates) {
         const category = use === 'sale' ? null : uses[use];
         if (category) {
             let rate;
-            if (category === 'ROUGHAGE') rate = (getCropYieldRate(crop) || 0) * cutsPerYear(crop, plan);
+            if (category === 'ROUGHAGE') rate = (getCropYieldRate(crop) || 0) * cutsPerYear(crop);
             else if (use === 'silage') rate = FEED_SILAGE_OWN_YIELD.includes(crop) ? (getCropYieldRate(crop) || 0) : plan.chaffYield;
             else rate = getCropYieldRate(crop) || 0;
             litres = area * rate * factor;
@@ -1495,7 +1467,7 @@ function buildFeedBalance(demand, supply, plan, avgFactor, stockByCategory = {},
     const d = demand.byCategory, s = supply.byCategory, st = stockByCategory;
     const barn = c => barnByCategory[c] || 0;
     const rows = [];
-    const grassPerHa = (getCropYieldRate('Grass') || 0) * cutsPerYear('Grass', plan) * avgFactor;
+    const grassPerHa = (getCropYieldRate('Grass') || 0) * cutsPerYear('Grass') * avgFactor;
     // s.GRASS / s.HAY / s.SILAGE = harvest already assigned to that category
     // (maize chaff, grass cuts planned per field); s.ROUGHAGE is handed out below.
     const direct = c => s[c] || 0;
@@ -1866,7 +1838,7 @@ function renderFeedPlanPanel(titleEl, bodyEl, modalEl) {
         supply.rows.forEach(r => {
             const opts = ['sale', ...r.uses].map(u => `<option value="${u}" ${r.use === u ? 'selected' : ''}>${t('feedUse_' + u)}</option>`).join('');
             html += `<tr><td>${escapeHtml(r.number)}</td><td class="is-text">${translateCropName(r.crop)}${catchTag(r)}</td><td>${r.area.toFixed(2)} ha</td>
-                <td class="is-text">${r.use === 'cuts' ? `<span class="feed-use-cuts">${t('feedUseCuts').replace('{n}', r.cuts)}</span>` : `<select class="feed-input feed-use-select" data-key="${escapeHtml(r.key)}">${opts}</select>`}</td>
+                <td class="is-text">${r.use === 'cuts' ? `<button type="button" class="feed-use-cuts grass-open" data-idx="${r.idx}" title="${escapeHtml(t('grassOpenHint'))}">${t('feedUseCuts').replace('{n}', r.cuts)}</button>` : `<select class="feed-input feed-use-select" data-key="${escapeHtml(r.key)}">${opts}</select>`}</td>
                 <td>${r.strawPossible ? `<input type="checkbox" class="feed-straw-check" data-key="${escapeHtml(r.key)}" ${plan.strawFields[r.key] ? 'checked' : ''}>` : '–'}</td>
                 <td>${r.litres > 0 ? num(r.litres) + ' l' : '–'}${r.straw > 0 ? `<span class="supply-sub">${feedCategoryLabel('STRAW')}: ${num(r.straw)} l</span>` : ''}</td></tr>`;
         });
@@ -1875,7 +1847,6 @@ function renderFeedPlanPanel(titleEl, bodyEl, modalEl) {
 
     html += `<div class="hub-panel-subtitle">${t('feedPlanParams')}</div>
         <div class="supply-opt-grid feed-params">
-            ${AVAILABLE_CROPS.some(c => isCutCrop(c) && !cropCutMonths(c).length) ? `<label>${t('feedGrassCuts')}<input type="number" class="feed-input feed-param" data-param="grassCuts" min="1" max="8" step="1" value="${plan.grassCuts}"></label>` : ''}
             <label>${t('feedChaffYield')}<input type="number" class="feed-input feed-param" data-param="chaffYield" min="0" step="100" value="${plan.chaffYield}"></label>
             <label>${t('feedStrawYield')}<input type="number" class="feed-input feed-param" data-param="strawYield" min="0" step="100" value="${plan.strawYield || ''}" placeholder="${t('feedStrawYieldAuto')}"></label>
         </div>`;

@@ -360,6 +360,11 @@
                             <span data-i18n="grasslandLimitLabel">Plough up grassland after (seasons):</span>
                             <input type="number" id="grassland-limit-input" min="1" max="30" step="1" value="4">
                         </label>
+                        <div class="settings-field grassland-crops-field">
+                            <span data-i18n="grasslandCropsLabel">Grassland crops:</span>
+                            <div id="grassland-crops" class="cg-chips" role="group" data-i18n-aria-label="grasslandCropsLabel" aria-label="Grassland crops"></div>
+                            <small class="settings-hint" data-i18n="grasslandCropsHint">Cut several times a season and carried on into the next. Click a crop to change it.</small>
+                        </div>
                         <label class="settings-field">
                             <span data-i18n="currencyLabel">Currency:</span>
                             <select id="currency-select">
@@ -621,23 +626,21 @@
                 </div>
             </div>
         </div>
-        <div id="cuts-modal" class="modal cuts-modal">
-            <div class="modal-content cuts-content" role="dialog" aria-modal="true" aria-labelledby="cuts-title">
-                <h3 id="cuts-title"></h3>
-                <p id="cuts-intro" class="cuts-intro"></p>
-                <p id="cuts-live" class="cuts-live" hidden></p>
-                <div id="cuts-body" class="cuts-timeline"></div>
-                <p id="cuts-summary" class="cuts-summary" hidden></p>
+        <div id="grass-modal" class="modal grass-modal">
+            <div class="modal-content grass-content" role="dialog" aria-modal="true" aria-labelledby="grass-title">
+                <h3 id="grass-title"></h3>
+                <p id="grass-intro" class="modal-intro"></p>
+                <p id="grass-live" class="grass-live" hidden></p>
+                <div id="grass-body" class="grass-body"></div>
                 <div class="modal-buttons">
-                    <button type="button" id="cuts-replan" class="btn btn--secondary cuts-replan" data-i18n-title="cutsReplanHint" title="Plan the cuts again from when the crop is fully grown; cuts already made stay"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> <span data-i18n="cutsReplan">Plan again</span></button>
-                    <button type="button" id="cuts-close" data-i18n="close">Close</button>
+                    <button type="button" id="grass-close" data-i18n="close">Close</button>
                 </div>
             </div>
         </div>
         <div id="field-modal" class="modal field-modal">
             <div class="modal-content field-modal-content" role="dialog" aria-modal="true" aria-labelledby="field-modal-title">
                 <h3 id="field-modal-title"></h3>
-                <p id="field-modal-summary" class="cuts-intro"></p>
+                <p id="field-modal-summary" class="modal-intro"></p>
                 <div id="field-modal-body" class="field-modal-body"></div>
                 <div class="modal-buttons">
                     <button type="button" id="field-modal-close" data-i18n="close">Close</button>
@@ -647,7 +650,7 @@
         <div id="work-modal" class="modal work-modal">
             <div class="modal-content work-content" role="dialog" aria-modal="true" aria-labelledby="work-title">
                 <h3 id="work-title"></h3>
-                <p id="work-intro" class="cuts-intro"></p>
+                <p id="work-intro" class="modal-intro"></p>
                 <ol id="work-list" class="work-list"></ol>
                 <div class="work-add">
                     <select id="work-add-select"></select>
@@ -799,6 +802,7 @@
         </div>
     </div>
     <script src="feed.js"></script>
+    <script src="grassland.js"></script>
     <script src="supplies.js"></script>
     <script src="market.js"></script>
     <script src="storage.js"></script>
@@ -806,6 +810,7 @@
     <script src="breeding-planner.js"></script>
     <script src="renderer.js"></script>
     <script src="fields-table.js"></script>
+    <script src="grassland-view.js"></script>
     <script src="fields-timeline.js"></script>
     <script src="fields-timeline-edit.js"></script>
     <script src="field-log.js"></script>

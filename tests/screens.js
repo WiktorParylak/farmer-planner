@@ -29,9 +29,9 @@ const VIEWS = {
     'field-work-catch': `openFieldModal(getCurrentFarm().fields.findIndex(f => f.catchCrop), 'work')`,
     'work-window-catch': `openWorkModal(getCurrentFarm().fields.findIndex(f => f.catchCrop))`,
     'work-window': `openWorkModal(0)`,
-    'cuts-window': `openCutsModal(getCurrentFarm().fields.findIndex(f => f.number === '6'))`,
+    'grass-window': `openGrassModal(getCurrentFarm().fields.findIndex(f => f.number === '6'))`,
     // The meadow as Farmer Planner Link sees it in the game (stand-in data, put back after drawing).
-    'cuts-window-live': `(() => { const s = LIVE_CROP_STATES, f = todayLiveFieldsById; LIVE_CROP_STATES = { GRASS: { cutState: 5, regrows: true, firstRegrowthState: 2, minHarvest: 3, maxHarvest: 4, windrow: 'GRASS_WINDROW' } }; todayLiveFieldsById = () => ({ 6: { id: '6', fruitType: 'GRASS', growthState: 3, cutShare: 0.4, areaHa: 4 } }); openCutsModal(getCurrentFarm().fields.findIndex(x => x.number === '6')); LIVE_CROP_STATES = s; todayLiveFieldsById = f; })()`,
+    'grass-window-live': `(() => { const s = LIVE_CROP_STATES, f = todayLiveFieldsById; LIVE_CROP_STATES = { GRASS: { cutState: 5, regrows: true, firstRegrowthState: 2, minHarvest: 3, maxHarvest: 4, windrow: 'GRASS_WINDROW' } }; todayLiveFieldsById = () => ({ 6: { id: '6', fruitType: 'GRASS', growthState: 3, cutShare: 0.4, areaHa: 4 } }); openGrassModal(getCurrentFarm().fields.findIndex(x => x.number === '6')); LIVE_CROP_STATES = s; todayLiveFieldsById = f; })()`,
     'rotation': `document.querySelector('.sidebar-item[data-view="rotation"]').click()`,
     'rotation-game': `openRotationView('game')`,
     'crop-generator': `openCropGenerator('settings')`,
@@ -78,6 +78,8 @@ const VIEWS = {
     'field-soil-list': `showPlannerView('fieldsoil')`,
     'settings': `document.getElementById('settings-btn').click()`,
     'settings-multiplayer': `document.getElementById('settings-btn').click(); showSettingsTab('multiplayer')`,
+    // Which crops are grassland: the farm's own choice next to what the game says.
+    'settings-grassland': `document.getElementById('settings-btn').click(); showSettingsTab('planner'); document.getElementById('grassland-crops').scrollIntoView({ block: 'center' })`,
     'multiplayer-guide': `mpShowGuide()`,
     // A room as its host sees it (stand-in members, drawn into the settings tab; the farm itself is untouched).
     'settings-room': `document.getElementById('settings-btn').click(); showSettingsTab('multiplayer'); (() => { const farm = { ...getCurrentFarm(), id: 'screen-room', shareDir: 'x', room: { room: 'K7M2QX', memberId: 'a', host: true, name: 'Green Valley coop' } }; const ago = m => new Date(Date.now() - m * 60000).toISOString(); mpRoomMembers['screen-room'] = [{ id: 'a', host: true, online: true, name: 'Anna', me: true, seen: ago(0) }, { id: 'b', host: false, online: true, name: 'Bartek', seen: ago(0) }, { id: 'c', host: false, online: false, name: 'Claudia Neumann-Schäfer', seen: ago(180) }]; document.getElementById('mp-settings').innerHTML = mpRoomSettingsHtml(farm, 'host', { saveAt: ago(4), saveBy: 'Anna', planRev: 3, planBy: 'Bartek', planAt: ago(1), roomOnline: 2 }); delete mpRoomMembers['screen-room']; })()`,
