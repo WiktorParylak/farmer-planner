@@ -2320,7 +2320,13 @@ function autoFillFieldArea(row) {
 
     const save = readSaveFields(farm);
     const saveAreas = {};
-    if (save.ok) save.fields.forEach(f => { if (f.areaHa != null) saveAreas[f.id] = f.areaHa; });
+    if (save.ok) {
+        const ground = saveGroundFields(farm, save.fields.map(f => f.id), { cachedOnly: true });
+        save.fields.forEach(f => {
+            const ha = f.areaHa != null ? f.areaHa : (ground && ground.fields[f.id] ? ground.fields[f.id].ha : null);
+            if (ha != null) saveAreas[f.id] = ha;
+        });
+    }
     const parts = ids.map(id => ({ id, ha: knownFieldHa(farm, id, saveAreas) }));
     const missing = parts.filter(p => p.ha == null).map(p => p.id);
     if (missing.length) {
@@ -2428,8 +2434,10 @@ if (restoreFieldsBtn) restoreFieldsBtn.addEventListener('click', () => restoreFi
 // "Fields from game": fills the fields table from the savegame. Owned fields
 // missing from the table are added (number + area); rows whose area is empty
 // or came from the game get the game's area (Precision Farming's field area,
-// summed for joined numbers like "12-13"); a row whose planned crop is what's
-// growing in the game is marked sown. A hand-typed area stays — it overrides.
+// else the worked soil of the save; summed for joined numbers like "12-13");
+// a row whose planned crop is what's growing in the game is marked sown. A
+// hand-typed area stays — it overrides. Fields the game's soil shows joined
+// come in as one row; ones already in the plan apart are joined on a yes.
 // The planned crop itself is never touched: planning is the point.
 // A farm with no fields yet (every new farm): what to do next, instead of an
 // empty table. With a save: load its fields; without: link one, or add by hand.
@@ -2459,6 +2467,54 @@ document.addEventListener('click', e => {
     }
 });
 
+// Field areas and joined fields from the save's worked ground
+// (readFieldGroundFromSave), kept while the ground file stays the same: it takes
+// a second or so. cachedOnly: only what was read already (typing in Edit).
+let SAVE_GROUND_CACHE = null;
+function saveGroundFields(farm, ids, { cachedOnly = false } = {}) {
+    if (!farm || !farm.saveGamePath || !ids || !ids.length) return null;
+    const file = path.join(path.dirname(farm.saveGamePath), 'densityMap_ground.gdm');
+    let stamp;
+    try { const st = fs.statSync(file); stamp = [file, st.mtimeMs, st.size, ids.join(',')].join('|'); } catch (e) { return null; }
+    if (SAVE_GROUND_CACHE && SAVE_GROUND_CACHE.stamp === stamp) return SAVE_GROUND_CACHE.result;
+    if (cachedOnly) return null;
+    const r = readFieldGroundFromSave(farm.saveGamePath, ids);
+    SAVE_GROUND_CACHE = { stamp, result: r.ok ? r : null };
+    return SAVE_GROUND_CACHE.result;
+}
+
+function fieldNumberParts(num) {
+    return String(num || '').split(/[^0-9]+/).filter(Boolean).map(s => String(parseInt(s, 10)));
+}
+
+// Joined fields in the game that the plan has as separate rows: [{ ids, number,
+// rows, ha }]. Only rows that are each one whole field (not split between
+// crops, not already joined with another), and not a group kept apart before.
+function fieldsToJoin(farm, groups, groupHa) {
+    const kept = new Set(farm.joinedFieldsKept || []);
+    const rowsOf = id => (farm.fields || []).filter(f => String(f.number || '').trim() === id);
+    return (groups || []).map(ids => {
+        const number = joinedFieldNumber(ids);
+        if (kept.has(number)) return null;
+        if ((farm.fields || []).some(f => { const p = fieldNumberParts(f.number); return p.length > 1 && p.some(id => ids.includes(id)); })) return null;
+        const rows = [];
+        for (const id of ids) {
+            const r = rowsOf(id);
+            if (r.length > 1) return null;
+            if (r.length) rows.push(r[0]);
+        }
+        return rows.length >= 2 ? { ids, number, rows, ha: groupHa(ids) } : null;
+    }).filter(Boolean);
+}
+
+// One row for the joined fields: the plan of the biggest of them, the game's area.
+function joinFieldRows(farm, join) {
+    const base = join.rows.slice().sort((a, b) => (parseFloat(b.area) || 0) - (parseFloat(a.area) || 0))[0];
+    base.number = join.number;
+    if (join.ha != null) { base.area = join.ha.toFixed(2); base.areaSource = 'game'; }
+    farm.fields = farm.fields.filter(f => f === base || !join.rows.includes(f));
+}
+
 async function loadFieldsFromGame() {
     const allFarms = getAllFarms();
     const farm = allFarms.find(f => f.id === currentFarmId);
@@ -2471,7 +2527,22 @@ async function loadFieldsFromGame() {
     const byId = {};
     save.fields.forEach(f => { byId[f.id] = f; });
     const usePfArea = modEnabled('precisionFarming');
-    const partsOf = num => String(num || '').split(/[^0-9]+/).filter(Boolean).map(s => String(parseInt(s, 10)));
+    const partsOf = fieldNumberParts;
+    // Area of one field: Precision Farming's, else the worked soil's. A group the
+    // soil shows joined: the soil's, the strip between them included.
+    const ground = saveGroundFields(farm, save.fields.map(f => f.id));
+    const groups = ground ? ground.groups : [];
+    const sameGroup = ids => groups.some(g => g.length === ids.length && ids.every(id => g.includes(id)));
+    const fieldHa = id => {
+        const g = byId[id];
+        if (usePfArea && g && g.areaHa != null) return g.areaHa;
+        return ground && ground.fields[id] ? ground.fields[id].ha : null;
+    };
+    const areaOf = ids => {
+        if (ids.length > 1 && sameGroup(ids) && ground.fields[ids[0]]) return ground.fields[ids[0]].groupHa;
+        const parts = ids.map(fieldHa);
+        return parts.every(ha => ha != null) ? parts.reduce((s, ha) => s + ha, 0) : null;
+    };
     const counts = {};
     (farm.fields || []).forEach(f => { const k = String(f.number || '').trim(); counts[k] = (counts[k] || 0) + 1; });
 
@@ -2485,7 +2556,7 @@ async function loadFieldsFromGame() {
         if (!games.length || games.length !== ids.length) return;
         // Area: whole (not split) rows only — the game knows the plot, not your split.
         const key = String(field.number || '').trim();
-        const gameHa = usePfArea && games.every(g => g.areaHa != null) ? games.reduce((s, g) => s + g.areaHa, 0) : null;
+        const gameHa = areaOf(ids);
         if (gameHa != null && counts[key] === 1) {
             const cur = parseFloat(field.area) || 0;
             if (!cur || field.areaSource === 'game') {
@@ -2501,39 +2572,71 @@ async function loadFieldsFromGame() {
             sown++;
         }
     });
-    save.fields.forEach(g => {
-        if (covered.has(String(g.id))) return;
+    // New fields; joined ones (none of them in the plan yet) as one row.
+    const addRow = ids => {
+        const ha = areaOf(ids);
         farm.fields = farm.fields || [];
         farm.fields.push({
-            number: String(g.id),
-            area: usePfArea && g.areaHa != null ? g.areaHa.toFixed(2) : '0',
-            areaSource: usePfArea && g.areaHa != null ? 'game' : undefined,
+            number: joinedFieldNumber(ids),
+            area: ha != null ? ha.toFixed(2) : '0',
+            areaSource: ha != null ? 'game' : undefined,
             crop: '', sowingMonth: '', state: 'To Plant', tillage: null,
             catchCrop: '', catchSowingMonth: '', rolling: false, manure: false, fertilizer: false,
             id: newFieldId()
         });
+        ids.forEach(id => covered.add(id));
         added++;
-    });
+    };
+    groups.forEach(ids => { if (ids.every(id => !covered.has(id))) addRow(ids); });
+    save.fields.forEach(g => { if (!covered.has(String(g.id))) addRow([String(g.id)]); });
+    const joins = fieldsToJoin(farm, groups, areaOf);
     syncWeedsFromSave(farm);
     saveFarmData(farm);
     renderSeasonView();
     await showNotice(t('loadFieldsTitle'), loadFieldsMessage({
         own: save.fields.length, all: save.mapFieldCount, added, areas, sown, keptManual,
-        farmName: gameFarmNameOf(farm), noPf: !usePfArea
+        farmName: gameFarmNameOf(farm), noPf: !usePfArea, groundArea: !!ground,
+        joined: groups.map(joinedFieldNumber)
     }));
+    if (joins.length) await askJoinFields(farm, joins);
+}
+
+// Fields joined in the game but apart in the plan: join them (one row each
+// group, the plan of the biggest) or keep them apart — then not asked again.
+async function askJoinFields(farm, joins) {
+    const list = joins.map(j => '• ' + j.ids.join(' + ') + (j.ha != null ? ' · ' + j.ha.toFixed(2) + ' ha' : '')).join('\n');
+    const ok = await showDialog({
+        title: t('joinFieldsTitle'),
+        body: t('joinFieldsBody').replace('{list}', list),
+        confirmText: t('joinFieldsConfirm'),
+        cancelText: t('joinFieldsKeep'),
+        icon: 'fa-object-group'
+    });
+    const fresh = getCurrentFarm();
+    if (!fresh || fresh.id !== farm.id) return;
+    if (ok) {
+        writeFieldsBackup(fresh, fresh.fields || [], 'pre-import');
+        const haOf = ids => (joins.find(j => j.number === joinedFieldNumber(ids)) || {}).ha;
+        fieldsToJoin(fresh, joins.map(j => j.ids), haOf).forEach(j => joinFieldRows(fresh, j));
+    } else {
+        fresh.joinedFieldsKept = [...new Set([...(fresh.joinedFieldsKept || []), ...joins.map(j => j.number)])];
+    }
+    saveFarmData(fresh);
+    renderSeasonView();
 }
 
 // The "Fields from game" summary: how many of the map's fields are on the
 // player's land (only those are added), which farm of a multiplayer save that
 // is, and why no area came from the game without Precision Farming.
-function loadFieldsMessage({ own, all, added, areas, sown, keptManual, farmName, noPf }) {
+function loadFieldsMessage({ own, all, added, areas, sown, keptManual, farmName, noPf, groundArea, joined }) {
     const lines = [];
     if (farmName) lines.push(t('loadFieldsFarm').replace('{farm}', farmName));
     if (all) lines.push(t('loadFieldsOwned').replace('{own}', own).replace('{all}', all));
     lines.push(t('loadFieldsDone').replace('{a}', added).replace('{h}', areas).replace('{s}', sown)
         + (keptManual ? ' ' + t('loadFieldsKeptManual').replace('{n}', keptManual) : ''));
+    if (joined && joined.length) lines.push(t('loadFieldsJoined').replace('{list}', joined.join(', ')));
     lines.push(t('loadFieldsOwnedHint'));
-    if (noPf) lines.push(t('loadFieldsNoPfArea'));
+    if (noPf) lines.push(t(groundArea ? 'loadFieldsGroundArea' : 'loadFieldsNoPfArea'));
     return lines.join('\n');
 }
 

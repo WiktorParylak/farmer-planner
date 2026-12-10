@@ -4,7 +4,8 @@
 const fs = require('fs');
 const path = require('path');
 const { webUtils, ipcRenderer } = require('electron');
-const { readFieldSoilFromSave, readFarmlandAreas, LIME_L_PER_STATE } = require('./savegame-soil');
+const { readFieldSoilFromSave, readFarmlandAreas, readFieldGroundFromSave, LIME_L_PER_STATE } = require('./savegame-soil');
+const { joinedFieldNumber } = require('./field-ground-core');
 const animalImages = require('./animal-images');
 const modFiles = require('./mod-files');
 const { readMapCrops, readModL10n, readPfSeedRates, readMapAnimalFood } = require('./map-crops');

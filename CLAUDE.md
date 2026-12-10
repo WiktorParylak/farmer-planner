@@ -132,6 +132,7 @@ src/renderer/fireworks.js       Nowy Rok: odliczanie od 23:55 31.12, fajerwerki 
 src/renderer/tooltip.js         dymki w stylu aplikacji zamiast systemowych (title → data-fp-tip)
 src/renderer/style.css         style
 src/renderer/savegame-soil.js  gleby pól z Precision Farming (parsowanie GRLE); mapa z moda albo mapa podstawowa z folderu instalacji (mapy DLC są zaszyfrowane)
+src/renderer/field-ground-core.js powierzchnia pól i pola połączone w grze bez DOM-u: uprawiona ziemia zapisu (densityMap_ground ≠ 0) × działki mapy; spójne kawałki ziemi (pas węższy niż 6 m nie łączy); „Pola z gry” bierze z niej ha bez PF i pyta o połączenie pól
 src/renderer/game-install.js   folder instalacji gry (log.txt gry, biblioteki Steama, domyślne foldery) — tam leżą rozpakowane mapy podstawowe data/maps/mapUS…
 src/renderer/map-crops.js      uprawy i kalendarz z moda mapy
 src/renderer/mod-locator.js    szukanie folderów modów (gameSettings.xml, FSG Mod Assistant)
