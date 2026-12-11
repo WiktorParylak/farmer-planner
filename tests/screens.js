@@ -35,6 +35,8 @@ const VIEWS = {
     'rotation': `document.querySelector('.sidebar-item[data-view="rotation"]').click()`,
     'rotation-game': `openRotationView('game')`,
     'crop-generator': `openCropGenerator('settings')`,
+    // What matters most: the last card of Settings, just before Next.
+    'crop-generator-priority': `(() => { openCropGenerator('settings'); document.querySelector('.cg-prio').scrollIntoView({ block: 'center' }); })()`,
     'crop-generator-goals': `openCropGenerator('goals')`,
     'crop-generator-land': `(() => { openCropGenerator('settings'); const f = getCurrentFarm(); const s = getCropGenSettings(f); s.offFields['16#0'] = true; s.cropLimits.Oat = 0.5; s.excluded = ['Rice']; s.rules.maxSharePct = 100; saveFarmData(f, { touch: false }); openHubPanel('cropgenerator'); document.querySelector('.cg-grid2').scrollIntoView({ block: 'start' }); })()`,
     'crop-generator-proposal': `(() => { openCropGenerator('proposal'); const f = getCurrentFarm(); getCropGenSettings(f).period = 'next'; saveFarmData(f, { touch: false }); openHubPanel('cropgenerator'); const b = document.querySelector('[data-cg-open]'); if (b) b.click(); document.querySelector('.cg-alert, .cg-listbar').scrollIntoView({ block: 'start' }); })()`,

@@ -164,9 +164,10 @@ function cgCropsHtml(farm, s) {
 function cgSettingsHtml(farm, s) {
     const fields = cgFields(farm, s);
     const land = cgLand(farm, s, fields);
-    return `${cgPriorityHtml(farm, s)}
-        <div class="cg-grid2">${cgLandHtml(farm, s, fields, land)}${cgWhenHtml(farm, s)}</div>
-        ${cgCropsHtml(farm, s)}`;
+    // What to sow where first; what matters most last, just before Next.
+    return `<div class="cg-grid2">${cgLandHtml(farm, s, fields, land)}${cgWhenHtml(farm, s)}</div>
+        ${cgCropsHtml(farm, s)}
+        ${cgPriorityHtml(farm, s)}`;
 }
 
 // --- Step 2: goals ------------------------------------------------------------------

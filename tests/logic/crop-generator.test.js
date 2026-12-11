@@ -113,6 +113,14 @@ test('crop generator: a field left out stays out, and the land limit follows the
     assert.strictEqual(getCurrentFarm().cropGenerator.limitHa, null, 'all of it is no limit');
 });
 
+test('crop generator: Settings ask about land, timing and crops first, what matters most last', async () => {
+    await freshFarm();
+    await cgOpen('settings');
+    const prio = document.querySelector('.cg-prio').closest('.cg-card');
+    const cards = [...prio.parentElement.children].filter(el => el.matches('.cg-card, .cg-grid2'));
+    assert.strictEqual(cards[cards.length - 1], prio, 'the priorities are the last card');
+});
+
 test('crop generator: priorities move with the arrows, and a group the farm lacks sits out', async () => {
     const farm = await freshFarm();
     farm.productions = (farm.productions || []).filter(p => p.kind !== 'biogas');
