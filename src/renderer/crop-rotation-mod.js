@@ -187,6 +187,6 @@ function rcrVisibleDisease(config, disease) {
 }
 
 module.exports = {
-    RCR_MOD, RCR_FALLOW, RCR_FAMILY_INTERVAL, readRealisticCropRotation, parseRcrConfig, parseRcrHistory, parseRcrDisease,
+    RCR_MOD, RCR_FALLOW, RCR_FAMILY_INTERVAL, RCR_N_PER_STEP, readRealisticCropRotation, parseRcrConfig, parseRcrHistory, parseRcrDisease,
     rcrCropsBefore, rcrReturnConflicts, rcrResidueNitrogen, rcrVisibleDisease
 };

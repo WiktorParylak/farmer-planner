@@ -442,4 +442,33 @@ function readFarmlandAreas(careerSavegamePath, farmId = '1') {
     }
 }
 
-module.exports = { readFieldSoilFromSave, readFarmlandAreas, openMod, findModsDir, LIME_L_PER_STATE };
+// Field areas and joined fields from the save's worked ground (densityMap_ground
+// against the map's farmlands, field-ground-core.js). fieldIds: the fields to
+// look at (the player's). Returns { ok:true, fields: { id: { ha, groupHa } },
+// groups: [[ids]] } or { ok:false, reason } (reasons as readFieldSoilFromSave,
+// plus noground). Takes a second or so on a big map: call it on a click.
+function readFieldGroundFromSave(careerSavegamePath, fieldIds) {
+    let mod = null;
+    try {
+        if (!careerSavegamePath || !fs.existsSync(careerSavegamePath)) return { ok: false, reason: 'nosave' };
+        const groundPath = path.join(path.dirname(careerSavegamePath), 'densityMap_ground.gdm');
+        if (!fs.existsSync(groundPath)) return { ok: false, reason: 'noground' };
+        const career = fs.readFileSync(careerSavegamePath, 'utf-8');
+        const map = openSaveMap(careerSavegamePath, career);
+        if (!map.ok) return map;
+        mod = map.mod;
+        const flFile = infoLayerFile(map.i3d, 'farmlands');
+        const farmlands = flFile ? readLayer(mod, map.mapRel(flFile)) : null;
+        if (!farmlands) return { ok: false, reason: 'nofields', modName: map.modName };
+        const ground = require('./tramlines-core').gdmDecode(fs.readFileSync(groundPath));
+        const r = require('./field-ground-core').groundFieldAreas(ground, farmlands, map.mapSize, fieldIds);
+        return { ok: true, modName: map.modName, fields: r.fields, groups: r.groups };
+    } catch (e) {
+        console.error('readFieldGroundFromSave failed', e);
+        return { ok: false, reason: 'parse', error: String(e && e.message || e) };
+    } finally {
+        if (mod) mod.close();
+    }
+}
+
+module.exports = { readFieldSoilFromSave, readFarmlandAreas, readFieldGroundFromSave, openMod, findModsDir, LIME_L_PER_STATE };

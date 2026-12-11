@@ -226,310 +226,12 @@ function catchCropCaption(field) {
     return `<span class="ha-caption catch-crop-caption">+ ${t('catchCropShort')}: ${translateCropName(field.catchCrop)}${month}</span>`;
 }
 
-// --- Cuts (Pokosy) for grassland fields ---------------------------------------
-// A timeline: sowing month -> cut 1 -> cut 2 -> … -> "add cut". Each cut has a
-// month, a use (grass / hay / silage / sale) and done-checks (harvested,
-// fertilized, limed, rolled). Saved on every change to field.cuts; the feed
-// planner counts each cut into its use's category.
-let cutsFieldIdx = null;
-
-// --- Automatic cut plan ---------------------------------------------------------
-// A grassland field gets one cut for each month its crop file says the crop is
-// fully grown (cropCutMonths). A cut made this way is marked auto; changing its
-// month or use by hand drops the mark. The plan is made again while nobody has
-// touched it (field.cutsTouched) and no cut is done: for a field without cuts,
-// or when the crop changed to another grassland.
-const CUT_USE_OF_CATEGORY = Object.fromEntries(Object.entries(CUT_USE_CATEGORY).map(([use, cat]) => [cat, use]));
-
-// The roughage the farm lacks most in the feed planner (grass, hay or silage), else hay.
-function defaultCutUse(farm) {
-    try {
-        const plan = getFeedPlan(farm), rates = getSupplyRates();
-        const rows = buildFeedBalance(buildFeedDemand(farm, plan), buildFeedSupply(farm, plan, rates), plan, farmAverageYieldFactor(farm, rates));
-        let best = null;
-        rows.forEach(r => {
-            const use = CUT_USE_OF_CATEGORY[r.id];
-            const gap = r.need - r.have - (r.stock || 0);
-            if (use && gap > 0 && (!best || gap > best.gap)) best = { use, gap };
-        });
-        return best ? best.use : 'hay';
-    } catch (e) {
-        console.warn('Cuts: feed balance unreadable', e);
-        return 'hay';
-    }
-}
-
-// A fresh plan for the field's crop; each cut keeps the use of the same cut in
-// `uses` (the plan before), else the last of them, else what the farm lacks.
-function autoCutPlan(farm, field, uses) {
-    const months = cropCutMonths(field.crop);
-    if (!months.length) return [];
-    const fallback = uses && uses.length ? null : defaultCutUse(farm);
-    return months.map((month, i) => ({
-        month,
-        use: (uses && (uses[i] || uses[uses.length - 1])) || fallback,
-        auto: true, harvested: false, fertilized: false, limed: false, rolled: false
-    }));
-}
-
-// The same field number's cut uses in the season before (for the plan of a new one).
-function previousCutUses(farm, field) {
-    const season = (farm.currentSeason || 1) - 1;
-    if (season < 1) return null;
-    const key = (field.number || '').toString().trim();
-    const prev = loadSeasonFields(farm, season).find(f => (f.number || '').toString().trim() === key && cropOrderKey(f.crop) === cropOrderKey(field.crop));
-    const uses = prev && Array.isArray(prev.cuts) ? prev.cuts.map(c => c.use).filter(Boolean) : [];
-    return uses.length ? uses : null;
-}
-
-// Makes the plan of every grassland field that needs one; true when something changed.
-function fillAutoCutPlans(farm) {
-    let changed = false;
-    (farm.fields || []).forEach(field => {
-        if (!field.crop || !isCutCrop(field.crop) || field.cutsTouched) return;
-        const cuts = Array.isArray(field.cuts) ? field.cuts : [];
-        const otherCrop = field.cutsCrop && cropOrderKey(field.cutsCrop) !== cropOrderKey(field.crop);
-        if (cuts.length && !(otherCrop && cuts.every(c => c.auto && !c.harvested))) return;
-        const plan = autoCutPlan(farm, field, previousCutUses(farm, field));
-        if (!plan.length) return;
-        field.cuts = plan;
-        field.cutsCrop = field.crop;
-        changed = true;
-    });
-    return changed;
-}
-
-// "Plan the cuts again": the automatic plan, keeping the uses and what's done.
-function replanCuts(farm, field) {
-    const old = Array.isArray(field.cuts) ? field.cuts : [];
-    const plan = autoCutPlan(farm, field, old.map(c => c.use).filter(Boolean));
-    if (!plan.length) return false;
-    // A cut already made stays as it is, in its month.
-    const done = old.filter(c => c.harvested);
-    const months = new Set(done.map(c => c.month));
-    field.cuts = [...done, ...plan.filter(c => !months.has(c.month))]
-        .sort((a, b) => ALL_MONTHS.indexOf(a.month) - ALL_MONTHS.indexOf(b.month));
-    field.cutsCrop = field.crop;
-    delete field.cutsTouched;
-    return true;
-}
-
-// The next season's plan of a grassland field: the same uses, nothing done yet.
-function nextSeasonCuts(farm, field) {
-    const uses = (Array.isArray(field.cuts) ? field.cuts : []).map(c => c.use).filter(Boolean);
-    return autoCutPlan(farm, field, uses);
-}
-
-function cutsMonthOptions(selected) {
-    let html = `<option value="">${t('selectMonth')}</option>`;
-    ALL_MONTHS.forEach(m => { html += `<option value="${m}" ${selected === m ? 'selected' : ''}>${translateMonth(m)}</option>`; });
-    return html;
-}
-
-// The lowest fertilizer / lime / roller level over the game fields a planner
-// field covers that grow its crop now, or null without a save.
-function cutFieldGameState(farm, field) {
-    const save = (farm.saveGamePath || farm.devSaveFields) ? harvestSaveFields(farm) : null;
-    if (!save) return null;
-    const ids = new Set(gameFieldIds(field));
-    const rows = save.filter(g => ids.has(g.id) && g.sown && saveFruitToCropKey(g.fruitType) === field.crop);
-    if (!rows.length) return null;
-    const low = key => Math.min(...rows.map(g => g[key] || 0));
-    return { sprayLevel: low('sprayLevel'), limeLevel: low('limeLevel'), rollerLevel: low('rollerLevel') };
-}
-
-// Which done-checks a cut asks for — only what the grassland really lacks.
-// The next open cut follows the field's state in the save; later cuts expect
-// the cut to take the fertilizer and the rolling. Cut crops don't lower pH
-// (consumesLime="false"), so lime is asked once, while the field isn't limed
-// and the game requires lime. A part the link mod measured as costing no
-// yield is never asked; a ticked check always stays.
-function cutChecksNeeded(farm, field, idx, cutIdx) {
-    const cuts = field.cuts || [];
-    const scale = farm.harvestScale ? farm.harvestScale[String(field.crop || '').replace(/[_\s]+/g, '').toUpperCase()] : null;
-    const matters = part => !scale || !(scale.full > 0) || typeof scale[part + '0'] !== 'number' || scale[part + '0'] < scale.full;
-    const need = {
-        harvested: true,
-        fertilized: matters('spray'),
-        limed: !(farm.gameRules && farm.gameRules.lime === false) && matters('lime'),
-        rolled: cropNeedsRolling(field.crop) && matters('roller')
-    };
-    const game = cutFieldGameState(farm, field);
-    if (game && cutIdx === cuts.findIndex(c => !c.harvested)) {
-        need.fertilized = need.fertilized && game.sprayLevel < HARVEST_MAX_SPRAY_LEVEL;
-        need.rolled = need.rolled && game.rollerLevel === 0;
-    }
-    if (need.limed && cropKeepsLime(field.crop)) {
-        const limed = game ? game.limeLevel > 0 : getLimeStatus(field, idx, farm.currentSeason || 1, getSupplyRates()).status === 'active';
-        if (limed || cuts.slice(0, cutIdx).some(c => c.limed)) need.limed = false;
-    }
-    return need;
-}
-
-function renderCutsModal() {
-    const farm = getCurrentFarm();
-    const field = farm && (farm.fields || [])[cutsFieldIdx];
-    const body = document.getElementById('cuts-body');
-    if (!field || !body) return;
-    const label = [(field.number || '').toString().trim(), translateCropName(field.crop)].filter(Boolean).join(' · ');
-    document.getElementById('cuts-title').textContent = t('cutsTitle').replace('{field}', label);
-    const perCut = fieldExpectedYield(field, cutsFieldIdx, field.crop, getSupplyRates(), farm).litres;
-    const ageN = grasslandSeasonCount(field, loadSeasonHistory(farm, farm.currentSeason || 1), farm.currentSeason || 1);
-    const readyMonths = cropCutMonths(field.crop);
-    document.getElementById('cuts-intro').textContent = t(readyMonths.length ? 'cutsIntroAuto' : 'cutsIntroNoYield')
-        + ' ' + t('cutsGrassAge').replace('{n}', ageN).replace('{max}', grasslandSeasonLimit(farm));
-
-    const cuts = Array.isArray(field.cuts) ? field.cuts : [];
-    const allChecks = [['harvested', 'cutHarvested'], ['fertilized', 'cutFertilized'], ['limed', 'cutLimed'], ['rolled', 'cutRolled']];
-    const litres = l => Math.round(l).toLocaleString(FIN_LOCALE()) + ' l';
-    const fromGame = escapeHtml(t('cutsFromGameHint'));
-    // Month names come in capitals for the header; in a sentence Polish writes them in lower case.
-    const monthWord = m => { const w = translateMonth(m).toLowerCase(); return currentLang === 'pl' ? w : w.charAt(0).toUpperCase() + w.slice(1); };
-    // How the meadow stands in the game right now (Farmer Planner Link).
-    const meadow = meadowLiveText(meadowLiveState(field, todayLiveFieldsById(farm)));
-    const liveEl = document.getElementById('cuts-live');
-    if (liveEl) {
-        liveEl.hidden = !meadow;
-        liveEl.innerHTML = meadow ? `<span class="live-link-dot" aria-hidden="true"></span> ${escapeHtml(meadow)}` : '';
-    }
-    let html = '';
-    cuts.forEach((c, i) => {
-        const need = cutChecksNeeded(farm, field, cutsFieldIdx, i);
-        const checks = allChecks.filter(([k]) => need[k] || c[k]);
-        const early = cutTooEarly(field, i);
-        const badges = [
-            c.auto ? `<span class="cuts-badge" title="${escapeHtml(t('cutsAutoHint'))}">${escapeHtml(t('cutsAuto'))}</span>` : '',
-            c.game && c.game.harvested ? `<span class="cuts-badge cuts-badge--game" title="${fromGame}"><i class="fa-solid fa-gamepad" aria-hidden="true"></i> ${escapeHtml(t('cutsFromGame'))}</span>` : ''
-        ].join('');
-        html += `${i ? '<span class="cuts-link" aria-hidden="true"></span>' : ''}
-        <div class="cuts-node${c.harvested ? ' is-done' : ''}">
-            <span class="cuts-node-label">${t('cutsCutN').replace('{n}', i + 1)}${badges}</span>
-            <button type="button" class="cuts-remove" data-cut="${i}" title="${t('cutsRemove')}" aria-label="${t('cutsRemove')}"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
-            <select class="feed-input cuts-month" data-cut="${i}" aria-label="${escapeHtml(t('cutsCutN').replace('{n}', i + 1))}">${cutsMonthOptions(c.month)}</select>
-            ${early ? `<span class="cuts-warn"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> ${escapeHtml(t('cutsTooEarly').replace('{month}', monthWord(early)))}</span>` : ''}
-            <div class="cuts-use-row">
-                <select class="feed-input cuts-use" data-cut="${i}">${CUT_USES.map(u => `<option value="${u}" ${c.use === u ? 'selected' : ''}>${t('cutUse_' + u)}</option>`).join('')}</select>
-                ${perCut > 0 ? `<span class="cuts-yield">≈ ${litres(perCut)}</span>` : ''}
-            </div>
-            <div class="cuts-checks">${checks.map(([k, lbl]) => `<label><input type="checkbox" class="fp-check cuts-check" data-cut="${i}" data-key="${k}" ${c[k] ? 'checked' : ''}> <span>${t(lbl)}</span>${c.game && c.game[k] ? ` <i class="fa-solid fa-gamepad cuts-game-mark" title="${fromGame}" aria-label="${fromGame}"></i>` : ''}</label>`).join('')}</div>
-        </div>`;
-    });
-    html += `${cuts.length ? '<span class="cuts-link" aria-hidden="true"></span>' : ''}
-        <button type="button" class="cuts-add"><i class="fa-solid fa-plus" aria-hidden="true"></i> ${t('cutsAdd')}</button>`;
-    body.innerHTML = html;
-    const summary = document.getElementById('cuts-summary');
-    if (summary) {
-        const parts = [];
-        if (cuts.length && perCut > 0) parts.push(t('cutsTotal').replace('{n}', cuts.length).replace('{l}', litres(perCut * cuts.length)));
-        if (readyMonths.length) parts.push(t('cutsReadyMonths').replace('{list}', readyMonths.map(monthWord).join(', ')));
-        summary.textContent = parts.join(' · ');
-        summary.hidden = !parts.length;
-    }
-    const replan = document.getElementById('cuts-replan');
-    if (replan) replan.hidden = !readyMonths.length;
-    const add = body.querySelector('.cuts-add');
-    if (add) add.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-}
-
-// A cut planned before the field can have grown back from the cut before it:
-// the month it is fully grown again (crop file), or null. A cut made is past
-// warning.
-function cutTooEarly(field, i) {
-    const cuts = field.cuts || [];
-    const prev = cuts[i - 1], cut = cuts[i];
-    const a = cropFileRead(field.crop);
-    if (!prev || !cut || cut.harvested || !prev.month || !cut.month || !a || !a.regrowAfter) return null;
-    const ready = a.regrowAfter[String(prev.month).toUpperCase()];
-    if (!ready) return null;
-    const from = ALL_MONTHS.indexOf(String(prev.month).toUpperCase());
-    const gap = m => (ALL_MONTHS.indexOf(m) - from + 12) % 12;
-    return gap(String(cut.month).toUpperCase()) < gap(ready) ? ready : null;
-}
-
-function updateCutsField(fn) {
-    const allFarms = getAllFarms();
-    const farm = allFarms.find(f => f.id === currentFarmId);
-    const field = farm && (farm.fields || [])[cutsFieldIdx];
-    if (!field) return;
-    if (!Array.isArray(field.cuts)) field.cuts = [];
-    fn(field);
-    saveFarmData(farm);
-    renderCutsModal();
-}
-
-window.openCutsModal = function (idx) {
-    cutsFieldIdx = idx;
-    renderCutsModal();
-    openModal(document.getElementById('cuts-modal'));
-};
-
-(function wireCutsModal() {
-    const modal = document.getElementById('cuts-modal');
-    const body = document.getElementById('cuts-body');
-    if (!modal || !body) return;
-    const close = () => { closeModal(modal); cutsFieldIdx = null; renderSeasonView(); };
-    document.getElementById('cuts-close').addEventListener('click', close);
-    const replan = document.getElementById('cuts-replan');
-    if (replan) replan.addEventListener('click', () => updateCutsField(f => { replanCuts(getCurrentFarm(), f); }));
-    modal.addEventListener('click', e => { if (e.target === modal) close(); });
-    document.addEventListener('keydown', e => { if (e.key === 'Escape' && modal.style.display === 'flex') close(); });
-    body.addEventListener('change', e => {
-        const el = e.target;
-        const i = el.dataset.cut;
-        // A month or use picked by hand: the cut is the player's now, and the plan isn't made again.
-        if (el.classList.contains('cuts-month')) {
-            updateCutsField(f => { f.cuts[+i].month = el.value; delete f.cuts[+i].auto; f.cutsTouched = true; });
-        } else if (el.classList.contains('cuts-use')) {
-            updateCutsField(f => { f.cuts[+i].use = el.value; delete f.cuts[+i].auto; f.cutsTouched = true; });
-        } else if (el.classList.contains('cuts-check')) {
-            updateCutsField(f => {
-                f.cuts[+i][el.dataset.key] = el.checked;
-                // Linked to the field: limed = fresh liming (pH 100%), rolled = rolling chip on.
-                if (el.dataset.key === 'limed' && el.checked) applyLiming(f, (getCurrentFarm() || {}).currentSeason || 1);
-                if (el.dataset.key === 'rolled') { f.rolling = f.cuts.some(c => c.rolled); f.rollingDone = f.rolling; }
-            });
-        }
-    });
-    body.addEventListener('click', e => {
-        if (e.target.closest('.cuts-add')) {
-            updateCutsField(f => {
-                const last = f.cuts[f.cuts.length - 1];
-                const from = last ? last.month : (f.sowingMonth || '').toUpperCase();
-                const idx = ALL_MONTHS.indexOf(from);
-                const month = idx >= 0 ? ALL_MONTHS[(idx + 1) % 12] : '';
-                f.cuts.push({ month, use: last ? last.use : 'hay', harvested: false, fertilized: false, limed: false, rolled: false });
-                f.cutsTouched = true;
-                // Grass you cut is in the ground — no seed needed for it any more.
-                f.state = 'Planted';
-            });
-        }
-        const rm = e.target.closest('.cuts-remove');
-        if (rm) updateCutsField(f => { f.cuts.splice(+rm.dataset.cut, 1); f.cutsTouched = true; });
-    });
-})();
-
-// State column: grassland gets a "Cuts" button (done / planned) that opens
-// the cuts timeline; everything else the sown / not sown badge (a toggle in
-// the current season).
-// Grassland age is shown under the crop name (grassAgeCaption), not here, so
-// the state column stays narrow.
-// A planned cut of this month not made yet.
-function fieldCutDue(field, month) {
-    const m = String(month || '').toUpperCase();
-    return !!m && (Array.isArray(field.cuts) ? field.cuts : []).some(c => !c.harvested && String(c.month || '').toUpperCase() === m);
-}
-
-function stateCellHtml(field, idx, isPastSeason, stateDisplay, month) {
-    if (isCutCrop(field.crop)) {
-        const cuts = Array.isArray(field.cuts) ? field.cuts : [];
-        const done = cuts.filter(c => c.harvested).length;
-        const text = cuts.length ? t('cutsBadge').replace('{done}', done).replace('{n}', cuts.length) : t('cutsBadgeEmpty');
-        const cls = `badge badge--cuts${cuts.length && done === cuts.length ? ' is-complete' : ''}`;
-        const title = t('cutsOpenHint');
-        return isPastSeason
-            ? `<span class="${cls}" title="${title}"><i class="fa-solid fa-scissors" aria-hidden="true"></i> ${text}</span>`
-            : `<div class="state-pills"><button type="button" class="cuts-open" data-idx="${idx}" title="${title}"><span class="${cls}"><i class="fa-solid fa-scissors" aria-hidden="true"></i> ${text}</span></button>${fieldCutDue(field, month) ? `<button type="button" class="cuts-open" data-idx="${idx}" title="${title}"><span class="badge badge--job">${escapeHtml(t('cutDueNow'))}</span></button>` : ''}</div>`;
-    }
+// State column: grassland gets its cuts badge (grassland-view.js), which
+// opens the grassland window; everything else the sown / not sown badge (a
+// toggle in the current season). Grassland age is shown under the crop name
+// (grassAgeCaption), so the state column stays narrow.
+function stateCellHtml(field, idx, isPastSeason, stateDisplay, month, farm) {
+    if (isCutCrop(field.crop)) return grassBadgeHtml(farm, field, idx, isPastSeason, month);
     return isPastSeason ? stateDisplay : `<button type="button" class="state-toggle" data-idx="${idx}" title="${t('stateToggleHint')}">${stateDisplay}</button>`;
 }
 
@@ -733,9 +435,8 @@ function renderFieldModal() {
     // Cuts / work / treatments.
     const work = [];
     if (isCutCrop(field.crop)) {
-        const cuts = Array.isArray(field.cuts) ? field.cuts : [];
-        work.push(`<p>${cuts.length ? t('cutsBadge').replace('{done}', cuts.filter(c => c.harvested).length).replace('{n}', cuts.length) : t('cutsBadgeEmpty')}</p>
-            <button type="button" class="settings-btn field-view-cuts">${t('cutsOpenHint')}</button>`);
+        work.push(`<p>${escapeHtml(grassSummaryText(farm, field))}</p>
+            <button type="button" class="settings-btn field-view-cuts">${t('grassOpenHint')}</button>`);
     } else if (field.crop) {
         // The work list itself, ticked off right here; reorder / add / remove in the work window.
         const list = withSowFromState(field, fieldWork(field) || suggestedWork(field, idx, farm));
@@ -1022,7 +723,7 @@ window.openFieldModal = function (idx, tab) {
         }
         if (e.target.closest('.field-view-cuts')) {
             close();
-            openCutsModal(idx);
+            openGrassModal(idx);
         } else if (e.target.closest('.field-view-work')) {
             close();
             workReturnToField = idx;
@@ -1699,8 +1400,8 @@ if (fieldsBody) fieldsBody.addEventListener('contextmenu', e => {
 // dialog — lime a field, lime it again when it's running low, or take a
 // mistaken liming back.
 if (fieldsBody) fieldsBody.addEventListener('click', async e => {
-    const cutsBtn = e.target.closest('.cuts-open');
-    if (cutsBtn && !isEditMode) { openCutsModal(parseInt(cutsBtn.dataset.idx, 10)); return; }
+    const grassBtn = e.target.closest('.grass-open');
+    if (grassBtn && !isEditMode) { openGrassModal(parseInt(grassBtn.dataset.idx, 10)); return; }
     if (e.target.closest('.field-open-callout-close')) { markFieldViewKnown(); return; }
     const fieldBtn = e.target.closest('.field-open');
     if (fieldBtn && !isEditMode) { openFieldModal(parseInt(fieldBtn.dataset.idx, 10)); return; }
@@ -1803,26 +1504,6 @@ function loadSeasonHistory(farm, seasonNum) {
     const out = {};
     for (let s = 1; s < seasonNum; s++) out[s] = loadSeasonFields(farm, s);
     return out;
-}
-
-// Seasons in a row the same grassland crop has been on this field number,
-// counting the viewed one (1 = sown this season).
-function grasslandSeasonCount(field, history, seasonNum) {
-    const key = (field.number || '').toString().trim();
-    let n = 1;
-    for (let s = seasonNum - 1; s >= 1; s--) {
-        const prev = (history[s] || []).some(f => (f.number || '').toString().trim() === key && cropOrderKey(f.crop) === cropOrderKey(field.crop));
-        if (!prev) break;
-        n++;
-    }
-    return n;
-}
-
-// Farm setting: after how many seasons grassland should be ploughed up (default 4).
-const GRASSLAND_SEASONS_DEFAULT = 4;
-function grasslandSeasonLimit(farm) {
-    const v = parseInt(farm && farm.grasslandMaxSeasons, 10);
-    return v > 0 ? v : GRASSLAND_SEASONS_DEFAULT;
 }
 
 // "⟳ season 3" on its own line under the crop name (the repeat badge moves
@@ -2150,7 +1831,7 @@ function renderFieldsTable(fields) {
                     <td>${areaCell}</td>
                     <td class="crop-cell">${field.crop ? translateCropName(field.crop) : '-'}${grassAge ? '' : rotationBadge}${grassAge ? grassAgeCaption(grassAge, rotationBadge) : ''}${catchCropCaption(field)}${isPastSeason ? '' : rotationCaptionHtml(farm, field, seasonHistory)}</td>
                     <td>${field.sowingMonth ? translateMonth(field.sowingMonth) : '-'}</td>
-                    <td>${!isPastSeason && field.crop && !isCutCrop(field.crop) ? workCellHtml(field, origIdx, farm, stateBadge, stateLabel) : stateCellHtml(field, origIdx, isPastSeason, stateDisplay, farm ? getFarmCurrentMonth(farm) : null)}</td>
+                    <td>${!isPastSeason && field.crop && !isCutCrop(field.crop) ? workCellHtml(field, origIdx, farm, stateBadge, stateLabel) : stateCellHtml(field, origIdx, isPastSeason, stateDisplay, farm ? getFarmCurrentMonth(farm) : null, farm)}</td>
                     <td class="plan-next-cell">${isPastSeason || !farm ? '' : `<div class="state-pills">${workNextChipHtml(field, origIdx, farm)}${fieldPlanBadgeHtml(fieldPlanStatus(farm, field), true)}</div>`}</td>
                     <td class="treatments-cell">
                         ${(() => {
@@ -2268,7 +1949,7 @@ function sowPickChipsHtml(month, crop) {
 // Field data the edit card has no inputs for — carried through edit mode as is.
 // Rolling is set with the chip in the table, so it rides along here too; id
 // is the field's stable identity (see ensureFieldIds).
-const FIELD_EXTRA_KEYS = ['id', 'plowRequired', 'stones', 'weeds', 'weedsManual', 'deepTilled', 'work', 'workFor', 'workCleared', 'workDetected', 'workSeen', 'workRise', 'groundSeen', 'groundBaseline', 'lease', 'areaSource', 'rolling', 'rollingDone', 'limePrev', 'rotation', 'nextCrop', 'planAhead', 'plannedFrom', 'cutsCrop', 'cutsTouched'];
+const FIELD_EXTRA_KEYS = ['id', 'plowRequired', 'stones', 'weeds', 'weedsManual', 'deepTilled', 'work', 'workFor', 'workCleared', 'workDetected', 'workSeen', 'workRise', 'groundSeen', 'groundBaseline', 'lease', 'areaSource', 'rolling', 'rollingDone', 'limePrev', 'rotation', 'nextCrop', 'planAhead', 'plannedFrom', 'grass'];
 
 // --- Stable field ids --------------------------------------------------------
 // Soil, field size and name, fertilization plan, feed use and straw are stored under
@@ -2353,8 +2034,7 @@ function buildFieldEditCard(field, opts) {
     const limeSeason = (field.limeAppliedSeason !== undefined && field.limeAppliedSeason !== null) ? field.limeAppliedSeason : '';
 
     return `
-        <tr class="field-edit-tr${isSplit ? ' field-split-row' : ''}${field.lease ? ' field-lease-row' : ''}" data-extra="${escapeHtml(JSON.stringify(fieldExtras(field)))}" data-manure="${field.manure ? '1' : '0'}" data-fertilizer="${field.fertilizer ? '1' : '0'}" data-cuts="${escapeHtml(JSON.stringify(Array.isArray(field.cuts) ? field.cuts : []))}"
-            data-state="${field.state === 'Planted' ? 'Planted' : 'To Plant'}" data-tillage="${field.tillage === 'plowed' || field.tillage === 'noTill' ? field.tillage : ''}" data-lime-season="${limeSeason}" data-lime-ph="${limePh != null ? limePh : ''}">
+        <tr class="field-edit-tr${isSplit ? ' field-split-row' : ''}${field.lease ? ' field-lease-row' : ''}" data-extra="${escapeHtml(JSON.stringify(fieldExtras(field)))}" data-manure="${field.manure ? '1' : '0'}" data-fertilizer="${field.fertilizer ? '1' : '0'}"            data-state="${field.state === 'Planted' ? 'Planted' : 'To Plant'}" data-tillage="${field.tillage === 'plowed' || field.tillage === 'noTill' ? field.tillage : ''}" data-lime-season="${limeSeason}" data-lime-ph="${limePh != null ? limePh : ''}">
             <td colspan="7">
                 <div class="field-card">
                     <label class="field-card-select" title="${t('bulkSelectCard')}"><input type="checkbox" class="edit-bulk-check fp-check" aria-label="${t('bulkSelectCard')}"></label>
@@ -2640,7 +2320,13 @@ function autoFillFieldArea(row) {
 
     const save = readSaveFields(farm);
     const saveAreas = {};
-    if (save.ok) save.fields.forEach(f => { if (f.areaHa != null) saveAreas[f.id] = f.areaHa; });
+    if (save.ok) {
+        const ground = saveGroundFields(farm, save.fields.map(f => f.id), { cachedOnly: true });
+        save.fields.forEach(f => {
+            const ha = f.areaHa != null ? f.areaHa : (ground && ground.fields[f.id] ? ground.fields[f.id].ha : null);
+            if (ha != null) saveAreas[f.id] = ha;
+        });
+    }
     const parts = ids.map(id => ({ id, ha: knownFieldHa(farm, id, saveAreas) }));
     const missing = parts.filter(p => p.ha == null).map(p => p.id);
     if (missing.length) {
@@ -2748,8 +2434,10 @@ if (restoreFieldsBtn) restoreFieldsBtn.addEventListener('click', () => restoreFi
 // "Fields from game": fills the fields table from the savegame. Owned fields
 // missing from the table are added (number + area); rows whose area is empty
 // or came from the game get the game's area (Precision Farming's field area,
-// summed for joined numbers like "12-13"); a row whose planned crop is what's
-// growing in the game is marked sown. A hand-typed area stays — it overrides.
+// else the worked soil of the save; summed for joined numbers like "12-13");
+// a row whose planned crop is what's growing in the game is marked sown. A
+// hand-typed area stays — it overrides. Fields the game's soil shows joined
+// come in as one row; ones already in the plan apart are joined on a yes.
 // The planned crop itself is never touched: planning is the point.
 // A farm with no fields yet (every new farm): what to do next, instead of an
 // empty table. With a save: load its fields; without: link one, or add by hand.
@@ -2779,6 +2467,54 @@ document.addEventListener('click', e => {
     }
 });
 
+// Field areas and joined fields from the save's worked ground
+// (readFieldGroundFromSave), kept while the ground file stays the same: it takes
+// a second or so. cachedOnly: only what was read already (typing in Edit).
+let SAVE_GROUND_CACHE = null;
+function saveGroundFields(farm, ids, { cachedOnly = false } = {}) {
+    if (!farm || !farm.saveGamePath || !ids || !ids.length) return null;
+    const file = path.join(path.dirname(farm.saveGamePath), 'densityMap_ground.gdm');
+    let stamp;
+    try { const st = fs.statSync(file); stamp = [file, st.mtimeMs, st.size, ids.join(',')].join('|'); } catch (e) { return null; }
+    if (SAVE_GROUND_CACHE && SAVE_GROUND_CACHE.stamp === stamp) return SAVE_GROUND_CACHE.result;
+    if (cachedOnly) return null;
+    const r = readFieldGroundFromSave(farm.saveGamePath, ids);
+    SAVE_GROUND_CACHE = { stamp, result: r.ok ? r : null };
+    return SAVE_GROUND_CACHE.result;
+}
+
+function fieldNumberParts(num) {
+    return String(num || '').split(/[^0-9]+/).filter(Boolean).map(s => String(parseInt(s, 10)));
+}
+
+// Joined fields in the game that the plan has as separate rows: [{ ids, number,
+// rows, ha }]. Only rows that are each one whole field (not split between
+// crops, not already joined with another), and not a group kept apart before.
+function fieldsToJoin(farm, groups, groupHa) {
+    const kept = new Set(farm.joinedFieldsKept || []);
+    const rowsOf = id => (farm.fields || []).filter(f => String(f.number || '').trim() === id);
+    return (groups || []).map(ids => {
+        const number = joinedFieldNumber(ids);
+        if (kept.has(number)) return null;
+        if ((farm.fields || []).some(f => { const p = fieldNumberParts(f.number); return p.length > 1 && p.some(id => ids.includes(id)); })) return null;
+        const rows = [];
+        for (const id of ids) {
+            const r = rowsOf(id);
+            if (r.length > 1) return null;
+            if (r.length) rows.push(r[0]);
+        }
+        return rows.length >= 2 ? { ids, number, rows, ha: groupHa(ids) } : null;
+    }).filter(Boolean);
+}
+
+// One row for the joined fields: the plan of the biggest of them, the game's area.
+function joinFieldRows(farm, join) {
+    const base = join.rows.slice().sort((a, b) => (parseFloat(b.area) || 0) - (parseFloat(a.area) || 0))[0];
+    base.number = join.number;
+    if (join.ha != null) { base.area = join.ha.toFixed(2); base.areaSource = 'game'; }
+    farm.fields = farm.fields.filter(f => f === base || !join.rows.includes(f));
+}
+
 async function loadFieldsFromGame() {
     const allFarms = getAllFarms();
     const farm = allFarms.find(f => f.id === currentFarmId);
@@ -2791,7 +2527,22 @@ async function loadFieldsFromGame() {
     const byId = {};
     save.fields.forEach(f => { byId[f.id] = f; });
     const usePfArea = modEnabled('precisionFarming');
-    const partsOf = num => String(num || '').split(/[^0-9]+/).filter(Boolean).map(s => String(parseInt(s, 10)));
+    const partsOf = fieldNumberParts;
+    // Area of one field: Precision Farming's, else the worked soil's. A group the
+    // soil shows joined: the soil's, the strip between them included.
+    const ground = saveGroundFields(farm, save.fields.map(f => f.id));
+    const groups = ground ? ground.groups : [];
+    const sameGroup = ids => groups.some(g => g.length === ids.length && ids.every(id => g.includes(id)));
+    const fieldHa = id => {
+        const g = byId[id];
+        if (usePfArea && g && g.areaHa != null) return g.areaHa;
+        return ground && ground.fields[id] ? ground.fields[id].ha : null;
+    };
+    const areaOf = ids => {
+        if (ids.length > 1 && sameGroup(ids) && ground.fields[ids[0]]) return ground.fields[ids[0]].groupHa;
+        const parts = ids.map(fieldHa);
+        return parts.every(ha => ha != null) ? parts.reduce((s, ha) => s + ha, 0) : null;
+    };
     const counts = {};
     (farm.fields || []).forEach(f => { const k = String(f.number || '').trim(); counts[k] = (counts[k] || 0) + 1; });
 
@@ -2805,7 +2556,7 @@ async function loadFieldsFromGame() {
         if (!games.length || games.length !== ids.length) return;
         // Area: whole (not split) rows only — the game knows the plot, not your split.
         const key = String(field.number || '').trim();
-        const gameHa = usePfArea && games.every(g => g.areaHa != null) ? games.reduce((s, g) => s + g.areaHa, 0) : null;
+        const gameHa = areaOf(ids);
         if (gameHa != null && counts[key] === 1) {
             const cur = parseFloat(field.area) || 0;
             if (!cur || field.areaSource === 'game') {
@@ -2821,39 +2572,71 @@ async function loadFieldsFromGame() {
             sown++;
         }
     });
-    save.fields.forEach(g => {
-        if (covered.has(String(g.id))) return;
+    // New fields; joined ones (none of them in the plan yet) as one row.
+    const addRow = ids => {
+        const ha = areaOf(ids);
         farm.fields = farm.fields || [];
         farm.fields.push({
-            number: String(g.id),
-            area: usePfArea && g.areaHa != null ? g.areaHa.toFixed(2) : '0',
-            areaSource: usePfArea && g.areaHa != null ? 'game' : undefined,
+            number: joinedFieldNumber(ids),
+            area: ha != null ? ha.toFixed(2) : '0',
+            areaSource: ha != null ? 'game' : undefined,
             crop: '', sowingMonth: '', state: 'To Plant', tillage: null,
-            catchCrop: '', catchSowingMonth: '', rolling: false, cuts: [], manure: false, fertilizer: false,
+            catchCrop: '', catchSowingMonth: '', rolling: false, manure: false, fertilizer: false,
             id: newFieldId()
         });
+        ids.forEach(id => covered.add(id));
         added++;
-    });
+    };
+    groups.forEach(ids => { if (ids.every(id => !covered.has(id))) addRow(ids); });
+    save.fields.forEach(g => { if (!covered.has(String(g.id))) addRow([String(g.id)]); });
+    const joins = fieldsToJoin(farm, groups, areaOf);
     syncWeedsFromSave(farm);
     saveFarmData(farm);
     renderSeasonView();
     await showNotice(t('loadFieldsTitle'), loadFieldsMessage({
         own: save.fields.length, all: save.mapFieldCount, added, areas, sown, keptManual,
-        farmName: gameFarmNameOf(farm), noPf: !usePfArea
+        farmName: gameFarmNameOf(farm), noPf: !usePfArea, groundArea: !!ground,
+        joined: groups.map(joinedFieldNumber)
     }));
+    if (joins.length) await askJoinFields(farm, joins);
+}
+
+// Fields joined in the game but apart in the plan: join them (one row each
+// group, the plan of the biggest) or keep them apart — then not asked again.
+async function askJoinFields(farm, joins) {
+    const list = joins.map(j => '• ' + j.ids.join(' + ') + (j.ha != null ? ' · ' + j.ha.toFixed(2) + ' ha' : '')).join('\n');
+    const ok = await showDialog({
+        title: t('joinFieldsTitle'),
+        body: t('joinFieldsBody').replace('{list}', list),
+        confirmText: t('joinFieldsConfirm'),
+        cancelText: t('joinFieldsKeep'),
+        icon: 'fa-object-group'
+    });
+    const fresh = getCurrentFarm();
+    if (!fresh || fresh.id !== farm.id) return;
+    if (ok) {
+        writeFieldsBackup(fresh, fresh.fields || [], 'pre-import');
+        const haOf = ids => (joins.find(j => j.number === joinedFieldNumber(ids)) || {}).ha;
+        fieldsToJoin(fresh, joins.map(j => j.ids), haOf).forEach(j => joinFieldRows(fresh, j));
+    } else {
+        fresh.joinedFieldsKept = [...new Set([...(fresh.joinedFieldsKept || []), ...joins.map(j => j.number)])];
+    }
+    saveFarmData(fresh);
+    renderSeasonView();
 }
 
 // The "Fields from game" summary: how many of the map's fields are on the
 // player's land (only those are added), which farm of a multiplayer save that
 // is, and why no area came from the game without Precision Farming.
-function loadFieldsMessage({ own, all, added, areas, sown, keptManual, farmName, noPf }) {
+function loadFieldsMessage({ own, all, added, areas, sown, keptManual, farmName, noPf, groundArea, joined }) {
     const lines = [];
     if (farmName) lines.push(t('loadFieldsFarm').replace('{farm}', farmName));
     if (all) lines.push(t('loadFieldsOwned').replace('{own}', own).replace('{all}', all));
     lines.push(t('loadFieldsDone').replace('{a}', added).replace('{h}', areas).replace('{s}', sown)
         + (keptManual ? ' ' + t('loadFieldsKeptManual').replace('{n}', keptManual) : ''));
+    if (joined && joined.length) lines.push(t('loadFieldsJoined').replace('{list}', joined.join(', ')));
     lines.push(t('loadFieldsOwnedHint'));
-    if (noPf) lines.push(t('loadFieldsNoPfArea'));
+    if (noPf) lines.push(t(groundArea ? 'loadFieldsGroundArea' : 'loadFieldsNoPfArea'));
     return lines.join('\n');
 }
 
@@ -3020,7 +2803,6 @@ function collectEditedFields(farm) {
             // plan; the edit card no longer shows them, so just carry
             // through whatever was already on the field when edit mode
             // opened (stamped onto the row as data attributes).
-            cuts: (() => { try { return JSON.parse(row.dataset.cuts || '[]'); } catch { return []; } })(),
             manure: row.dataset.manure === '1',
             fertilizer: row.dataset.fertilizer === '1',
             ...(() => { try { return JSON.parse(row.dataset.extra || '{}'); } catch { return {}; } })(),
@@ -3139,7 +2921,7 @@ if (editSeasonBtn) {
             const { fields: newFields, fieldSizes: newFieldSizes, missingNumber } = collectEditedFields(allFarms[idx]);
             fieldsBody.querySelectorAll('.field-number.is-invalid').forEach(el => el.classList.remove('is-invalid'));
             if (missingNumber.length) {
-                missingNumber.forEach(el => el.classList.add('is-invalid'));
+                missingNumber.forEach(el => { el.classList.add('is-invalid'); motionShake(el); });
                 missingNumber[0].focus();
                 showNotice(t('missingFieldNumberTitle'), t('missingFieldNumberBody'), true);
                 return;

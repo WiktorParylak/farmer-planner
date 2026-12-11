@@ -200,22 +200,6 @@ test('timeline edit: a crop set by hand keeps its month and catch crop when the 
     assert.strictEqual(f.planAhead, undefined);
 }));
 
-test('timeline edit: undoing the crop generator keeps the crops set by hand since', async () => {
-    const farm = await freshFarm();
-    const f = farm.fields[0];
-    delete f.rotation;
-    farm.cropGenerator = { ...(farm.cropGenerator || {}), undo: { at: Date.now(), fields: [{ idx: 0, number: f.number, before: { nextCrop: null, planAhead: null } }] } };
-    f.nextCrop = { crop: 'Barley', sowingMonth: 'OCTOBER', reason: 'x' };
-    f.planAhead = [{ step: 2, crop: 'Canola', sowingMonth: 'AUGUST', manual: true }];
-    saveFarmData(farm);
-    const done = undoCropGenerator(farm);
-    await answerDialog('confirm');
-    await done;
-    const after = getCurrentFarm().fields[0];
-    assert.strictEqual(after.planAhead && after.planAhead[0].crop, 'Canola', 'the crop set by hand stays');
-    assert.strictEqual(after.nextCrop && after.nextCrop.crop, '', 'the generator\'s crop before it is gone, a fallow year holds its place');
-});
-
 test('timeline edit: the rotation view puts each planned crop in the season it is sown in', () => withCalendar({ ...TL_CAL, Buckwheat: { JULY: 'SEPTEMBER' } }, () => {
     const farm = { currentSeason: 2, month: 'AUGUST', fields: [] };
     // Barley off in July, buckwheat after it, wheat in October of the same season, a fallow year, canola.
@@ -268,23 +252,6 @@ test('timeline edit: a crop set by hand stays in its season when the crops befor
     const barley = tlBars(farm, f).find(b => b.crop === 'Barley');
     assert.deepStrictEqual([barley.source.season, barley.source.planSeason], [4, 3]);
     assert.ok(timelineTrackHtml([barley], f, 0, 'AUGUST', false, 36).includes('is-drifted'));
-}));
-
-test('timeline edit: the crop generator leaves a field planned by hand alone, season by season', async () => withCalendar({ ...TL_CAL, Buckwheat: { JULY: 'SEPTEMBER' } }, async () => {
-    const farm = await freshFarm();
-    farm.month = 'AUGUST';
-    const f = farm.fields[0];
-    delete f.rotation;
-    Object.assign(f, { crop: 'Barley', sowingMonth: 'OCTOBER', state: 'To Plant' });
-    // Two crops next season, then a fallow year, then canola.
-    f.nextCrop = { crop: 'Buckwheat', sowingMonth: 'JULY', manual: true };
-    f.planAhead = [{ step: 2, crop: 'Wheat', sowingMonth: 'OCTOBER', manual: true }, { step: 3, crop: '', sowingMonth: '', manual: true }, { step: 4, crop: 'Canola', sowingMonth: 'AUGUST', manual: true }];
-    const row = (k, chosen) => buildCropGeneratorPlan(farm, { k, chosen: chosen || {} }).proposals.find(p => p.idx === 0);
-    const next = row(1);
-    assert.deepStrictEqual([next.status, next.to, next.changed], ['handPlan', 'Wheat', false], 'the last crop of the season');
-    assert.deepStrictEqual([row(2).status, row(2).to, row(2).changed], ['handPlan', '', false], 'the fallow year');
-    assert.deepStrictEqual([row(3).to, row(3).changed], ['Canola', false]);
-    assert.strictEqual(t('genFor_handPlan') !== 'genFor_handPlan', true);
 }));
 
 // ---------- on screen ----------

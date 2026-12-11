@@ -223,6 +223,7 @@ function seedDemoFarm(farm) {
         ],
         month: "SEPTEMBER",
         currentSeason: 2,
+        grassSchema: 1,
         yearNumber: 2,
         fieldSizes: { "4": 5 },
         fields: [
@@ -232,7 +233,13 @@ function seedDemoFarm(farm) {
             field("4", 2.0, "Soybean", "APRIL", "To Plant", "noTill", { ...lime(1.0, 2), catchCrop: "Oilseedradish", catchSowingMonth: "SEPTEMBER" }),
             field("4", 2.5, "Maize", "APRIL", "To Plant", "plowed", lime(1.0, 2)),
             field("5-6", 6.8, "Canola", "AUGUST", "Planted", "plowed", { ...lime(0.2, 1), manure: true }),
-            field("8", 3.0, "Grass", "MARCH", "Planted", "noTill", { ...lime(0.8, 1), cuts: [{ month: 'MAY', use: 'silage', harvested: true, fertilized: true }, { month: 'JULY', use: 'hay', harvested: true }] })
+            field("8", 3.0, "Grass", "MARCH", "Planted", "noTill", {
+                ...lime(0.8, 1),
+                grass: {
+                    crop: 'Grass', sownSeason: 1, start: 'MARCH', use: 'hay', useByCut: { 1: 'silage' }, plough: false, prep: {},
+                    cuts: [{ month: 'MAY', use: 'silage', from: 'game', prep: { fert: true } }, { month: 'JULY', use: 'hay', from: 'user', prep: {} }]
+                }
+            })
         ],
         supplyRates: {
             defaultOverridesCleaned: true,
@@ -473,7 +480,7 @@ const TUTORIAL_CHAPTERS = [
             tutInfo('c14', () => tq('#fields-body .field-open')),
             tutInfo('c2', '#fields-body .badge--plant-now'),
             tutInfo('c3', () => [tq('#fields-body .badge--planted'), tq('#fields-body .badge--to-plant')]),
-            tutInfo('c11', () => tq('#fields-body .cuts-open')),
+            tutInfo('c11', () => tq('#fields-body .grass-open')),
             tutInfo('c4', () => { const b = tq('#fields-body .badge--rotation-warn'); return b ? b.closest('tr') : null; }),
             tutInfo('c5', () => tqa('#fields-body tr.field-split-row')),
             tutInfo('c6', () => { const s = tq('#fields-body .field-number-sep'); return s ? s.closest('tr') : null; }),
@@ -484,6 +491,7 @@ const TUTORIAL_CHAPTERS = [
             tutInfo('c13', () => tqa('#fields-body .weeds-toggle')),
             tutInfo('c10', ['#total-ha-sum', '#sown-ha-sum']),
             tutInfo('c15', '.sidebar-item--rotation'),
+            tutInfo('c21', '.sidebar-item--cropgenerator'),
             // The timeline: also a place to edit the plan, then back to the table.
             tutClick('c17', '#fields-view-switch button[data-view="timeline"]', () => getFieldsViewMode() === 'timeline'),
             tutInfo('c18', () => tq('#fields-timeline .timeline-bar.is-editable') || tq('#fields-timeline .timeline-table')),

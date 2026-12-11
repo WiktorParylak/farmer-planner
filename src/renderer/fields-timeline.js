@@ -263,17 +263,19 @@ function timelineMainClass(field, currentMonth, isPastSeason) {
     return 'is-planned';
 }
 
-// Grassland's marks for the cuts planned this season.
-function timelineCutsHtml(field, months) {
-    return (field.cuts || []).map((cut, i) => {
+// Grassland's marks for the season's cuts (grassland.js): made ones full,
+// planned ones outlined, each from the month the season's cuts count from on.
+function timelineCutsHtml(farm, field, months, isPastSeason) {
+    const g = fieldGrass(farm, field);
+    let cursor = Math.max(0, timelineMonthPos(g && g.start));
+    return grassFieldSchedule(farm, field, isPastSeason ? null : undefined).map(cut => {
         const pos = timelineMonthPos(cut.month);
         if (pos < 0) return '';
-        const early = cutTooEarly(field, i);
-        const title = [t('timelineCut').replace('{n}', i + 1).replace('{month}', timelineMonthName(cut.month)), t('cutUse_' + cut.use),
-            cut.harvested ? t('timelineCutDone') : '', cut.game && cut.game.harvested ? t('cutsFromGame') : '', cut.auto ? t('cutsAuto') : '',
-            early ? t('cutsTooEarly').replace('{month}', timelineMonthName(early)) : ''].filter(Boolean).join(' · ');
-        const cls = (cut.harvested ? ' is-done' : '') + (cut.auto ? ' is-auto' : '') + (early ? ' is-early' : '');
-        return `<span class="timeline-cut${cls}" style="left:${(pos + 0.5) / months * 100}%" title="${escapeHtml(title)}"></span>`;
+        cursor = timelineNextMonth(pos, cursor);
+        if (cursor >= months) return '';
+        const title = [t('timelineCut').replace('{n}', cut.n).replace('{month}', timelineMonthName(cut.month)), t('grassUse_' + cut.use),
+            cut.done ? t('timelineCutDone') : '', cut.from === 'game' ? t('grassFromGame') : ''].filter(Boolean).join(' · ');
+        return `<span class="timeline-cut${cut.done ? ' is-done' : ''}" style="left:${(cursor + 0.5) / months * 100}%" title="${escapeHtml(title)}"></span>`;
     }).join('');
 }
 
@@ -287,7 +289,7 @@ function timelineBarKind(bar, field, isPastSeason) {
     return 'edit';
 }
 
-function timelineTrackHtml(bars, field, idx, currentMonth, isPastSeason, months) {
+function timelineTrackHtml(bars, field, idx, currentMonth, isPastSeason, months, farm) {
     let html = '';
     bars.forEach(bar => {
         const name = bar.fallow ? t('rotFallow') : translateCropName(bar.crop);
@@ -299,7 +301,7 @@ function timelineTrackHtml(bars, field, idx, currentMonth, isPastSeason, months)
         if (bar.source && bar.source.planSeason) title += ' · ' + t('timelineDrifted').replace('{a}', bar.source.planSeason).replace('{b}', bar.source.season);
         html += timelineBarHtml(bar, cls, name, title, idx, timelineBarKind(bar, field, isPastSeason), months);
     });
-    if (field.crop && isCutCrop(field.crop)) html += timelineCutsHtml(field, months);
+    if (field.crop && isCutCrop(field.crop)) html += timelineCutsHtml(farm, field, months, isPastSeason);
     return html;
 }
 
@@ -371,7 +373,7 @@ function renderFieldsTimeline(fields) {
             return `<tr>
                 <th scope="row" class="timeline-field">${isPastSeason ? label : `<button type="button" class="field-open timeline-field-open" data-idx="${idx}" title="${escapeHtml(t('fieldViewOpenHint'))}">${label}</button>`}
                     <span class="ha-caption">${(parseFloat(field.area) || 0).toFixed(2)} ha</span>${!editable ? '' : `<button type="button" class="timeline-add" data-idx="${idx}" aria-label="${escapeHtml(t('timelineAddTo').replace('{n}', field.number || ''))}" title="${escapeHtml(t('timelineAddTo').replace('{n}', field.number || ''))}"><i class="fa-solid fa-plus" aria-hidden="true"></i></button>`}</th>
-                <td colspan="${months}" class="timeline-track${hasCatch ? ' has-catch' : ''}${editable ? ' is-editable' : ''}" data-idx="${idx}">${nowBand}${timelineTrackHtml(bars, field, idx, currentMonth, isPastSeason, months)}</td>
+                <td colspan="${months}" class="timeline-track${hasCatch ? ' has-catch' : ''}${editable ? ' is-editable' : ''}" data-idx="${idx}">${nowBand}${timelineTrackHtml(bars, field, idx, currentMonth, isPastSeason, months, farm)}</td>
             </tr>`;
         }).join('');
 

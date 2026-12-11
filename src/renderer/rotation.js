@@ -207,7 +207,8 @@ function rotationHarvestMonth(field) {
 // its crop and stays sown. afterMonth: when the crop before it comes off.
 function applyRotationSlot(field, slot, afterMonth) {
     const crop = slot.crop || '';
-    const carriesOn = crop && isPerennialCrop(crop) && cropOrderKey(field.crop) === cropOrderKey(crop);
+    const ploughed = field.grass && field.grass.plough && cropOrderKey(field.grass.crop) === cropOrderKey(field.crop);
+    const carriesOn = crop && isPerennialCrop(crop) && cropOrderKey(field.crop) === cropOrderKey(crop) && !ploughed;
     if (!carriesOn) {
         if (cropOrderKey(field.crop) !== cropOrderKey(crop)) field.tillage = null;
         field.crop = crop;
@@ -1097,12 +1098,12 @@ function renderRotationPanel(titleEl, bodyEl) {
     const farm = getCurrentFarm();
     if (!farm) { bodyEl.innerHTML = ''; return; }
     // "In the game" only while the farm's save has Realistic Crop Rotation.
-    const list = [['plan', 'fa-table-cells', 'rotTabPlan'], ['cycles', 'fa-arrows-spin', 'rotTabCycles'], ['generator', 'fa-wand-magic-sparkles', 'rotTabGenerator']];
+    const list = [['plan', 'fa-table-cells', 'rotTabPlan'], ['cycles', 'fa-arrows-spin', 'rotTabCycles']];
     if (RCR_DATA) list.push(['game', 'fa-gamepad', 'rcrTab']);
     else if (rotationTab === 'game') rotationTab = 'plan';
     const tabs = list.map(([k, icon, key]) =>
         `<button type="button" class="view-tab rotation-tab${k === rotationTab ? ' is-active' : ''}" role="tab" aria-selected="${k === rotationTab}" data-rtab="${k}"${k === 'game' ? ' title="Realistic Crop Rotation"' : ''}><i class="fa-solid ${icon}" aria-hidden="true"></i> ${t(key)}</button>`).join('');
-    const views = { cycles: rotationCyclesHtml, generator: cropGeneratorHtml, game: rcrOverviewHtml };
+    const views = { cycles: rotationCyclesHtml, game: rcrOverviewHtml };
     bodyEl.innerHTML = `<div class="rotation-panel">
         <div class="view-tabs rotation-tabs" role="tablist">${tabs}</div>
         <div class="rotation-body">${(views[rotationTab] || rotationPlanHtml)(farm)}</div>

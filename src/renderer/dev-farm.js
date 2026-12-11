@@ -3,7 +3,7 @@
 // It is meant to show every state the planner has in one place:
 //   fields   — sow now / overdue / planted / empty row, a field shared by two
 //              crops with hectares left unassigned, a catch crop, grassland
-//              with cuts (and a map's own meadow, planned by the app),
+//              with cuts (and a map's own meadow to plough up),
 //              two leases (return / buy), a field with an empty work
 //              list, every lime state (limed this season with an undo history,
 //              limed earlier, low pH, never limed, a crop that takes no lime),
@@ -38,7 +38,7 @@ function devField(number, area, crop, sowingMonth, state, tillage, extra) {
         rolling: false, catchCrop: "", catchSowingMonth: "",
         state, tillage,
         limeAppliedSeason: null, limePh: null,
-        cuts: [], manure: false, fertilizer: false,
+        manure: false, fertilizer: false,
         ...extra
     };
 }
@@ -73,18 +73,18 @@ function devFields() {
             limeAppliedSeason: 2, limePh: 0.9, catchCrop: "Oilseedradish", catchSowingMonth: "SEPTEMBER"
         }),
         devField("5", 2.5, "Maize", "APRIL", "To Plant", "plowed", { limeAppliedSeason: 2, limePh: 0.9, manure: true }),
-        // Grassland: two cuts taken (one ticked by the save), the third planned
-        // by the app, a fourth added by hand too soon after it.
+        // Grassland: two cuts made (one seen in the save, one ticked by hand),
+        // the third planned for now (October); the first went to silage.
         devField("6", 4.0, "Grass", "MARCH", "Planted", null, {
             limeAppliedSeason: DEV_SEASON, limePh: 1, fertilizer: true,
             rotation: { id: "rot_dev_dairy", step: 1, stepSeason: 3 },
-            cutsCrop: "Grass", cutsTouched: true,
-            cuts: [
-                { month: "MAY", use: "silage", harvested: true, fertilized: true, limed: false, rolled: true, game: { harvested: true, fertilized: true } },
-                { month: "JULY", use: "hay", harvested: true, fertilized: false, limed: false, rolled: false },
-                { month: "OCTOBER", use: "hay", auto: true, harvested: false, fertilized: false, limed: false, rolled: false },
-                { month: "NOVEMBER", use: "grass", harvested: false, fertilized: false, limed: false, rolled: false }
-            ]
+            grass: {
+                crop: "Grass", sownSeason: 1, start: "MARCH", use: "hay", useByCut: { 1: "silage" }, plough: false, prep: {},
+                cuts: [
+                    { month: "MAY", use: "silage", from: "game", prep: { fert: true, roll: true } },
+                    { month: "JULY", use: "hay", from: "user", prep: {} }
+                ]
+            }
         }),
         // Leases: one ends and goes back, one is bought at the end.
         devField("7", 1.2, "Potato", "APRIL", "To Plant", "plowed", {
@@ -107,8 +107,10 @@ function devFields() {
         devField("15", 1.75, "", "", "To Plant", null, { rotation: { id: "rot_dev_norfolk", step: 0, stepSeason: 1 } }),
         // Nothing planned and no cycle: giving it one fills in the step's crop.
         devField("16", 0.9, "", "", "To Plant", null, {}),
-        // The map's own grassland under its own name: no cuts yet, the app plans them.
-        devField("17", 2.2, "Lucernemeadow", "APRIL", "Planted", null, {})
+        // The map's own grassland under its own name: no cuts made yet, to plough up after this season.
+        devField("17", 2.2, "Lucernemeadow", "APRIL", "Planted", null, {
+            grass: { crop: "Lucernemeadow", sownSeason: DEV_SEASON, start: "APRIL", use: "silage", useByCut: {}, plough: true, cuts: [], prep: {} }
+        })
     ];
 }
 
@@ -553,6 +555,7 @@ function buildDevFarm({ pl }) {
         gameRules: { plowingRequired: true, stones: true, weeds: true, lime: true },
         yearNumber: DEV_YEAR,
         currentSeason: DEV_SEASON,
+        grassSchema: 1,
         seasonStartedGameYear: DEV_YEAR,
         seasonStartYear: DEV_YEAR,
         // A crop that came off this season, ahead of the rest of the farm.
@@ -628,6 +631,8 @@ function buildDevFarm({ pl }) {
             { id: "save:dev-mixer2", name: "Kuhn Profile 1880", capacity: null, source: "save" }
         ],
         productions: devProductions(),
+        // A mod production whose recipes the app can't read (its file is gone).
+        productionsUnknown: [{ name: "FS25_GrainMill" }],
         storage: devStorage(),
         supplyRates: {
             defaultOverridesCleaned: true,

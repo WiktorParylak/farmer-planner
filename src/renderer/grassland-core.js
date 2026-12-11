@@ -64,4 +64,105 @@ function grassCutSchedule(states, periods, initialState) {
     return { cutMonths: cuts, regrowAfter };
 }
 
-module.exports = { isGrasslandFruit, grassCutSchedule, GRASS_PERIOD_TO_MONTH, GRASS_MONTHS };
+// --- A grassland field's season ---------------------------------------------
+// field.grass = { crop, sownSeason, start, use, useByCut, plough, cuts, prep }:
+//   start     month the season's cuts count from (set at sowing / New Season)
+//   use       what a cut is for unless useByCut says otherwise: grass|hay|silage|sale
+//   useByCut  { [cut number]: use } for single cuts (1 = the season's first)
+//   plough    plough up at the end of this season instead of carrying on
+//   cuts      cuts MADE: [{ month, use, from: 'game'|'user', prep }]
+//   prep      work done for the next cut: { fert, lime, roll }
+// Cuts still to come are never stored: grassScheduleFrom works them out from
+// the last cut made, so a cut made earlier or later moves the rest along.
+
+const GRASS_USES = ['grass', 'hay', 'silage', 'sale'];
+const GRASS_USE_CATEGORY = { grass: 'GRASS', hay: 'HAY', silage: 'SILAGE' };
+
+function grassMonthIdx(m) {
+    return GRASS_MONTHS.indexOf(String(m || '').toUpperCase());
+}
+
+// info: { cutMonths, regrowAfter }; grass: field.grass; now: the farm's month
+// (null = keep cuts planned in past months).
+// -> [{ n, month, done, from, use, prep }] in season order, made cuts first.
+// A cut planned in a month already past that wasn't made is dropped; the ones
+// after it still follow from it.
+function grassScheduleFrom(info, grass, now) {
+    const g = grass || {};
+    const start = grassMonthIdx(g.start) >= 0 ? grassMonthIdx(g.start) : 0;
+    const rel = m => (grassMonthIdx(m) - start + 12) % 12;
+    const cutMonths = ((info && info.cutMonths) || []).filter(m => grassMonthIdx(m) >= 0).slice().sort((a, b) => rel(a) - rel(b));
+    const regrow = (info && info.regrowAfter) || {};
+    const made = (g.cuts || []).filter(c => grassMonthIdx(c.month) >= 0).slice().sort((a, b) => rel(a.month) - rel(b.month));
+    const nowRel = grassMonthIdx(now) >= 0 ? rel(now) : -1;
+
+    // Ready again after a cut in month m: the crop file's regrowth, else the
+    // next month it is fully grown; nothing past the season's end.
+    const after = m => {
+        const r = regrow[String(m).toUpperCase()];
+        const next = r ? r : cutMonths.find(c => rel(c) > rel(m));
+        return next && rel(next) > rel(m) ? String(next).toUpperCase() : null;
+    };
+    const planned = [];
+    let m = made.length ? after(made[made.length - 1].month) : cutMonths[0] || null;
+    for (let guard = 0; m && guard < 12; guard++) {
+        if (nowRel < 0 || rel(m) >= nowRel) planned.push(m);
+        m = after(m);
+    }
+
+    const useOf = n => (g.useByCut && GRASS_USES.includes(g.useByCut[n]) ? g.useByCut[n] : GRASS_USES.includes(g.use) ? g.use : 'hay');
+    const out = made.map((c, i) => ({ n: i + 1, month: String(c.month).toUpperCase(), done: true, from: c.from || 'user', use: GRASS_USES.includes(c.use) ? c.use : useOf(i + 1), prep: c.prep || {} }));
+    planned.forEach(month => {
+        const n = out.length + 1;
+        out.push({ n, month, done: false, from: null, use: useOf(n), prep: n === made.length + 1 ? (g.prep || {}) : {} });
+    });
+    return out;
+}
+
+// Litres a season of cuts gives, by feed category: { GRASS, HAY, SILAGE, sale, total }.
+function grassYield(schedule, perCut) {
+    const out = { GRASS: 0, HAY: 0, SILAGE: 0, sale: 0, total: 0 };
+    const l = perCut > 0 ? perCut : 0;
+    (schedule || []).forEach(c => {
+        const cat = GRASS_USE_CATEGORY[c.use];
+        if (cat) out[cat] += l; else out.sale += l;
+        out.total += l;
+    });
+    return out;
+}
+
+// An old field's cut plan (field.cuts with auto / harvested / game checks,
+// cutsCrop, cutsTouched) as field.grass. Cuts made keep their month, use and
+// checks; the plan's uses carry on per cut number; the checks of the first
+// cut not made become the work done for the next cut. Changes field.
+function migrateFieldCuts(field, { sownSeason = null, start = null } = {}) {
+    const old = Array.isArray(field.cuts) ? field.cuts : [];
+    const crop = field.cutsCrop || field.crop || '';
+    delete field.cuts;
+    delete field.cutsCrop;
+    delete field.cutsTouched;
+    if (!old.length) return field;
+    const uses = old.map(c => c.use).filter(u => GRASS_USES.includes(u));
+    const count = {};
+    uses.forEach(u => { count[u] = (count[u] || 0) + 1; });
+    const use = Object.keys(count).sort((a, b) => count[b] - count[a])[0] || 'hay';
+    const useByCut = {};
+    old.forEach((c, i) => { if (GRASS_USES.includes(c.use) && c.use !== use) useByCut[i + 1] = c.use; });
+    const prepOf = c => ({ fert: !!c.fertilized, lime: !!c.limed, roll: !!c.rolled });
+    const made = old.filter(c => c.harvested && grassMonthIdx(c.month) >= 0)
+        .map(c => ({ month: String(c.month).toUpperCase(), use: GRASS_USES.includes(c.use) ? c.use : use, from: c.game && c.game.harvested ? 'game' : 'user', prep: prepOf(c) }));
+    const next = old.find(c => !c.harvested);
+    // The old plan ran January to December.
+    const months = old.map(c => grassMonthIdx(c.month)).filter(i => i >= 0);
+    const firstMonth = months.length ? GRASS_MONTHS[Math.min(...months)] : null;
+    field.grass = {
+        crop, sownSeason, start: start || firstMonth || 'JANUARY', use, useByCut, plough: false,
+        cuts: made, prep: next ? prepOf(next) : {}
+    };
+    return field;
+}
+
+module.exports = {
+    isGrasslandFruit, grassCutSchedule, grassScheduleFrom, grassYield, migrateFieldCuts,
+    GRASS_PERIOD_TO_MONTH, GRASS_MONTHS, GRASS_USES, GRASS_USE_CATEGORY
+};

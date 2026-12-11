@@ -275,7 +275,7 @@ function mmModsHtml() {
             ${['all', 'problems', 'updates'].map(s => `<option value="${s}"${mm.filter === s ? ' selected' : ''}>${escapeHtml(t('mmFilter_' + s))}</option>`).join('')}
         </select>
     </div>`;
-    if (!mm.scan) return tools;
+    if (!mm.scan) return tools + (mm.scanning ? motionSkeletonHtml(6) : '');
     if (mm.scan.missing) return tools + `<p class="settings-hint ms-error">${escapeHtml(t('mmFolderMissing').replace('{dir}', mm.scan.dir))}</p>`;
     if (!mm.scan.mods.length) return tools + `<p class="settings-hint mm-empty">${escapeHtml(t('mmEmpty'))}</p>`;
     const mods = mmVisibleMods();
@@ -526,7 +526,7 @@ async function mmRemoveLibrary() {
     if (!answer) return;
     if (answer === 'extra') {
         if (isActive && await gameIsRunning()) { await showNotice(t('mmTitle'), gameRunningText('mmGameRunning'), true); return; }
-        try { await require('electron').shell.trashItem(lib.dir); }
+        try { await mmTrash(lib.dir); }
         catch (e) { await showNotice(t('mmRemoveLibrary'), mmErrorText(e), true); return; }
     }
     mm.libs = mm.libs.filter(l => l.id !== lib.id);
@@ -588,7 +588,8 @@ async function mmPlay() {
 
 // ---------- files ----------
 async function mmTrash(p) {
-    await require('electron').shell.trashItem(p);
+    try { await ipcRenderer.invoke('trash-path', p); }
+    catch (e) { throw new Error(String(e.message).replace(/^Error invoking remote method '[^']*': (Error: )?/, '')); }
 }
 
 // The picked library is the one the running game reads from: hands off.

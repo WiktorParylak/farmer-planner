@@ -4,13 +4,14 @@
 const fs = require('fs');
 const path = require('path');
 const { webUtils, ipcRenderer } = require('electron');
-const { readFieldSoilFromSave, readFarmlandAreas, LIME_L_PER_STATE } = require('./savegame-soil');
+const { readFieldSoilFromSave, readFarmlandAreas, readFieldGroundFromSave, LIME_L_PER_STATE } = require('./savegame-soil');
+const { joinedFieldNumber } = require('./field-ground-core');
 const animalImages = require('./animal-images');
 const modFiles = require('./mod-files');
 const { readMapCrops, readModL10n, readPfSeedRates, readMapAnimalFood } = require('./map-crops');
 const { readAnimalMods, easFoodFactor, easMilkFactor, afcShearMonths, AFC_FIRST_SHEAR_AGE, parseEasSubTypeBody } = require('./animal-mods');
 const { readMoistureSystem, moistureYieldFactor } = require('./moisture-mod');
-const { readRealisticCropRotation, rcrCropsBefore, rcrReturnConflicts, rcrResidueNitrogen, rcrVisibleDisease, RCR_FALLOW } = require('./crop-rotation-mod');
+const { readRealisticCropRotation, rcrCropsBefore, rcrReturnConflicts, rcrResidueNitrogen, rcrVisibleDisease, RCR_FALLOW, RCR_N_PER_STEP } = require('./crop-rotation-mod');
 const grassCore = require('./grassland-core');
 const { DEV_FARM_ID, DEV_MAP_CROPS, buildDevFarm } = require('./dev-farm');
 const { TRANSLATIONS, MONTH_TRANSLATIONS, CROP_NAME_TRANSLATIONS, ANIMAL_SPECIES_TRANSLATIONS, PRODUCTION_FILLTYPE_TRANSLATIONS } = require('./translations');
@@ -34,6 +35,10 @@ function gameRunningText(key) {
 // Running from the repo (npm start) rather than from the installed app.
 const IS_DEV_BUILD = !__dirname.includes('app.asar');
 const { pathToFileURL } = require('url');
+
+// Test runs see final states at once: no staggered lists, counting numbers or
+// drawing charts (motion.js, style.css).
+if (process.env.FP_TEST_TMP) document.documentElement.dataset.motion = 'off';
 
 // Bundled game data (default crops/animals, nitrogen by soil) lives in /data.
 // __dirname here is the folder of index.html (src/renderer).
@@ -506,7 +511,11 @@ function openLivestockTab(id) {
         openHubPanel(tab.view);
         if (hubView) hubView.scrollTop = 0;
     }
-    if (changed && hubView) playViewEnter(document.getElementById('hub-panel-body'));
+    if (changed && hubView) {
+        const body = document.getElementById('hub-panel-body');
+        playViewEnter(body);
+        motionViewContent(body);
+    }
 }
 
 document.getElementById('livestock-tabs')?.addEventListener('click', e => {
@@ -642,23 +651,17 @@ window.addEventListener('keydown', e => {
     if (btn && !btn.disabled && !btn.hidden) { e.preventDefault(); btn.click(); }
 });
 
-// Replays the view-in motion on a view that just came up.
-function playViewEnter(el) {
-    if (!el) return;
-    el.classList.remove('view-enter');
-    void el.offsetWidth;
-    el.classList.add('view-enter');
-}
-
 window.showPlannerView = function (view) {
     if (!view || view === 'plan') {
-        if (currentPlannerView !== 'plan') playViewEnter(plannerContentEl);
+        const entering = currentPlannerView !== 'plan';
+        if (entering) playViewEnter(plannerContentEl);
         setActiveSidebarItem('plan');
         if (hubView) hubView.hidden = true;
         if (plannerContentEl) plannerContentEl.style.display = '';
         // Hub panels can change what the table shows (soil import, feed use…)
         // — redraw it, unless the edit table is open.
         if (currentFarmId != null && !isEditMode) renderSeasonView();
+        if (entering && fieldsBody) motionStagger(fieldsBody, ':scope > tr');
         return;
     }
     // The sidebar's Livestock item opens the tab used last (a barn as its overview).
@@ -667,7 +670,7 @@ window.showPlannerView = function (view) {
     const changed = view !== currentPlannerView && !(LIVESTOCK_VIEWS.includes(view) && LIVESTOCK_VIEWS.includes(currentPlannerView));
     openHubPanel(view);
     if (hubView) hubView.scrollTop = 0;
-    if (changed) playViewEnter(hubView);
+    if (changed) { playViewEnter(hubView); motionViewContent(hubView); }
 };
 
 document.querySelectorAll('#planner-sidebar .sidebar-item[data-view]').forEach(el => {
@@ -1656,6 +1659,8 @@ function finChartMoney(v, end) {
 function finSigned(v) {
     return (v > 0 ? '+' : v < 0 ? '−' : '') + finMoney(Math.abs(v));
 }
+// Formats for numbers that count up when their view opens (data-count-fmt, motion.js).
+const MOTION_COUNT_FORMATS = { money: finMoney, signed: finSigned };
 // "Nice" axis ticks (1/2/5 × 10^n) covering [min, max].
 function finTicks(min, max, count = 4) {
     const span = Math.max(1, max - min);
@@ -1693,17 +1698,17 @@ function renderFinanceKpis(farm, monthly, history) {
     return `<div class="fin-kpis">
         <div class="fin-kpi fin-kpi--hero">
             <span class="fin-kpi-label">${t('detailBalance')}</span>
-            <span class="fin-kpi-value">${finMoney(balance)}</span>
+            <span class="fin-kpi-value" data-count="${balance}" data-count-fmt="money">${finMoney(balance)}</span>
             <span class="fin-kpi-sub">${prevMonth ? finDeltaHtml(balance - prevMonth.balance, t('finVsPrevMonth')) : t('finNoHistory')}</span>
         </div>
         <div class="fin-kpi">
             <span class="fin-kpi-label">${t('detailCredit')}</span>
-            <span class="fin-kpi-value">${finMoney(loan)}</span>
+            <span class="fin-kpi-value" data-count="${loan}" data-count-fmt="money">${finMoney(loan)}</span>
             <span class="fin-kpi-sub">${escapeHtml(loanSub)}</span>
         </div>
         <div class="fin-kpi">
             <span class="fin-kpi-label">${t('finSeasonChange').replace('{n}', season)}</span>
-            <span class="fin-kpi-value">${seasonStart != null ? finSigned(balance - seasonStart) : '–'}</span>
+            <span class="fin-kpi-value"${seasonStart != null ? ` data-count="${balance - seasonStart}" data-count-fmt="signed"` : ''}>${seasonStart != null ? finSigned(balance - seasonStart) : '–'}</span>
             <span class="fin-kpi-sub">${seasonStart != null ? t('finFromStart').replace('{v}', finMoney(seasonStart)) : t('finNoHistory')}</span>
         </div>
         <div class="fin-kpi">
@@ -2520,6 +2525,8 @@ window.openHubPanel = function (type) {
         renderSeasonSummaryPanel(titleEl, bodyEl);
     } else if (type === 'rotation') {
         renderRotationPanel(titleEl, bodyEl);
+    } else if (type === 'cropgenerator') {
+        renderCropGeneratorPanel(titleEl, bodyEl);
     } else if (type === 'feedplan') {
         renderFeedPlanPanel(titleEl, bodyEl, modalEl);
     } else if (type === 'breednorms') {
@@ -3799,13 +3806,15 @@ function rcrDiseaseName(group) {
 // The mod's rotation warnings for a crop on a field ({ level, text, short }):
 // the worst reason per farmland it comes back too soon — red right after,
 // yellow later. short: the reason without the mod's name and the crop.
-function rcrRotationWarnings(field, crop) {
+// beforeOf(d): the crops before it on farmland d, nearest first, when they
+// aren't the save's (the crop generator plans seasons ahead).
+function rcrRotationWarnings(field, crop, beforeOf) {
     if (!RCR_DATA || !crop) return [];
     const key = cropOrderKey(crop);
     const data = rcrFieldData(field);
     const out = [];
     data.forEach(d => {
-        const c = rcrReturnConflicts(RCR_DATA.config, rcrCropsBefore(d.rot, key), key)[0];
+        const c = rcrReturnConflicts(RCR_DATA.config, beforeOf ? beforeOf(d) : rcrCropsBefore(d.rot, key), key)[0];
         if (!c) return;
         const why = c.kind === 'family'
             ? t('rcrWarnFamily').replace('{family}', t('rcrFamily_' + c.family) === 'rcrFamily_' + c.family ? c.family : t('rcrFamily_' + c.family))
@@ -4150,6 +4159,8 @@ function getAllFarms() {
                             data = migrateFarmFolderToId(folder, data);
                         }
                         localizeSavePath(data);
+                        // The cut plan before 0.12.0 -> field.grass (grassland.js), saved once.
+                        if (migrateFarmGrass(data)) saveFarmData(data, { touch: false, undo: false, quiet: true });
                         farms.push(data);
                     }
                 }
@@ -4359,6 +4370,7 @@ function loadFarmConfigs(farm) {
     // available; a farm's own imported animal-defs data is merged on top
     // below, per subType.
     ANIMAL_NEEDS_DATA = JSON.parse(JSON.stringify(DEFAULT_ANIMALS));
+    GRASSLAND_OVERRIDES = farm && farm.grasslandOverrides && typeof farm.grasslandOverrides === 'object' ? { ...farm.grasslandOverrides } : {};
     if (!farm) { AVAILABLE_CROPS = sortedAvailableCrops(null); return; }
     if (ensureFieldIds(farm)) saveFarmData(farm, { touch: false });
 
@@ -5407,7 +5419,8 @@ function readGameSave(pathToFile) {
         try { result.mixerWagons = readMixerWagonsFromSave(saveFolder, modFiles.findModsDirs(pathToFile)); }
         catch (e) { console.error('Could not read mixer wagons from savegame', e); }
         try {
-            result.productions = readProductionsFromSave(saveFolder, modFiles.findModsDirs(pathToFile));
+            result.productionsUnknown = [];
+            result.productions = readProductionsFromSave(saveFolder, modFiles.findModsDirs(pathToFile), result.productionsUnknown);
             result.feedMixers = feedMixersFromProductions(result.productions);
             // What sits in a mixer (finished feed and the crops waiting to be
             // mixed) is feed on the farm too.
@@ -5721,6 +5734,7 @@ function applyGameSaveToFarm(farm) {
     ['animalBreakdown', 'animalProduction', 'animalBuildings', 'emptyAnimalBuildings', 'feedStock', 'feedBales', 'mixerWagons', 'gameRules', 'forecast', 'storage'].forEach(setIfMoved);
     if (gameData.feedMixers !== undefined && JSON.stringify(gameData.feedMixers) !== JSON.stringify(farm.feedMixers || [])) { farm.feedMixers = gameData.feedMixers; changed = true; }
     if (gameData.productions !== undefined && JSON.stringify(gameData.productions) !== JSON.stringify(farm.productions || [])) { farm.productions = gameData.productions; changed = true; }
+    if (gameData.productionsUnknown !== undefined && JSON.stringify(gameData.productionsUnknown) !== JSON.stringify(farm.productionsUnknown || [])) { farm.productionsUnknown = gameData.productionsUnknown; changed = true; }
     if (gameData.daysPerPeriod !== null && gameData.daysPerPeriod !== farm.daysPerPeriod) { farm.daysPerPeriod = gameData.daysPerPeriod; changed = true; }
     if (gameData.dayInPeriod !== null && gameData.dayInPeriod !== farm.dayInPeriod) { farm.dayInPeriod = gameData.dayInPeriod; changed = true; }
     // Day count and time of day, for what is due in hours (great demands, weather).
@@ -5749,7 +5763,11 @@ function applyGameSaveToFarm(farm) {
 function refreshPlannerHeader(farm) {
     if (!farm) return;
     useCurrency(farm);
-    if (plannerBalance) plannerBalance.innerText = finMoney(parseMoney(farm.balance));
+    if (plannerBalance) {
+        // A sync that changed the money counts to the new amount; another farm starts fresh.
+        if (plannerBalance._fpFarm !== farm.id) { plannerBalance._fpFarm = farm.id; plannerBalance._fpValue = undefined; }
+        motionCountUp(plannerBalance, parseMoney(farm.balance), finMoney);
+    }
     if (plannerMonth) {
         // Day of the in-game month next to its name ("MARCH 2") — only when a
         // month has more than one day, otherwise it'd always read "1".
@@ -5938,7 +5956,7 @@ function loadSeasonFields(farm, seasonNum) {
     const archivePath = path.join(appDataDir, farm.folderName, 'seasons', `season_${seasonNum}.json`);
     if (!fs.existsSync(archivePath)) return [];
     try {
-        return JSON.parse(fs.readFileSync(archivePath, 'utf-8')).fields || [];
+        return migrateSeasonFieldsGrass(JSON.parse(fs.readFileSync(archivePath, 'utf-8')).fields || []);
     } catch (e) {
         console.error(e);
         return [];
@@ -5979,8 +5997,8 @@ window.renderSeasonView = function () {
 
     const currentActiveSeason = farm.currentSeason || 1;
     const isPastSeason = viewedSeason < currentActiveSeason;
-    // Grassland without a cut plan gets one (fields-table.js).
-    if (!isPastSeason && !isEditMode && typeof fillAutoCutPlans === 'function' && fillAutoCutPlans(farm)) saveFarmData(farm);
+    // Grassland fields keep their state from the first time they show (grassland.js).
+    if (!isPastSeason && !isEditMode && ensureGrassFields(farm)) saveFarmData(farm, { touch: false, keepUndo: true });
     const fieldsToDisplay = loadSeasonFields(farm, viewedSeason);
 
     renderFieldsTable(fieldsToDisplay);
@@ -6206,16 +6224,6 @@ function showNotice(title, body, isError = false) {
     });
 }
 
-// Crops that keep growing for years once sown — "New Season" carries them
-// over (still planted) instead of clearing the field.
-// Grassland whose file has no withered state (it doesn't die off); the old
-// names for crops whose file wasn't read.
-const PERENNIAL_CROPS = FEED_GRASSLAND_CROPS;
-function isPerennialCrop(crop) {
-    const a = cropFileRead(crop);
-    if (a) return !!a.cutCrop && !(a.witheredStates && a.witheredStates.length);
-    return PERENNIAL_CROPS.some(c => cropOrderKey(c) === cropOrderKey(crop || ''));
-}
 // Crops whose fruit XML has <soil consumesLime="false">: harvesting them
 // doesn't lower pH. Base game (data/foliage/*/*.xml): grass, every meadow,
 // oilseed radish and both rices; cut crops (grassland, teff, field grass)
@@ -6230,9 +6238,9 @@ function cropKeepsLime(crop) {
 function clearFieldForNewSeason(field, i, seasonNum, supplyRatesForLime) {
     // Read before the crop is cleared.
     const keepsLime = cropKeepsLime(field.crop);
-    if (isPerennialCrop(field.crop)) {
-        // Grassland stays sown for years: keep the crop, sowing
-        // month and tillage; only this season's work is cleared.
+    if (grassNewSeason(getCurrentFarm(), field)) {
+        // Grassland stays sown for years (unless it is ploughed up): keep the
+        // crop, sowing month and tillage; its cuts start over (grassland.js).
         field.state = "Planted";
     } else {
         field.crop = "";
@@ -6244,10 +6252,6 @@ function clearFieldForNewSeason(field, i, seasonNum, supplyRatesForLime) {
     field.catchSowingMonth = "";
     field.rolling = false;
     field.rollingDone = false;
-    // Grassland that stays: a fresh cut plan with the same uses (fields-table.js).
-    field.cuts = field.crop && isCutCrop(field.crop) && typeof nextSeasonCuts === 'function' ? nextSeasonCuts(getCurrentFarm(), field) : [];
-    if (field.cuts.length) field.cutsCrop = field.crop;
-    delete field.cutsTouched;
     // limeAppliedSeason is intentionally left untouched — it's
     // display-only metadata now (see limePh below for the actual
     // decaying value).
@@ -6863,6 +6867,7 @@ if (settingsBtn) {
         renderFieldBackupChoice(farm);
         const grassLimitInput = document.getElementById('grassland-limit-input');
         if (grassLimitInput) grassLimitInput.value = grasslandSeasonLimit(farm);
+        renderGrasslandCropChips();
         const currencySelect = document.getElementById('currency-select');
         if (currencySelect) currencySelect.value = (farm && farm.currency) || 'auto';
         refreshCurrencyRateField(farm);
@@ -6903,9 +6908,6 @@ function refreshImportInfo() {
             : t('noCropsLoadedYet');
         if (LIVE_CROPS_KEY) info += ' ' + t('cropsFromLink');
         else if (mapCropsInfo && mapCropsInfo.ok) info += ' ' + t('cropsFromMapMod').replace('{mod}', mapCropsInfo.modName);
-        // Which crops the crop files make grassland (cut several times, carried over).
-        const grassland = AVAILABLE_CROPS.filter(isCutCrop);
-        if (grassland.length) info += ' ' + t('grasslandOnMap').replace('{list}', grassland.map(translateCropName).join(', '));
         cropsLoadedInfo.innerText = info;
     }
     if (animalDefsLoadedInfo) {
@@ -7128,6 +7130,17 @@ function applyFarmSettings(target) {
     }
 
     {
+        const farm = getCurrentFarm();
+        const overrides = grasslandCropChipOverrides();
+        if (farm && overrides && JSON.stringify(overrides) !== JSON.stringify(farm.grasslandOverrides || {})) {
+            farm.grasslandOverrides = overrides;
+            GRASSLAND_OVERRIDES = { ...overrides };
+            saveFarmData(farm);
+            if (!isEditMode) renderSeasonView();
+        }
+    }
+
+    {
         const currencySelect = document.getElementById('currency-select');
         const farm = getCurrentFarm();
         if (currencySelect && farm && (farm.currency || 'auto') !== currencySelect.value) {
@@ -7265,6 +7278,7 @@ function flashSettingsSaved() {
     if (!el) return;
     el.innerHTML = `<i class="fa-solid fa-check" aria-hidden="true"></i> ${escapeHtml(t('settingsSaved'))}`;
     el.classList.add('is-saved');
+    motionSuccess(el.querySelector('i'));
     clearTimeout(el._timer);
     el._timer = setTimeout(() => { el.classList.remove('is-saved'); el.textContent = t('settingsAutoSave'); }, 2500);
 }
@@ -7330,6 +7344,7 @@ function renderFarmList(farms) {
         `;
         container.appendChild(item);
     });
+    motionStagger(container, '.farm-item');
 
     // Keep the "N farms tracked" Discord line in sync with add / delete / import.
     if (typeof updateDiscordPresence === 'function') updateDiscordPresence();
@@ -8321,6 +8336,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     const languageChosen = !!getSetting(CONFIG_KEY_LANG);
     // Not kept before the player picks it (closing the app at the language window).
     applyLanguage(currentLang, { save: languageChosen });
+    motionTabsWatch();
     // News (news.js) loads while the start-up dialogs are up.
     const newsLoading = loadNews();
 

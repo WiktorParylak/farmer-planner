@@ -209,6 +209,18 @@ function mmFakeTrash() {
     return { list, trash };
 }
 
+// The real Recycle Bin: shell.trashItem fails in the renderer on Windows
+// ("Failed to create FileOperation instance"), so it goes through the main process.
+test('mod manager: a folder really goes to the Recycle Bin', async () => {
+    const dir = path.join(mmRoot, 'Farmer Planner test - safe to delete');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'modDesc.xml'), mmModDesc('1.0.0.0'));
+    await mmTrash(dir);
+    assert.ok(!fs.existsSync(dir));
+    await mmTrash(dir); // already gone: nothing to do, no error
+    await assert.rejects(mmTrash('relative\\path'), e => !/invoking remote method/.test(e.message));
+});
+
 test('mod manager: a folder zips and unzips back byte for byte, the original goes to the bin', async () => {
     const lib = mmFixture();
     const folder = path.join(lib, 'FS25_Packed');

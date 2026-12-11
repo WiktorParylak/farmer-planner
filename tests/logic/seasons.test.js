@@ -25,21 +25,30 @@ test('timeline: only the bars of this season\'s plan open the field window', () 
 test('season: a field is cleared for the next crop', () => {
     const f = field({
         state: 'Planted', tillage: 'plowed', catchCrop: 'Oilseedradish', fertilizer: true, manure: true, weeds: 'done',
-        work: [], workFor: 'x', workCleared: true, workDetected: { sow: true }, limePrev: { season: 1, ph: 1 }, cuts: [{}], deepTilled: true
+        work: [], workFor: 'x', workCleared: true, workDetected: { sow: true }, limePrev: { season: 1, ph: 1 }, grass: { crop: 'Wheat', cuts: [] }, deepTilled: true
     });
     clearFieldForNewSeason(f, 0, 2, getSupplyRates());
     assert.deepStrictEqual([f.crop, f.sowingMonth, f.state, f.tillage, f.catchCrop], ['', '', 'To Plant', null, '']);
-    assert.deepStrictEqual([f.fertilizer, f.manure, f.weeds, f.cuts], [false, false, null, []]);
+    assert.deepStrictEqual([f.fertilizer, f.manure, f.weeds, f.grass], [false, false, null, undefined]);
     ['work', 'workFor', 'workCleared', 'workDetected', 'limePrev', 'deepTilled'].forEach(k => assert.strictEqual(f[k], undefined, k));
 });
 
 test('season: grassland keeps its crop, this season\'s work is cleared', () => {
-    const f = field({ crop: 'Grass', sowingMonth: 'MARCH', state: 'To Plant', tillage: 'noTill', fertilizer: true, cuts: [{}] });
+    const f = field({ crop: 'Grass', sowingMonth: 'MARCH', state: 'To Plant', tillage: 'noTill', fertilizer: true,
+        grass: { crop: 'Grass', sownSeason: 1, start: 'MARCH', use: 'silage', useByCut: { 2: 'hay' }, plough: false, cuts: [{ month: 'MAY', use: 'silage', from: 'game', prep: {} }], prep: { fert: true } } });
     clearFieldForNewSeason(f, 0, 2, getSupplyRates());
     assert.deepStrictEqual([f.crop, f.sowingMonth, f.state, f.tillage], ['Grass', 'MARCH', 'Planted', 'noTill']);
     assert.strictEqual(f.fertilizer, false);
-    // The cuts start again: a fresh plan, nothing done.
-    assert.ok(f.cuts.length > 0 && f.cuts.every(c => c.auto && !c.harvested));
+    // The cuts start again, nothing done; its use and sowing season stay.
+    assert.deepStrictEqual([f.grass.cuts, f.grass.prep, f.grass.use, f.grass.sownSeason, f.grass.useByCut], [[], {}, 'silage', 1, { 2: 'hay' }]);
+    assert.ok(grassFieldSchedule(getCurrentFarm(), f, null).length > 0 && grassFieldSchedule(getCurrentFarm(), f, null).every(c => !c.done));
+});
+
+test('season: grassland marked to plough up is cleared like any field', () => {
+    const f = field({ crop: 'Grass', sowingMonth: 'MARCH', state: 'Planted', tillage: 'noTill',
+        grass: { crop: 'Grass', sownSeason: 1, start: 'MARCH', use: 'hay', useByCut: {}, plough: true, cuts: [], prep: {} } });
+    clearFieldForNewSeason(f, 0, 2, getSupplyRates());
+    assert.deepStrictEqual([f.crop, f.state, f.grass], ['', 'To Plant', undefined]);
 });
 
 test('season: a harvest lowers the pH, a crop that takes no lime does not', () => {
@@ -152,19 +161,6 @@ test('season: taking it back puts the older archive back in its place', async ()
     await done;
     assert.strictEqual(fs.readFileSync(file, 'utf-8'), '{"old":true}');
     assert.ok(!fs.readdirSync(path.dirname(file)).some(n => n.includes('_replaced_')));
-});
-
-test('season: the crop generator\'s undo ends with its season', async () => {
-    const farm = await freshFarm();
-    farm.cropGenerator = { undo: { at: new Date().toISOString(), season: farm.currentSeason, mode: 'this', fields: [] } };
-    saveFarmData(farm);
-    assert.ok(cropGeneratorUndo(getCurrentFarm()), 'offered in its season');
-    await newSeason();
-    const now = getCurrentFarm();
-    assert.strictEqual(cropGeneratorUndo(now), null, 'not after a new season');
-    assert.ok(!(now.cropGenerator && now.cropGenerator.undo), 'and gone from the farm');
-    now.cropGenerator = { undo: { at: new Date().toISOString(), season: now.currentSeason - 1, mode: 'this', fields: [] } };
-    assert.strictEqual(cropGeneratorUndo(now), null, 'one left from an older season is not offered');
 });
 
 test('season: an undo left from another season is not offered', async () => {

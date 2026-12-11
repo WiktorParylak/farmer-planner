@@ -1003,12 +1003,11 @@ function suppliesSeedInput(crop) {
 // its full Target/Existing/Natural/Mineral breakdown from
 // computeFieldFertPlan; a field without one gets hasPlan:false so the panel
 // can show a "fill in the plan" call-to-action instead of guessed numbers.
-// Grassland: the planned cuts still to fertilize (each cut takes the
-// fertilizer); without a plan, the crop's cuts a year.
-function cutsToFertilize(field) {
-    const cuts = Array.isArray(field.cuts) ? field.cuts : [];
-    if (!cuts.length) return cutsPerYear(field.crop, null);
-    return cuts.filter(c => !c.harvested && !c.fertilized).length;
+// Grassland: the cuts still to come this season, each taking the fertilizer;
+// the next one not if it is fertilized already (grassland.js).
+function cutsToFertilize(farm, field) {
+    const planned = grassFieldSchedule(farm, field).filter(c => !c.done);
+    return planned.filter(c => !c.prep.fert).length;
 }
 
 function buildSuppliesFertRows(farm, rates) {
@@ -1032,7 +1031,7 @@ function buildSuppliesFertRows(farm, rates) {
         // or — with "assume every crop" off — only fields with a plan filled in.
         // Grassland: a cut takes the fertilizer, so each planned cut not yet
         // fertilized counts once (times).
-        const times = isCutCrop(crop) ? cutsToFertilize(f) : (f.fertilizer ? 0 : 1);
+        const times = isCutCrop(crop) ? cutsToFertilize(farm, f) : (f.fertilizer ? 0 : 1);
         const eligible = hasCrop && times > 0 && (rates.assumeAllFertilized || hasPlan);
         if (!eligible) return;
 
