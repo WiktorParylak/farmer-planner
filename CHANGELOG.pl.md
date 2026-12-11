@@ -2,7 +2,7 @@
 
 Polska wersja listy zmian, pokazywana w aplikacji w oknie „Co nowego”. Wersje, których tu nie ma, aplikacja pokazuje po angielsku z `CHANGELOG.md`.
 
-## 0.12.0 — unreleased
+## 0.12.0 — 2026-12-11
 
 **Nowe**
 - **Pola z gry: powierzchnia bez Precision Farming i pola połączone w grze**: powierzchnia każdego pola jest teraz liczona także z uprawionej ziemi na mapie zapisu, więc przychodzi też bez Precision Farming (z nim pierwszeństwo ma dalej powierzchnia z Precision Farming). Pola połączone w grze przez uprawienie pasa między nimi są rozpoznawane: nowe przychodzą jako jeden wiersz („69-70-71”) z powierzchnią wszystkich razem z pasem, a podsumowanie wymienia połączone pola. Przy polach połączonych w grze, a osobnych w planie, pojawia się pytanie: *Połącz w planie* robi jeden wiersz z planem największego pola (najpierw kopia zapasowa pól), *Zostaw osobno* je zostawia i więcej nie pyta. Przejazd wzdłuż brzegu albo uwrocie zachodzące za granicę nie liczą się jako połączenie. Mapy podstawowe i mody map; map DLC nie da się odczytać.

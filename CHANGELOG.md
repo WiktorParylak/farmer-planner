@@ -2,7 +2,7 @@
 
 All notable changes to Farmer Planner. Installers for every version are on the [Releases](https://github.com/WiktorParylak/farmer-planner/releases) page.
 
-## 0.12.0 — unreleased
+## 0.12.0 — 2026-12-11
 
 **New**
 - **Fields from game: area without Precision Farming, and fields joined in the game**: the area of each field is now also counted from the worked soil on the save's map, so it comes in without Precision Farming too (with it, Precision Farming's area stays first). Fields you joined in the game by working the strip between them are recognised: new ones come in as one row ("69-70-71") with the area of all of them and the strip, and the summary lists the joined fields. Fields joined in the game but apart in the plan get a question: *Join in the plan* makes one row with the plan of the biggest field (a backup of the fields first), *Keep apart* leaves them and doesn't ask again. A pass along the edge or a headland cut over the line doesn't count as a join. Base game and mod maps; DLC maps can't be read.
