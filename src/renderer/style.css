@@ -81,6 +81,7 @@
   --motion-slow: 320ms;
   --ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
   --ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
+  --stagger: 28ms;
 
   /* Buttons: three sizes, one border width */
   --btn-border: 1.5px;
@@ -4493,6 +4494,188 @@ details[open] > :not(summary) {
   }
 }
 
+/* Lists coming in one after another (motionStagger in motion.js). */
+.stagger-in {
+  animation: rise-in var(--motion-slow) var(--ease-out) both;
+  animation-delay: calc(var(--i, 0) * var(--stagger));
+}
+
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+/* Saved / added: a soft pop. Refused: a small shake (motionSuccess / motionShake). */
+.fp-pop {
+  animation: fp-pop var(--motion-slow) var(--ease-out);
+}
+
+@keyframes fp-pop {
+  40% { transform: scale(1.04); }
+}
+
+i.fp-pop {
+  animation-name: fp-pop-icon;
+}
+
+@keyframes fp-pop-icon {
+  40% { transform: scale(1.35); }
+}
+
+.fp-shake {
+  animation: fp-shake var(--motion-slow) var(--ease-in-out);
+}
+
+@keyframes fp-shake {
+  20% { transform: translateX(-4px); }
+  45% { transform: translateX(3px); }
+  70% { transform: translateX(-2px); }
+}
+
+/* Pill sliding under the active tab of a tab row (motionTabsScan): the pill
+   wears the active tab's background, the tab itself goes clear. */
+.has-seg-thumb {
+  position: relative;
+  isolation: isolate;
+}
+
+.seg-thumb {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: -1;
+  border-radius: var(--radius-pill);
+  background-color: var(--color-primary);
+  pointer-events: none;
+}
+
+.view-tabs > .seg-thumb {
+  background-color: var(--color-surface-soft);
+  box-shadow: 0 1px 3px rgba(28, 42, 32, 0.25);
+}
+
+.has-seg-thumb.has-seg-thumb > .is-active,
+.has-seg-thumb.has-seg-thumb > [aria-selected="true"] {
+  background: transparent;
+  box-shadow: none;
+}
+
+/* Sidebar: the same idea, a pill behind the open item (motionSidebarPill). */
+.sidebar-nav {
+  position: relative;
+  isolation: isolate;
+}
+
+.sidebar-pill {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: -1;
+  border-radius: var(--radius-medium);
+  background-color: var(--color-primary);
+  pointer-events: none;
+}
+
+.sidebar-pill.is-moving {
+  transition: transform var(--motion) var(--ease-out),
+    width var(--motion) var(--ease-out),
+    height var(--motion) var(--ease-out);
+}
+
+.sidebar-nav.has-pill > .sidebar-item.is-active {
+  background-color: transparent;
+}
+
+.sidebar-item-icon {
+  transition: transform var(--motion-fast) var(--ease-out);
+}
+
+.sidebar-item:hover .sidebar-item-icon {
+  transform: scale(1.06);
+}
+
+.seg-thumb.is-moving {
+  transition: transform var(--motion) var(--ease-out),
+    width var(--motion) var(--ease-out),
+    height var(--motion) var(--ease-out);
+}
+
+/* Charts draw from the left, their bars grow from the base, points and
+   areas come in after the line (motionViewContent). */
+.draw-in {
+  stroke-dasharray: 1;
+  animation: chart-draw calc(var(--motion-slow) * 2.5) var(--ease-out) both;
+}
+
+.fade-late {
+  animation: fade-late var(--motion) var(--ease-out) both;
+  animation-delay: calc(var(--motion-slow) * 1.6);
+}
+
+.grow-in {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+  animation: grow-in var(--motion-slow) var(--ease-out) both;
+  animation-delay: calc(var(--i, 0) * var(--stagger));
+}
+
+.bar-in {
+  animation: bar-in calc(var(--motion-slow) * 1.5) var(--ease-out) both;
+}
+
+@keyframes bar-in {
+  from { width: 0; }
+}
+
+@keyframes chart-draw {
+  from { stroke-dashoffset: 1; }
+  to { stroke-dashoffset: 0; }
+}
+
+@keyframes fade-late {
+  from { opacity: 0; }
+}
+
+@keyframes grow-in {
+  from {
+    opacity: 0;
+    transform: scaleY(0.2);
+  }
+}
+
+/* Waiting for data: grey blocks with a moving sheen (motionSkeletonHtml). */
+.skeleton-list {
+  padding: 8px 0;
+}
+
+.skeleton {
+  display: block;
+  height: 18px;
+  margin: 10px 0;
+  border-radius: var(--radius-small);
+  background: linear-gradient(90deg, var(--color-border) 25%, var(--color-surface-soft) 50%, var(--color-border) 75%);
+  background-size: 300% 100%;
+  animation: shimmer 1.4s linear infinite;
+}
+
+@keyframes shimmer {
+  from { background-position: 100% 0; }
+  to { background-position: 0 0; }
+}
+
+/* Tests and screenshots: final states at once. */
+:root[data-motion="off"] .skeleton {
+  animation: none;
+}
+
+:root[data-motion="off"] .stagger-in,
+:root[data-motion="off"] .seg-thumb.is-moving {
+  animation: none;
+  transition: none;
+}
+
 /* Inputs inside editable table rows */
 .edit-input {
   width: 100%;
@@ -4908,6 +5091,12 @@ select:focus-visible,
     --motion-fast: 0ms;
     --motion: 0ms;
     --motion-slow: 0ms;
+    --stagger: 0ms;
+  }
+
+  /* The placeholders' sheen would flicker at that speed: no sheen. */
+  .skeleton {
+    animation: none !important;
   }
 
   /* Anything still timed by hand (the tutorial's pulse) stops too. */

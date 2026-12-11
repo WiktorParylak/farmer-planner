@@ -275,7 +275,7 @@ function mmModsHtml() {
             ${['all', 'problems', 'updates'].map(s => `<option value="${s}"${mm.filter === s ? ' selected' : ''}>${escapeHtml(t('mmFilter_' + s))}</option>`).join('')}
         </select>
     </div>`;
-    if (!mm.scan) return tools;
+    if (!mm.scan) return tools + (mm.scanning ? motionSkeletonHtml(6) : '');
     if (mm.scan.missing) return tools + `<p class="settings-hint ms-error">${escapeHtml(t('mmFolderMissing').replace('{dir}', mm.scan.dir))}</p>`;
     if (!mm.scan.mods.length) return tools + `<p class="settings-hint mm-empty">${escapeHtml(t('mmEmpty'))}</p>`;
     const mods = mmVisibleMods();

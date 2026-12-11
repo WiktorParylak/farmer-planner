@@ -2921,7 +2921,7 @@ if (editSeasonBtn) {
             const { fields: newFields, fieldSizes: newFieldSizes, missingNumber } = collectEditedFields(allFarms[idx]);
             fieldsBody.querySelectorAll('.field-number.is-invalid').forEach(el => el.classList.remove('is-invalid'));
             if (missingNumber.length) {
-                missingNumber.forEach(el => el.classList.add('is-invalid'));
+                missingNumber.forEach(el => { el.classList.add('is-invalid'); motionShake(el); });
                 missingNumber[0].focus();
                 showNotice(t('missingFieldNumberTitle'), t('missingFieldNumberBody'), true);
                 return;

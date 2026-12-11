@@ -98,6 +98,7 @@ src/main/updater.js            aktualizacja z aplikacji: pobranie instalatora z 
 src/renderer/index.html        cały UI (jedna strona)
 src/renderer/storage.js        magazyny i produkcje: odczyt z zapisu do farm.storage i panel (PRZED renderer.js)
 src/renderer/renderer.js       ~5,7k linii — rdzeń: dane farm, sync z zapisem, panele, sezony, ustawienia
+src/renderer/motion.js         animacje: pigułka pod aktywną zakładką i w pasku bocznym (MutationObserver), wejście kart/wykresów/liczb przy zmianie widoku (motionViewContent), odliczanie liczb, sygnały zapisu/błędu, szkielety; przy FP_TEST_TMP `data-motion="off"` (PRZED feed.js)
 src/renderer/feed.js           planer paszy, mieszalniki, paszowóz (classic <script> PRZED renderer.js)
 src/renderer/breed-norms.js    normy rasy: osobny widok w pasku bocznym, wykres z wyborem wieku (PO feed.js, PRZED renderer.js)
 src/renderer/supplies.js       zaopatrzenie, plan nawożenia pola, model stawek (PRZED renderer.js)

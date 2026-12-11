@@ -36,6 +36,10 @@ function gameRunningText(key) {
 const IS_DEV_BUILD = !__dirname.includes('app.asar');
 const { pathToFileURL } = require('url');
 
+// Test runs see final states at once: no staggered lists, counting numbers or
+// drawing charts (motion.js, style.css).
+if (process.env.FP_TEST_TMP) document.documentElement.dataset.motion = 'off';
+
 // Bundled game data (default crops/animals, nitrogen by soil) lives in /data.
 // __dirname here is the folder of index.html (src/renderer).
 const DATA_DIR = path.join(__dirname, '..', '..', 'data');
@@ -507,7 +511,11 @@ function openLivestockTab(id) {
         openHubPanel(tab.view);
         if (hubView) hubView.scrollTop = 0;
     }
-    if (changed && hubView) playViewEnter(document.getElementById('hub-panel-body'));
+    if (changed && hubView) {
+        const body = document.getElementById('hub-panel-body');
+        playViewEnter(body);
+        motionViewContent(body);
+    }
 }
 
 document.getElementById('livestock-tabs')?.addEventListener('click', e => {
@@ -643,23 +651,17 @@ window.addEventListener('keydown', e => {
     if (btn && !btn.disabled && !btn.hidden) { e.preventDefault(); btn.click(); }
 });
 
-// Replays the view-in motion on a view that just came up.
-function playViewEnter(el) {
-    if (!el) return;
-    el.classList.remove('view-enter');
-    void el.offsetWidth;
-    el.classList.add('view-enter');
-}
-
 window.showPlannerView = function (view) {
     if (!view || view === 'plan') {
-        if (currentPlannerView !== 'plan') playViewEnter(plannerContentEl);
+        const entering = currentPlannerView !== 'plan';
+        if (entering) playViewEnter(plannerContentEl);
         setActiveSidebarItem('plan');
         if (hubView) hubView.hidden = true;
         if (plannerContentEl) plannerContentEl.style.display = '';
         // Hub panels can change what the table shows (soil import, feed use…)
         // — redraw it, unless the edit table is open.
         if (currentFarmId != null && !isEditMode) renderSeasonView();
+        if (entering && fieldsBody) motionStagger(fieldsBody, ':scope > tr');
         return;
     }
     // The sidebar's Livestock item opens the tab used last (a barn as its overview).
@@ -668,7 +670,7 @@ window.showPlannerView = function (view) {
     const changed = view !== currentPlannerView && !(LIVESTOCK_VIEWS.includes(view) && LIVESTOCK_VIEWS.includes(currentPlannerView));
     openHubPanel(view);
     if (hubView) hubView.scrollTop = 0;
-    if (changed) playViewEnter(hubView);
+    if (changed) { playViewEnter(hubView); motionViewContent(hubView); }
 };
 
 document.querySelectorAll('#planner-sidebar .sidebar-item[data-view]').forEach(el => {
@@ -1657,6 +1659,8 @@ function finChartMoney(v, end) {
 function finSigned(v) {
     return (v > 0 ? '+' : v < 0 ? '−' : '') + finMoney(Math.abs(v));
 }
+// Formats for numbers that count up when their view opens (data-count-fmt, motion.js).
+const MOTION_COUNT_FORMATS = { money: finMoney, signed: finSigned };
 // "Nice" axis ticks (1/2/5 × 10^n) covering [min, max].
 function finTicks(min, max, count = 4) {
     const span = Math.max(1, max - min);
@@ -1694,17 +1698,17 @@ function renderFinanceKpis(farm, monthly, history) {
     return `<div class="fin-kpis">
         <div class="fin-kpi fin-kpi--hero">
             <span class="fin-kpi-label">${t('detailBalance')}</span>
-            <span class="fin-kpi-value">${finMoney(balance)}</span>
+            <span class="fin-kpi-value" data-count="${balance}" data-count-fmt="money">${finMoney(balance)}</span>
             <span class="fin-kpi-sub">${prevMonth ? finDeltaHtml(balance - prevMonth.balance, t('finVsPrevMonth')) : t('finNoHistory')}</span>
         </div>
         <div class="fin-kpi">
             <span class="fin-kpi-label">${t('detailCredit')}</span>
-            <span class="fin-kpi-value">${finMoney(loan)}</span>
+            <span class="fin-kpi-value" data-count="${loan}" data-count-fmt="money">${finMoney(loan)}</span>
             <span class="fin-kpi-sub">${escapeHtml(loanSub)}</span>
         </div>
         <div class="fin-kpi">
             <span class="fin-kpi-label">${t('finSeasonChange').replace('{n}', season)}</span>
-            <span class="fin-kpi-value">${seasonStart != null ? finSigned(balance - seasonStart) : '–'}</span>
+            <span class="fin-kpi-value"${seasonStart != null ? ` data-count="${balance - seasonStart}" data-count-fmt="signed"` : ''}>${seasonStart != null ? finSigned(balance - seasonStart) : '–'}</span>
             <span class="fin-kpi-sub">${seasonStart != null ? t('finFromStart').replace('{v}', finMoney(seasonStart)) : t('finNoHistory')}</span>
         </div>
         <div class="fin-kpi">
@@ -5759,7 +5763,11 @@ function applyGameSaveToFarm(farm) {
 function refreshPlannerHeader(farm) {
     if (!farm) return;
     useCurrency(farm);
-    if (plannerBalance) plannerBalance.innerText = finMoney(parseMoney(farm.balance));
+    if (plannerBalance) {
+        // A sync that changed the money counts to the new amount; another farm starts fresh.
+        if (plannerBalance._fpFarm !== farm.id) { plannerBalance._fpFarm = farm.id; plannerBalance._fpValue = undefined; }
+        motionCountUp(plannerBalance, parseMoney(farm.balance), finMoney);
+    }
     if (plannerMonth) {
         // Day of the in-game month next to its name ("MARCH 2") — only when a
         // month has more than one day, otherwise it'd always read "1".
@@ -7270,6 +7278,7 @@ function flashSettingsSaved() {
     if (!el) return;
     el.innerHTML = `<i class="fa-solid fa-check" aria-hidden="true"></i> ${escapeHtml(t('settingsSaved'))}`;
     el.classList.add('is-saved');
+    motionSuccess(el.querySelector('i'));
     clearTimeout(el._timer);
     el._timer = setTimeout(() => { el.classList.remove('is-saved'); el.textContent = t('settingsAutoSave'); }, 2500);
 }
@@ -7335,6 +7344,7 @@ function renderFarmList(farms) {
         `;
         container.appendChild(item);
     });
+    motionStagger(container, '.farm-item');
 
     // Keep the "N farms tracked" Discord line in sync with add / delete / import.
     if (typeof updateDiscordPresence === 'function') updateDiscordPresence();
@@ -8326,6 +8336,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     const languageChosen = !!getSetting(CONFIG_KEY_LANG);
     // Not kept before the player picks it (closing the app at the language window).
     applyLanguage(currentLang, { save: languageChosen });
+    motionTabsWatch();
     // News (news.js) loads while the start-up dialogs are up.
     const newsLoading = loadNews();
 
