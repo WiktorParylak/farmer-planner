@@ -296,7 +296,7 @@ function marketPricesCardHtml(farm, market, yieldRows) {
         const best = s.bestIdx === nowIdx
             ? `<span class="market-badge market-badge--now">${t('marketBestNow')}</span>`
             : `${marketShortMonth(s.best)}${up ? ` <span class="market-badge">+${Math.round(s.change * 100)}%</span>` : ''}`;
-        return `<tr><td>${label}</td>
+        return `<tr><td><span class="fill-label">${fillIconHtml(fillType)}${label}</span></td>
             <td class="market-spark-cell">${marketSparklineSvg(market.prices[fillType], nowIdx, s.bestIdx)}</td>
             <td>${s.now !== null ? finMoney(s.now) : '–'}</td>
             <td>${finMoney(s.min)} – ${finMoney(s.max)}</td>

@@ -2,6 +2,11 @@
 
 All notable changes to Farmer Planner. Installers for every version are on the [Releases](https://github.com/WiktorParylak/farmer-planner/releases) page.
 
+## 0.12.1 — unreleased
+
+**New**
+- **The game's icons**: crops, fertilizers, seeds, lime, feed, products, bales and animals now show the game's own fill type icon next to their name — in the plan table and the timeline, crop rotation, the crop generator, grassland, storage and productions, supplies, yields and prices, the feed planner, the barns and the season summary. A mod map's own crops and products (rye, triticale, buckwheat…) get the map's icons, read from the map mod when the farm opens; DLC maps keep the base game's icons only.
+
 ## 0.12.0 — 2026-12-11
 
 **New**

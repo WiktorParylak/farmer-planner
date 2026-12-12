@@ -223,7 +223,7 @@ function timelineBarHtml(bar, cls, label, title, idx, kind, months) {
     const style = `left:${from / months * 100}%;width:${(to - from) / months * 100}%`;
     const hand = bar.source && bar.source.planSeason ? '<i class="fa-solid fa-triangle-exclamation timeline-bar-manual" aria-hidden="true"></i>'
         : (bar.source && bar.source.manual ? '<i class="fa-solid fa-hand timeline-bar-manual" aria-hidden="true"></i>' : '');
-    const inner = `${hand}<span class="timeline-bar-label">${escapeHtml(label)}</span>`;
+    const inner = `${hand}${bar.fallow ? '' : fillIconHtml(bar.crop, 'timeline-bar-icon')}<span class="timeline-bar-label">${escapeHtml(label)}</span>`;
     // The rest of the harvest window, dashed, past the bar.
     const until = Math.min(bar.until || 0, months);
     const windowHtml = until > to

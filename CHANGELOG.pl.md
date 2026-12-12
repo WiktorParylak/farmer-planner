@@ -2,6 +2,11 @@
 
 Polska wersja listy zmian, pokazywana w aplikacji w oknie „Co nowego”. Wersje, których tu nie ma, aplikacja pokazuje po angielsku z `CHANGELOG.md`.
 
+## 0.12.1 — unreleased
+
+**Nowe**
+- **Ikony z gry**: uprawy, nawozy, nasiona, wapno, pasze, produkty, bele i zwierzęta mają teraz przy nazwie ikonę z gry — w tabeli planu i na osi czasu, w płodozmianie, generatorze upraw, użytkach zielonych, magazynach i produkcjach, zaopatrzeniu, plonach i cenach, planerze paszy, budynkach zwierząt i podsumowaniu sezonu. Własne uprawy i produkty mapy z moda (żyto, pszenżyto, gryka…) dostają ikony mapy, odczytane z moda przy otwarciu farmy; mapy DLC mają tylko ikony gry podstawowej.
+
 ## 0.12.0 — 2026-12-11
 
 **Nowe**

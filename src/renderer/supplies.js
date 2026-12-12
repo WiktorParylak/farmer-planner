@@ -92,10 +92,11 @@ function renderSuppliesPanel(titleEl, bodyEl, modalEl) {
     const tab = suppliesTab();
     const cardLabel = c => c.key === 'seed' ? t('suppliesSeeds') : c.key === 'fert' ? t('suppliesCardFert') : c.key === 'lime' ? t('suppliesLime') : translateCropName(Object.keys(SUPPLY_OWN_SEED_FILLTYPES).find(k => SUPPLY_OWN_SEED_FILLTYPES[k] === c.input) || c.input);
     const cardTab = c => c.key.startsWith('own-') ? 'seed' : c.key;
+    const cardIcon = c => c.key === 'seed' ? 'SEEDS' : c.key === 'fert' ? 'FERTILIZER' : c.key === 'lime' ? 'LIME' : c.input;
     html += `<div class="supply-cards">${summary.cards.map(c => {
         const empty = !(c.litres > 0);
         return `<button type="button" class="supply-card${empty ? ' is-empty' : ''}${cardTab(c) === tab ? ' is-current' : ''}" data-supply-tab="${cardTab(c)}" data-supply-card="${escapeHtml(c.key)}">
-            <span class="supply-card-label">${escapeHtml(cardLabel(c))}</span>
+            <span class="supply-card-label fill-label">${fillIconHtml(cardIcon(c))}${escapeHtml(cardLabel(c))}</span>
             ${empty
                 ? `<span class="supply-card-none">${t('suppliesCardNothing')}</span>`
                 : `<span class="supply-card-value">${fmtL(c.litres)}</span>
@@ -167,7 +168,7 @@ function suppliesSeedTabHtml(farm, seed, fmtL, num) {
             <th>${t('suppliesColRate')}</th><th>${t('suppliesColNeed')}</th></tr></thead><tbody>`;
         rows.forEach(r => {
             const flag = r.known ? '' : ` <span class="supply-flag" title="${t('suppliesUnknownRate').replace('{v}', r.rate)}">?</span>`;
-            h += `<tr><td>${escapeHtml(r.number)}</td><td class="is-text">${translateCropName(r.crop)}${flag}${catchTag(r)}</td>
+            h += `<tr><td>${escapeHtml(r.number)}</td><td class="is-text"><span class="fill-label">${fillIconHtml(r.crop)}${translateCropName(r.crop)}</span>${flag}${catchTag(r)}</td>
                 <td>${r.area.toFixed(2)} ha</td>
                 <td>${num(r.rate)} ${t('suppliesSeedRateUnit')}</td>
                 <td>${fmtL(r.buffered)}</td></tr>`;
@@ -204,7 +205,7 @@ function suppliesFertTabHtml(farm, fert, fmtL, fmtKg, num) {
         </tr></thead><tbody>`;
     fert.rows.forEach(r => {
         if (!r.hasPlan) {
-            html += `<tr><td>${escapeHtml(r.number)}</td><td class="is-text">${translateCropName(r.crop)}</td><td>${r.area.toFixed(2)} ha</td>
+            html += `<tr><td>${escapeHtml(r.number)}</td><td class="is-text"><span class="fill-label">${fillIconHtml(r.crop)}${translateCropName(r.crop)}</span></td><td>${r.area.toFixed(2)} ha</td>
                 <td colspan="4" class="supply-fillplan-cell">
                     <button type="button" class="supply-fillplan-btn" title="${t('suppliesFillPlanHint')}"
                         ${fertPlanOpenAttrs(r.planKey, r.soilKey, r.displayNumber, r.crop, r.area)}>
@@ -214,7 +215,7 @@ function suppliesFertTabHtml(farm, fert, fmtL, fmtKg, num) {
             return;
         }
         const timesSub = r.times > 1 || isCutCrop(r.crop) ? `<span class="supply-sub">${escapeHtml(t('suppliesPerCuts').replace('{n}', r.times))}</span>` : '';
-        html += `<tr><td>${escapeHtml(r.number)}</td><td class="is-text">${translateCropName(r.crop)}<span class="supply-sub supply-soil-sub">${soilMixLabel(r.soilMix)}</span>${timesSub}</td>
+        html += `<tr><td>${escapeHtml(r.number)}</td><td class="is-text"><span class="fill-label">${fillIconHtml(r.crop)}${translateCropName(r.crop)}</span><span class="supply-sub supply-soil-sub">${soilMixLabel(r.soilMix)}</span>${timesSub}</td>
             <td>${r.area.toFixed(2)} ha</td>
             <td>${num(r.targetRate)} ${t('suppliesNRateUnit')}<span class="supply-sub">${fmtKg(r.targetAbs)}</span></td>
             <td>${r.existingRate > 0 ? `${num(r.existingRate)} ${t('suppliesNRateUnit')}<span class="supply-sub">${fmtKg(r.existingAbs)}</span>` : '–'}</td>
@@ -490,7 +491,7 @@ function renderSettingsSupplyAdjust(rates, cropList) {
         const seed = (o.seed !== undefined && o.seed !== '') ? o.seed : '';
         const n = (o.n !== undefined && o.n !== '') ? o.n : '';
         cropRows += `<tr>
-            <td>${translateCropName(c)}</td>
+            <td><span class="fill-label">${fillIconHtml(c)}${translateCropName(c)}</span></td>
             <td><span class="supply-rate-cell"><input type="number" min="0" step="1" class="supply-rate-input" data-supply-crop="${c}" data-supply-field="seed" value="${seed}" placeholder="${seedDefault}"><span class="supply-unit">${t('suppliesSeedRateUnit')}</span></span></td>
             <td><span class="supply-rate-cell"><input type="number" min="0" step="1" class="supply-rate-input" data-supply-crop="${c}" data-supply-field="n" value="${n}" placeholder="${nDefault}"><span class="supply-unit">${t('suppliesNRateUnit')}</span></span></td>
         </tr>`;

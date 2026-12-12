@@ -134,7 +134,7 @@ function storageFermentText(pct, daysPerPeriod) {
 function storageLiveBalesHtml(bales) {
     if (!bales.length) return `<p class="hub-panel-note">${t('storageNoBales')}</p>`;
     const rows = bales.slice().sort((a, b) => b.litres - a.litres).map(b => `<tr>
-        <td>${escapeHtml(storageFillName(b.fillType))}${b.wrapped ? ` <span class="storage-state">${escapeHtml(t('storageBaleWrapped'))}</span>` : ''}</td>
+        <td><span class="fill-label">${fillIconHtml(b.fillType)}${escapeHtml(storageFillName(b.fillType))}</span>${b.wrapped ? ` <span class="storage-state">${escapeHtml(t('storageBaleWrapped'))}</span>` : ''}</td>
         <td>${b.count.toLocaleString(FIN_LOCALE())}</td><td>${storageLitres(b.litres)}</td>
         <td>${b.fermenting ? escapeHtml(t('storageBalesFermenting').replace('{n}', b.fermenting).replace('{pct}', b.fermentingPct ?? 0)) : '–'}</td>
     </tr>`).join('');
@@ -164,7 +164,7 @@ function storageTotalsHtml(totals) {
     return `<table class="data-table supply-table storage-table"><thead><tr>
             <th>${t('storageColFill')}</th>${used.map(k => `<th>${t('storageSource_' + k)}</th>`).join('')}<th>${t('suppliesTotal')}</th>
         </tr></thead><tbody>${types.map(x => `<tr>
-            <td>${escapeHtml(storageFillName(x.ft))}</td>${used.map(k => `<td>${cell(totals[x.ft][k])}</td>`).join('')}<td><strong>${storageLitres(x.sum)}</strong></td>
+            <td><span class="fill-label">${fillIconHtml(x.ft)}${escapeHtml(storageFillName(x.ft))}</span></td>${used.map(k => `<td>${cell(totals[x.ft][k])}</td>`).join('')}<td><strong>${storageLitres(x.sum)}</strong></td>
         </tr>`).join('')}</tbody></table>`;
 }
 
@@ -172,7 +172,7 @@ function storagePlacesHtml(places, daysPerPeriod) {
     if (!places.length) return `<p class="hub-panel-note">${t('storageNoPlaces')}</p>`;
     const order = { silo: 0, bunker: 1, heap: 2, shed: 3 };
     const rows = places.slice().sort((a, b) => order[a.kind] - order[b.kind] || a.name.localeCompare(b.name)).map(p => {
-        const fills = Object.keys(p.fills).sort((a, b) => p.fills[b] - p.fills[a]).map(ft => `${escapeHtml(storageFillName(ft))} ${storageLitres(p.fills[ft])}`);
+        const fills = Object.keys(p.fills).sort((a, b) => p.fills[b] - p.fills[a]).map(ft => `<span class="fill-label">${fillIconHtml(ft)}${escapeHtml(storageFillName(ft))} ${storageLitres(p.fills[ft])}</span>`);
         const ferment = p.state === 'closed' && p.fermentingPct != null ? ' · ' + storageFermentText(p.fermentingPct, daysPerPeriod) : '';
         const state = p.kind === 'bunker' && p.state && fills.length ? ` <span class="storage-state">${escapeHtml(t('storageBunker_' + p.state) + ferment)}</span>` : '';
         return `<tr><td>${escapeHtml(p.name)}${state}</td><td>${escapeHtml(t('storageKind_' + p.kind))}</td>

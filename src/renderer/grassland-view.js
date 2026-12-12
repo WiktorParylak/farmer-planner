@@ -226,7 +226,7 @@ function renderGrasslandCropChips() {
         const on = isCutCrop(crop);
         const own = typeof GRASSLAND_OVERRIDES[cropOrderKey(crop)] === 'boolean';
         const tip = t(own ? 'grasslandCropOwn' : 'grasslandCropAuto');
-        return `<button type="button" class="cg-chip grassland-crop" data-crop="${escapeHtml(crop)}" aria-pressed="${on}" data-fp-tip="${escapeHtml(tip)}">${escapeHtml(translateCropName(crop))}${own ? ' <small>' + escapeHtml(t('grasslandCropOwnShort')) + '</small>' : ''}</button>`;
+        return `<button type="button" class="cg-chip grassland-crop" data-crop="${escapeHtml(crop)}" aria-pressed="${on}" data-fp-tip="${escapeHtml(tip)}">${fillIconHtml(crop)}${escapeHtml(translateCropName(crop))}${own ? ' <small>' + escapeHtml(t('grasslandCropOwnShort')) + '</small>' : ''}</button>`;
     }).join('');
 }
 

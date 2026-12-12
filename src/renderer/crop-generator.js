@@ -139,11 +139,11 @@ function cgCropsHtml(farm, s) {
         <button type="button" class="btn btn--sm btn--secondary" data-cg-crops="all">${escapeHtml(t('cgCropsAll'))}</button>
         <button type="button" class="btn btn--sm btn--secondary" data-cg-crops="none">${escapeHtml(t('cgCropsNone'))}</button>
     </div>`;
-    const chips = choices.map(c => `<button type="button" class="cg-chip${c.fromMap ? ' cg-chip--map' : ''}" data-cg-crop="${escapeHtml(c.crop)}" aria-pressed="${c.on}">${escapeHtml(translateCropName(c.crop))}${c.limitHa ? ` <small>≤ ${escapeHtml(cgHa(c.limitHa))}</small>` : c.fromMap ? ` <small>${escapeHtml(t('cgCropFromMap'))}</small>` : ''}</button>`).join('');
+    const chips = choices.map(c => `<button type="button" class="cg-chip${c.fromMap ? ' cg-chip--map' : ''}" data-cg-crop="${escapeHtml(c.crop)}" aria-pressed="${c.on}">${fillIconHtml(c.crop)}${escapeHtml(translateCropName(c.crop))}${c.limitHa ? ` <small>≤ ${escapeHtml(cgHa(c.limitHa))}</small>` : c.fromMap ? ` <small>${escapeHtml(t('cgCropFromMap'))}</small>` : ''}</button>`).join('');
     const limited = choices.filter(c => c.limitHa);
     const free = choices.filter(c => c.on && !c.limitHa);
     const limits = limited.map(c => `<li class="cg-limit">
-            <span class="cg-limit-crop">${escapeHtml(translateCropName(c.crop))}</span>
+            <span class="cg-limit-crop fill-label">${fillIconHtml(c.crop)}${escapeHtml(translateCropName(c.crop))}</span>
             <span class="cg-inline">${escapeHtml(t('cgLimitAtMost'))} <span class="cg-num cg-num--sm"><input type="number" min="0.1" step="0.1" value="${c.limitHa}" data-cg-limit-crop="${escapeHtml(c.crop)}" aria-label="${escapeHtml(t('cgLimitFor').replace('{crop}', translateCropName(c.crop)))}"><span>ha</span></span></span>
             <button type="button" class="cg-icon-btn" data-cg-limit-remove="${escapeHtml(c.crop)}" aria-label="${escapeHtml(t('cgLimitRemove').replace('{crop}', translateCropName(c.crop)))}"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
         </li>`).join('');
@@ -326,7 +326,7 @@ function cgFieldRowHtml(r, p, s, farm, readOnly) {
     const kept = CG_KEPT_REASONS.includes(r.reason);
     const warn = r.warnings[0];
     const same = cropOrderKey(r.planned) === cropOrderKey(r.to);
-    const crop = `<span class="cg-fcrop">${r.planned || !same ? `<span class="cg-from">${r.planned ? escapeHtml(translateCropName(r.planned)) : '—'}</span><i class="fa-solid ${same ? 'fa-equals' : 'fa-arrow-right'}" aria-hidden="true"></i>` : ''}<b>${escapeHtml(cgCropText(r.to))}</b></span>`;
+    const crop = `<span class="cg-fcrop">${r.planned || !same ? `<span class="cg-from">${r.planned ? escapeHtml(translateCropName(r.planned)) : '—'}</span><i class="fa-solid ${same ? 'fa-equals' : 'fa-arrow-right'}" aria-hidden="true"></i>` : ''}<b class="fill-label">${fillIconHtml(r.to)}${escapeHtml(cgCropText(r.to))}</b></span>`;
     const why = warn && !kept
         ? `<span class="cg-fwhy"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> ${escapeHtml(warn.text)}</span>`
         : `<span class="cg-fwhy">${escapeHtml(cgWhyText(r, p, s, farm))}${r.nKg > 0 ? ` · <span class="cg-plus">${escapeHtml(t('cgWhyN').replace('{kg}', r.nKg).replace('{crop}', rcrCropName(r.nFrom)))}</span>` : ''}</span>`;
@@ -339,7 +339,7 @@ function cgFieldRowHtml(r, p, s, farm, readOnly) {
         <div class="cg-alts"><span class="cg-k">${escapeHtml(t('cgInstead'))}</span>${r.alts.map(o => {
             const g = o.goal && p.goals.find(v => v.id === o.goal);
             const sub = g ? cgGoalAmount(g, o.got) : t('cgAltMargin').replace('{money}', finMoney(o.margin));
-            return `<button type="button" class="cg-alt" data-cg-pick="${escapeHtml(r.key)}" data-cg-pick-crop="${escapeHtml(o.crop)}">${escapeHtml(translateCropName(o.crop))} <small>${escapeHtml(sub)}</small></button>`;
+            return `<button type="button" class="cg-alt" data-cg-pick="${escapeHtml(r.key)}" data-cg-pick-crop="${escapeHtml(o.crop)}"><span class="fill-label">${fillIconHtml(o.crop)}${escapeHtml(translateCropName(o.crop))}</span> <small>${escapeHtml(sub)}</small></button>`;
         }).join('')}</div>
     </div>` : '';
     return `<div class="cg-frow${warn && !kept ? ' cg-frow--warn' : ''}${open ? ' is-open' : ''}">
@@ -454,7 +454,7 @@ function cgApplyHtml(farm, s, plans) {
             <thead><tr><th>${escapeHtml(t('cgColField'))}</th><th class="num">ha</th><th>${escapeHtml(t('cgColNow'))}</th><th><span class="cg-sr-only">→</span></th><th>${escapeHtml(t('cgColAfter'))}</th><th>${escapeHtml(t('cgColFeedUse'))}</th></tr></thead>
             <tbody>${c.rows.map(r => `<tr><td><b>${escapeHtml(r.label)}</b></td><td class="num">${cgNum(r.area, 1)}</td>
                 <td class="cg-muted">${r.planned ? escapeHtml(translateCropName(r.planned)) : '—'}</td><td><i class="fa-solid fa-arrow-right" aria-hidden="true"></i></td>
-                <td><b>${escapeHtml(cgCropText(r.to))}</b>${r.sow ? ` <span class="cg-muted">· ${escapeHtml(cgMonthText(r.sow))}</span>` : ''}</td>
+                <td><b class="fill-label">${fillIconHtml(r.to)}${escapeHtml(cgCropText(r.to))}</b>${r.sow ? ` <span class="cg-muted">· ${escapeHtml(cgMonthText(r.sow))}</span>` : ''}</td>
                 <td>${escapeHtml(cgUseText(cgFeedUse(c.p, r)))}</td></tr>`).join('')}</tbody>
         </table></div>
     </section>`).join('');
