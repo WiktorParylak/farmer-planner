@@ -72,8 +72,11 @@ function grassCutSchedule(states, periods, initialState) {
 //   plough    plough up at the end of this season instead of carrying on
 //   cuts      cuts MADE: [{ month, use, from: 'game'|'user', prep }]
 //   prep      work done for the next cut: { fert, lime, roll }
+//   skip      months of cuts to come the player removed: [month]
+//   extra     months of cuts to come the player added: [month]
 // Cuts still to come are never stored: grassScheduleFrom works them out from
-// the last cut made, so a cut made earlier or later moves the rest along.
+// the last cut made, so a cut made earlier or later moves the rest along; skip
+// and extra change only the months they name.
 
 const GRASS_USES = ['grass', 'hay', 'silage', 'sale'];
 const GRASS_USE_CATEGORY = { grass: 'GRASS', hay: 'HAY', silage: 'SILAGE' };
@@ -109,14 +112,38 @@ function grassScheduleFrom(info, grass, now) {
         if (nowRel < 0 || rel(m) >= nowRel) planned.push(m);
         m = after(m);
     }
+    // The player's own: removed months out, added ones in (after the last cut
+    // made, not in months gone by).
+    const up = x => String(x).toUpperCase();
+    const skip = new Set((g.skip || []).map(up));
+    const lastRel = made.length ? rel(made[made.length - 1].month) : -1;
+    const ownPlanned = planned.filter(x => !skip.has(x));
+    (g.extra || []).map(up).forEach(x => {
+        if (grassMonthIdx(x) < 0 || rel(x) <= lastRel || (nowRel >= 0 && rel(x) < nowRel) || ownPlanned.includes(x)) return;
+        ownPlanned.push(x);
+    });
+    ownPlanned.sort((a, b) => rel(a) - rel(b));
 
     const useOf = n => (g.useByCut && GRASS_USES.includes(g.useByCut[n]) ? g.useByCut[n] : GRASS_USES.includes(g.use) ? g.use : 'hay');
     const out = made.map((c, i) => ({ n: i + 1, month: String(c.month).toUpperCase(), done: true, from: c.from || 'user', use: GRASS_USES.includes(c.use) ? c.use : useOf(i + 1), prep: c.prep || {} }));
-    planned.forEach(month => {
+    ownPlanned.forEach(month => {
         const n = out.length + 1;
         out.push({ n, month, done: false, from: null, use: useOf(n), prep: n === made.length + 1 ? (g.prep || {}) : {} });
     });
     return out;
+}
+
+// A cut to come in `month` added (on) or removed (!on). grass.skip and
+// grass.extra keep only what differs from the worked-out plan. Changes grass.
+function grassSetPlanned(info, grass, month, on) {
+    const m = String(month || '').toUpperCase();
+    if (grassMonthIdx(m) < 0) return false;
+    const auto = grassScheduleFrom(info, { ...grass, skip: [], extra: [] }, null).filter(c => !c.done).map(c => c.month);
+    grass.skip = (grass.skip || []).filter(x => String(x).toUpperCase() !== m);
+    grass.extra = (grass.extra || []).filter(x => String(x).toUpperCase() !== m);
+    if (on && !auto.includes(m)) grass.extra.push(m);
+    if (!on && auto.includes(m)) grass.skip.push(m);
+    return true;
 }
 
 // Litres a season of cuts gives, by feed category: { GRASS, HAY, SILAGE, sale, total }.
@@ -163,6 +190,6 @@ function migrateFieldCuts(field, { sownSeason = null, start = null } = {}) {
 }
 
 module.exports = {
-    isGrasslandFruit, grassCutSchedule, grassScheduleFrom, grassYield, migrateFieldCuts,
+    isGrasslandFruit, grassCutSchedule, grassScheduleFrom, grassSetPlanned, grassYield, migrateFieldCuts,
     GRASS_PERIOD_TO_MONTH, GRASS_MONTHS, GRASS_USES, GRASS_USE_CATEGORY
 };

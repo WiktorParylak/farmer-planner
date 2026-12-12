@@ -2,10 +2,11 @@
 
 Polska wersja listy zmian, pokazywana w aplikacji w oknie „Co nowego”. Wersje, których tu nie ma, aplikacja pokazuje po angielsku z `CHANGELOG.md`.
 
-## 0.12.1 — unreleased
+## 0.12.1 — 2026-12-12
 
 **Nowe**
 - **Ikony z gry**: uprawy, nawozy, nasiona, wapno, pasze, produkty, bele i zwierzęta mają teraz przy nazwie ikonę z gry — w tabeli planu i na osi czasu, w płodozmianie, generatorze upraw, użytkach zielonych, magazynach i produkcjach, zaopatrzeniu, plonach i cenach, planerze paszy, budynkach zwierząt i podsumowaniu sezonu. Własne uprawy i produkty mapy z moda (żyto, pszenżyto, gryka…) dostają ikony mapy, odczytane z moda przy otwarciu farmy; mapy DLC mają tylko ikony gry podstawowej.
+- **Użytki zielone: usuwanie pokosów i własne terminy**: w oknie użytku zielonego każdy pokos, który jeszcze będzie, ma krzyżyk do usunięcia, a *Dodaj pokos w:* dodaje teraz pokos *Zrobiony* albo *Planowany* w wybranym miesiącu (planowany: po ostatnim zrobionym, od bieżącego miesiąca). Pokosy wyliczone z odrastania zostają bez zmian, różnią się tylko miesiące, które usuniesz albo dodasz, a *Przywróć wyliczone pokosy* kasuje Twoje zmiany. Plan, oś czasu, Dziś, planer paszy i zaopatrzenie liczą Twoje pokosy. Nowy sezon zaczyna znów od wyliczonych pokosów.
 
 ## 0.12.0 — 2026-12-11
 

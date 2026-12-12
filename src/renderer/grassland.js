@@ -88,7 +88,7 @@ function newFieldGrass(farm, field, use, sownSeason) {
     return {
         crop: field.crop, sownSeason: sownSeason || null,
         start: grassMonthOf(farm) || String(field.sowingMonth || '').toUpperCase() || 'JANUARY',
-        use: GRASS_USES.includes(use) ? use : 'hay', useByCut: {}, plough: false, cuts: [], prep: {}
+        use: GRASS_USES.includes(use) ? use : 'hay', useByCut: {}, plough: false, cuts: [], prep: {}, skip: [], extra: []
     };
 }
 
@@ -270,7 +270,7 @@ function grassNewSeason(farm, field) {
         return false;
     }
     if (g) {
-        field.grass = { ...g, start: grassMonthOf(farm) || g.start, cuts: [], prep: {}, plough: false };
+        field.grass = { ...g, start: grassMonthOf(farm) || g.start, cuts: [], prep: {}, plough: false, skip: [], extra: [] };
     }
     return true;
 }

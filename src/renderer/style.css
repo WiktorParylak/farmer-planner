@@ -8552,6 +8552,7 @@ button.table-chip-toggle:hover {
 }
 
 .grass-undo:focus-visible,
+.grass-add .settings-btn:focus-visible,
 .grass-prep:focus-visible {
   outline: 2px solid var(--color-accent-dark);
   outline-offset: 2px;
@@ -8568,6 +8569,23 @@ button.table-chip-toggle:hover {
 
 .grass-add select.feed-input {
   width: auto;
+}
+
+.grass-add .settings-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.grass-cut-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.grass-cut-actions .grass-mark,
+.grass-cut-actions .grass-undo {
+  margin-left: 0;
 }
 
 .grass-total {
