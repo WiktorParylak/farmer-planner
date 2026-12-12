@@ -1704,7 +1704,7 @@ function carriedOverRowsHtml(farm, month) {
         return `<tr class="field-carried-row">
             <td class="field-number-cell"><span class="field-number-chips">${chips}</span>${name ? `<span class="field-name">${escapeHtml(name)}</span>` : ''}</td>
             <td>${parseFloat(field.area || 0).toFixed(2)} ha</td>
-            <td class="crop-cell">${escapeHtml(translateCropName(field.crop))}</td>
+            <td class="crop-cell"><span class="fill-label">${fillIconHtml(field.crop)}${escapeHtml(translateCropName(field.crop))}</span></td>
             <td>${field.sowingMonth ? translateMonth(field.sowingMonth) : '-'}</td>
             <td colspan="3"><span class="field-carried-note">${escapeHtml(t('seasonCarriedTo').replace('{n}', next))}</span></td>
         </tr>`;
@@ -1829,7 +1829,7 @@ function renderFieldsTable(fields) {
                         ? `<span class="field-number-chips">${numberChipsHtml}</span>${fieldName ? `<span class="field-name">${escapeHtml(fieldName)}</span>` : ''}`
                         : `<button type="button" class="field-open${calloutHere ? ' has-callout' : ''}" data-idx="${origIdx}" title="${t('fieldViewOpenHint')}"><span class="field-number-chips">${numberChipsHtml}<i class="fa-solid fa-up-right-from-square field-open-icon" aria-hidden="true"></i></span>${fieldName ? `<span class="field-name">${escapeHtml(fieldName)}</span>` : ''}</button>${calloutHere ? fieldOpenCalloutHtml() : ''}`}${leaseBadgeHtml(field, viewedSeason)}</td>
                     <td>${areaCell}</td>
-                    <td class="crop-cell">${field.crop ? translateCropName(field.crop) : '-'}${grassAge ? '' : rotationBadge}${grassAge ? grassAgeCaption(grassAge, rotationBadge) : ''}${catchCropCaption(field)}${isPastSeason ? '' : rotationCaptionHtml(farm, field, seasonHistory)}</td>
+                    <td class="crop-cell">${field.crop ? `<span class="fill-label">${fillIconHtml(field.crop)}${translateCropName(field.crop)}</span>` : '-'}${grassAge ? '' : rotationBadge}${grassAge ? grassAgeCaption(grassAge, rotationBadge) : ''}${catchCropCaption(field)}${isPastSeason ? '' : rotationCaptionHtml(farm, field, seasonHistory)}</td>
                     <td>${field.sowingMonth ? translateMonth(field.sowingMonth) : '-'}</td>
                     <td>${!isPastSeason && field.crop && !isCutCrop(field.crop) ? workCellHtml(field, origIdx, farm, stateBadge, stateLabel) : stateCellHtml(field, origIdx, isPastSeason, stateDisplay, farm ? getFarmCurrentMonth(farm) : null, farm)}</td>
                     <td class="plan-next-cell">${isPastSeason || !farm ? '' : `<div class="state-pills">${workNextChipHtml(field, origIdx, farm)}${fieldPlanBadgeHtml(fieldPlanStatus(farm, field), true)}</div>`}</td>

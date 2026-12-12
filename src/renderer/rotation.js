@@ -1084,7 +1084,7 @@ function rotationCellHtml(e) {
     const text = e.crops.length ? e.crops.map(translateCropName).join(' / ') : (e.projected ? t('rotFallow') : '–');
     const cls = ['rotation-cell', e.projected ? 'is-projected' : '', e.generated ? 'is-generated' : '', e.current ? 'is-current' : '', crop ? '' : 'is-empty'].filter(Boolean).join(' ');
     const tip = `${t('season')} ${e.season}${e.generated ? ' · ' + t('rotByGenerator') : (e.manual ? ' · ' + t('timelineManual') : (e.projected ? ' · ' + t('rotProjected') : ''))}${e.catchCrop ? ' · ' + t('catchCropShort') + ': ' + translateCropName(e.catchCrop) : ''}`;
-    return `<span class="${cls}" style="--crop-color:${rotationCropColor(crop)}" title="${escapeHtml(tip)}">${e.generated ? '<i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> ' : (e.manual ? '<i class="fa-solid fa-hand" aria-hidden="true"></i> ' : '')}${escapeHtml(text)}${e.catchCrop ? '<span class="rotation-catch" aria-hidden="true"></span>' : ''}</span>`;
+    return `<span class="${cls}" style="--crop-color:${rotationCropColor(crop)}" title="${escapeHtml(tip)}">${e.generated ? '<i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> ' : (e.manual ? '<i class="fa-solid fa-hand" aria-hidden="true"></i> ' : '')}${e.crops.length === 1 ? fillIconHtml(crop) : ''}${escapeHtml(text)}${e.catchCrop ? '<span class="rotation-catch" aria-hidden="true"></span>' : ''}</span>`;
 }
 
 // The Crop rotation view in the planner sidebar (rendered by openHubPanel).
@@ -1163,7 +1163,7 @@ function rotationPlanHtml(farm) {
         </tr>`;
     }).join('');
     const areaList = Object.entries(nextArea).sort((a, b) => b[1] - a[1])
-        .map(([c, ha]) => `<span class="rotation-area-chip" style="--crop-color:${rotationCropColor(c)}">${c ? escapeHtml(translateCropName(c)) : t('rotFallow')} · ${ha.toFixed(2)} ha</span>`).join('');
+        .map(([c, ha]) => `<span class="rotation-area-chip" style="--crop-color:${rotationCropColor(c)}">${c ? fillIconHtml(c) + escapeHtml(translateCropName(c)) : t('rotFallow')} · ${ha.toFixed(2)} ha</span>`).join('');
     const mode = rotationFillMode(farm);
     return `<div class="rotation-toolbar">
             <label class="settings-field rotation-mode"><span>${t('rotAutoFill')}</span>
@@ -1247,7 +1247,7 @@ function rcrOverviewHtml(farm) {
             <th scope="row" class="rotation-field-cell"><div class="rotation-field"><span class="rotation-dot is-${level}"></span><button type="button" class="field-open rotation-open-field" data-idx="${idx}" title="${escapeHtml(t('rotOpenField'))}"><span class="field-number-chip">${escapeHtml(String(field.number))}</span></button>
                 <span class="rotation-field-meta">${name ? `<span class="rotation-field-name" title="${escapeHtml(name)}">${escapeHtml(name)}</span>` : ''}<span class="rotation-field-ha">${(parseFloat(field.area) || 0).toFixed(2)} ha</span></span></div></th>
             <td class="rcr-game-cell">${game}</td>
-            <td class="rotation-open-cell" data-idx="${idx}">${field.crop ? `<span class="rotation-cell" style="--crop-color:${rotationCropColor(field.crop)}">${escapeHtml(translateCropName(field.crop))}</span>` : '<span class="rotation-cell is-empty">–</span>'}</td>
+            <td class="rotation-open-cell" data-idx="${idx}">${field.crop ? `<span class="rotation-cell" style="--crop-color:${rotationCropColor(field.crop)}">${fillIconHtml(field.crop)}${escapeHtml(translateCropName(field.crop))}</span>` : '<span class="rotation-cell is-empty">–</span>'}</td>
             <td class="rcr-verdict-cell">${verdict}</td>
             <td><div class="rcr-chips">${chips.join('') || `<span class="settings-hint">${t('rcrNoDisease')}</span>`}</div></td>
             <td class="rcr-n-cell">${nCell}</td>

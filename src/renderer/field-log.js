@@ -302,7 +302,7 @@ function renderSeasonSummaryPanel(titleEl, bodyEl, year) {
             ${showMown ? `<th>${t('seasonSummaryColMown')}</th>` : ''}${showLost ? `<th>${t('seasonSummaryColLost')}</th>` : ''}
             </tr></thead><tbody>`;
         list.forEach(r => {
-            html += `<tr><td>${escapeHtml(translateCropName(r.crop))}</td><td>${ha(r.sown)}</td><td>${ha(r.harvested)}</td>
+            html += `<tr><td><span class="fill-label">${fillIconHtml(r.crop)}${escapeHtml(translateCropName(r.crop))}</span></td><td>${ha(r.sown)}</td><td>${ha(r.harvested)}</td>
                 ${showMown ? `<td>${ha(r.mown)}${r.cuts ? ` <span class="season-summary-cuts">(${escapeHtml((planned[r.crop] ? t('seasonSummaryCutsOfPlan').replace('{p}', planned[r.crop]) : t('seasonSummaryCuts')).replace('{n}', r.cuts))})</span>` : ''}</td>` : ''}
                 ${showLost ? `<td>${ha(r.lost)}</td>` : ''}</tr>`;
         });

@@ -8,7 +8,7 @@ const { readFieldSoilFromSave, readFarmlandAreas, readFieldGroundFromSave, LIME_
 const { joinedFieldNumber } = require('./field-ground-core');
 const animalImages = require('./animal-images');
 const modFiles = require('./mod-files');
-const { readMapCrops, readModL10n, readPfSeedRates, readMapAnimalFood } = require('./map-crops');
+const { readMapCrops, readModL10n, readPfSeedRates, readMapAnimalFood, readMapFillIcons } = require('./map-crops');
 const { readAnimalMods, easFoodFactor, easMilkFactor, afcShearMonths, AFC_FIRST_SHEAR_AGE, parseEasSubTypeBody } = require('./animal-mods');
 const { readMoistureSystem, moistureYieldFactor } = require('./moisture-mod');
 const { readRealisticCropRotation, rcrCropsBefore, rcrReturnConflicts, rcrResidueNitrogen, rcrVisibleDisease, RCR_FALLOW, RCR_N_PER_STEP } = require('./crop-rotation-mod');
@@ -1156,6 +1156,8 @@ function barnNameHtml(farm, building, cls) {
 // back to a species icon. Loading runs just after a render and re-renders
 // the Animals view once when new pictures are ready.
 const ANIMAL_PICTURE_DIR = path.join(appDataDir, 'animal-pictures');
+// The open map's own fill type icons, shrunk from its mod (readMapFillIcons).
+const MAP_FILL_ICON_DIR = path.join(appDataDir, 'cache', 'map-fill-icons');
 const animalPictures = { modsDir: null, index: null, timer: null, failed: new Set(), lookupFarmId: undefined, lookupDir: null };
 
 // The farm's mods folder, looked up once per opened farm: finding it reads the
@@ -1307,6 +1309,13 @@ function fillIcon(fillType) {
     if (ft.includes('WOOL')) return 'fa-socks';
     if (ft.includes('HONEY')) return 'fa-jar';
     return 'fa-box';
+}
+
+// The game's icon when it has one, else our coloured circle.
+function fillStatIconHtml(fillType) {
+    const game = fillIconHtml(fillType);
+    if (game) return `<span class="barn-stat-icon barn-stat-icon--game" aria-hidden="true">${game}</span>`;
+    return `<span class="barn-stat-icon barn-stat-icon--${fillIconTone(fillType)}" aria-hidden="true"><i class="fa-solid ${fillIcon(fillType)}" aria-hidden="true"></i></span>`;
 }
 
 function fillIconTone(fillType) {
@@ -2243,7 +2252,7 @@ window.openHubPanel = function (type) {
                 const supplyTile = (kind, fillType, days, body) => `
                     <div class="barn-supply barn-supply--${kind} ${daysTone(days)}">
                         <div class="barn-supply-head">
-                            <span class="barn-stat-icon barn-stat-icon--${fillIconTone(fillType)}" aria-hidden="true"><i class="fa-solid ${fillIcon(fillType)}" aria-hidden="true"></i></span>
+                            ${fillStatIconHtml(fillType)}
                             <span class="barn-supply-name">${kind === 'feed' ? t('hubFeedLevel') : formatFillType(fillType)}</span>
                         </div>
                         ${days !== null ? `<div class="barn-supply-days feed-days"><span class="feed-days-value">${Math.max(0, Math.floor(days))}</span><span class="feed-days-label">${t('barnSupplyDays')}</span></div>` : ''}
@@ -2384,7 +2393,7 @@ window.openHubPanel = function (type) {
                     card += `<table class="barn-balance">
                         <thead><tr><td></td><th scope="col">${t(yearly ? 'barnBalanceUsesYear' : 'barnBalanceUses')}</th><th scope="col">${t(yearly ? 'barnBalanceGivesYear' : 'barnBalanceGives')}</th><th scope="col">${t('barnBalanceStored')}</th></tr></thead>
                         <tbody>${balanceRows.map(r => `<tr>
-                            <th scope="row"><span class="barn-balance-name"><span class="barn-stat-icon barn-stat-icon--${fillIconTone(r.ft)}" aria-hidden="true"><i class="fa-solid ${fillIcon(r.ft)}" aria-hidden="true"></i></span> ${formatFillType(r.ft)}</span></th>
+                            <th scope="row"><span class="barn-balance-name">${fillStatIconHtml(r.ft)} ${formatFillType(r.ft)}</span></th>
                             <td>${cell(r.use * balanceTimes, unit)}</td>
                             <td>${cell(r.give * balanceTimes, unit)}</td>
                             <td>${cell(r.stored, '')}</td>
@@ -4366,6 +4375,7 @@ function loadFarmConfigs(farm) {
     ROLLING_OVERRIDES = farm && farm.saveGamePath ? readRollingOverrides(farm.saveGamePath) : {};
     // Food groups and the TMR recipe: the map's animalFood.xml, else the base game's.
     applyMapAnimalFood(farm && farm.saveGamePath ? readMapAnimalFood(farm.saveGamePath) : null);
+    setMapFillIcons(farm && farm.saveGamePath ? readMapFillIcons(farm.saveGamePath, MAP_FILL_ICON_DIR) : null);
     // Same pattern as crops: base FS25 animal needs/production are always
     // available; a farm's own imported animal-defs data is merged on top
     // below, per subType.
@@ -4543,6 +4553,7 @@ function clearFarmConfigs() {
     CROP_ORDER = [];
     mapCropsInfo = null;
     MAP_CROP_TITLES = {};
+    setMapFillIcons(null);
     LIVE_CROPS_KEY = '';
     LIVE_CROP_STATES = {};
     ANIMAL_MODS = null;
@@ -6089,7 +6100,7 @@ function sortCropRows(rows) {
 function cropSummaryRowsHtml(rows) {
     return sortCropRows(rows).map(crop => `
             <tr>
-                <td>${translateCropName(crop.name)}</td>
+                <td><span class="fill-label">${fillIconHtml(crop.name)}${translateCropName(crop.name)}</span></td>
                 <td class="ha-value">${crop.totalHa.toFixed(2)} ha</td>
             </tr>`).join('');
 }

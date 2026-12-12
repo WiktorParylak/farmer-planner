@@ -108,6 +108,54 @@ test('grassland: the season\'s cuts roll on from the last one made', () => {
     assert.deepStrictEqual([p[0].prep, p[1].prep, p[2].prep], [{ roll: true }, { fert: true }, {}]);
 });
 
+test('grassland: cuts to come can be removed and planned in months of your own', () => {
+    const grass = { start: 'MARCH', use: 'hay', cuts: [] };
+    const at = (now = null) => months(grassCore.grassScheduleFrom(GRASS_INFO, grass, now));
+    // Remove July, add June and September.
+    grassCore.grassSetPlanned(GRASS_INFO, grass, 'JULY', false);
+    assert.deepStrictEqual(at(), ['APRIL', 'OCTOBER']);
+    grassCore.grassSetPlanned(GRASS_INFO, grass, 'JUNE', true);
+    grassCore.grassSetPlanned(GRASS_INFO, grass, 'september', true);
+    assert.deepStrictEqual(at(), ['APRIL', 'JUNE', 'SEPTEMBER', 'OCTOBER']);
+    assert.deepStrictEqual([grass.skip, grass.extra], [['JULY'], ['JUNE', 'SEPTEMBER']]);
+    // Adding a removed one back only undoes the removal; removing an added one forgets it.
+    grassCore.grassSetPlanned(GRASS_INFO, grass, 'JULY', true);
+    grassCore.grassSetPlanned(GRASS_INFO, grass, 'JUNE', false);
+    assert.deepStrictEqual([grass.skip, grass.extra], [[], ['SEPTEMBER']]);
+    assert.deepStrictEqual(at(), ['APRIL', 'JULY', 'SEPTEMBER', 'OCTOBER']);
+    // Months gone by and months up to the last cut made drop out; numbers follow the order.
+    assert.deepStrictEqual(at('AUGUST'), ['SEPTEMBER', 'OCTOBER']);
+    grass.cuts = [{ month: 'SEPTEMBER' }];
+    const s = grassCore.grassScheduleFrom(GRASS_INFO, grass, null);
+    assert.deepStrictEqual(months(s), ['SEPTEMBER*', 'OCTOBER']);
+    assert.deepStrictEqual(s.map(c => c.n), [1, 2]);
+});
+
+test('grassland: the window removes a cut to come and plans one in another month', async () => {
+    const farm = await freshFarm();
+    const idx = farm.fields.findIndex(f => f.number === '6');
+    openGrassModal(idx);
+    const body = document.getElementById('grass-body');
+    const planned = () => grassFieldSchedule(getCurrentFarm(), getCurrentFarm().fields[idx]).filter(c => !c.done).map(c => c.month);
+    const before = planned();
+    assert.ok(before.length > 0, 'cuts to come on field 6');
+    body.querySelector(`.grass-remove[data-month="${before[before.length - 1]}"]`).click();
+    await wait(40);
+    assert.deepStrictEqual(planned(), before.slice(0, -1));
+    assert.ok(body.querySelector('.grass-reset'), 'a way back to the worked-out cuts');
+    // Plan the removed one again from the month list.
+    const sel = body.querySelector('.grass-add-month');
+    sel.value = before[before.length - 1];
+    sel.dispatchEvent(new Event('change', { bubbles: true }));
+    const add = body.querySelector('.grass-add-btn[data-kind="planned"]');
+    assert.ok(!add.disabled);
+    add.click();
+    await wait(40);
+    assert.deepStrictEqual(planned(), before);
+    assert.deepStrictEqual(getCurrentFarm().fields[idx].grass.skip, []);
+    document.getElementById('grass-close').click();
+});
+
 test('grassland: a season of cuts in litres by what each goes to', () => {
     const y = grassCore.grassYield([{ use: 'silage' }, { use: 'hay' }, { use: 'hay' }, { use: 'sale' }], 1000);
     assert.deepStrictEqual(y, { GRASS: 0, HAY: 2000, SILAGE: 1000, sale: 1000, total: 4000 });

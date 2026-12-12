@@ -253,4 +253,79 @@ function readMapAnimalFood(careerSavegamePath) {
     }
 }
 
-module.exports = { readMapCrops, readModL10n, readPfSeedRates, readMapAnimalFood };
+// The map's own fill type icons (<fillType name><image hud="map/huds/hud_fill_rye.dds"/>
+// in the map config's <fillTypes> file): RYE, BUCKWHEAT_GROATS… The game swaps
+// a ".png" in that path for the ".dds" next to it; "$data…" icons are the
+// base game's (bundled in data/fill-icons). Shrunk to 64 px PNGs in
+// <cacheDir>/<mod>/, made again when the mod file changes.
+// -> { modName, icons: { normalised fill type: png path } } or null.
+function readMapFillIcons(careerSavegamePath, cacheDir) {
+    let mod = null;
+    try {
+        const fs = require('fs');
+        if (!careerSavegamePath || !cacheDir || !fs.existsSync(careerSavegamePath)) return null;
+        const career = fs.readFileSync(careerSavegamePath, 'utf-8');
+        const mapId = (career.match(/<mapId>([^<]+)<\/mapId>/) || [])[1];
+        if (!mapId || mapId.indexOf('.') < 0) return null;
+        const modName = mapId.split('.')[0];
+        const modsDir = locateMod(careerSavegamePath, modName);
+        if (!modsDir) return null;
+        const zip = path.join(modsDir, modName + '.zip');
+        const stampFile = fs.existsSync(zip) ? zip : path.join(modsDir, modName, 'modDesc.xml');
+        if (!fs.existsSync(stampFile)) return null;
+        const st = fs.statSync(stampFile);
+        const stamp = `${stampFile}|${st.size}|${st.mtimeMs}`;
+        const outDir = path.join(cacheDir, modName.replace(/[^\w.-]/g, '_'));
+        const indexFile = path.join(outDir, 'index.json');
+        const fromCache = () => {
+            try {
+                const idx = JSON.parse(fs.readFileSync(indexFile, 'utf-8'));
+                if (idx.stamp !== stamp) return null;
+                const icons = {};
+                (idx.keys || []).filter(k => /^[a-z0-9]+$/.test(k)).forEach(k => { icons[k] = path.join(outDir, k + '.png'); });
+                return { modName, icons };
+            } catch { return null; }
+        };
+        const cached = fromCache();
+        if (cached) return cached;
+
+        mod = openMod(modsDir, modName);
+        if (!mod) return null;
+        const readText = rel => { const b = mod.read(rel.replace(/^\/+/, '')); return b ? b.toString('utf-8') : null; };
+        const modDesc = readText('modDesc.xml') || '';
+        const cfgRel = (modDesc.match(/<map\b[^>]*configFilename="([^"]+)"/) || [])[1];
+        const cfg = cfgRel ? stripComments(readText(cfgRel) || '') : '';
+        const ftRel = (cfg.match(/<fillTypes\b[^>]*filename="([^"]+)"/) || [])[1];
+        const xml = ftRel && !/^\$data/i.test(ftRel) ? stripComments(readText(ftRel.replace(/^\$moddir\$[^/]+\//i, '')) || '') : '';
+        const { ddsIconPng } = require('./dds');
+        const keys = [];
+        fs.rmSync(outDir, { recursive: true, force: true });
+        fs.mkdirSync(outDir, { recursive: true });
+        for (const m of xml.matchAll(/<fillType\b([^>]*)>([\s\S]*?)<\/fillType>/g)) {
+            const name = attr(m[1], 'name');
+            const hud = attr((m[2].match(/<image\b[^>]*>/) || [''])[0], 'hud');
+            if (!name || !hud || /^\$data/i.test(hud)) continue;
+            const rel = hud.replace(/\\/g, '/').replace(/^\$moddir\$[^/]+\//i, '');
+            const ddsRel = rel.replace(/\.[^./]+$/, '.dds');
+            let png = null;
+            const dds = mod.read(ddsRel);
+            if (dds) png = ddsIconPng(dds, 64);
+            if (!png && /\.png$/i.test(rel)) png = mod.read(rel);
+            if (!png) continue;
+            // The name comes from the mod's XML and becomes a file name: letters and digits only.
+            const key = name.toLowerCase().replace(/[\s_-]+/g, '');
+            if (!/^[a-z0-9]+$/.test(key) || keys.includes(key)) continue;
+            fs.writeFileSync(path.join(outDir, key + '.png'), png);
+            keys.push(key);
+        }
+        fs.writeFileSync(indexFile, JSON.stringify({ stamp, keys }));
+        return fromCache();
+    } catch (e) {
+        console.error('readMapFillIcons failed', e);
+        return null;
+    } finally {
+        if (mod) mod.close();
+    }
+}
+
+module.exports = { readMapCrops, readModL10n, readPfSeedRates, readMapAnimalFood, readMapFillIcons };

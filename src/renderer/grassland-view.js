@@ -113,9 +113,10 @@ function renderGrassModal() {
         const use = `<select class="feed-input grass-cut-use" data-n="${c.n}" data-done="${c.done ? 1 : 0}" aria-label="${escapeHtml(useLabel)}">${GRASS_USES.map(u => `<option value="${u}" ${c.use === u ? 'selected' : ''}>${escapeHtml(t('grassUse_' + u))}</option>`).join('')}</select>`;
         const prep = c === next ? ['fert', 'lime', 'roll'].filter(k => need[k] || c.prep[k]).map(k =>
             `<button type="button" class="grass-prep" data-key="${k}" aria-pressed="${!!c.prep[k]}"><span class="cg-check" aria-hidden="true"><i class="fa-solid fa-check"></i></span> ${escapeHtml(t('grassPrep_' + k))}</button>`).join('') : '';
+        const removeLabel = escapeHtml(t('grassRemove').replace('{n}', c.n));
         const action = c.done
             ? `<button type="button" class="grass-undo" data-n="${c.n}" title="${escapeHtml(t('grassUndo'))}" aria-label="${escapeHtml(t('grassUndo'))}"><i class="fa-solid fa-rotate-left" aria-hidden="true"></i></button>`
-            : (c === next ? `<button type="button" class="settings-btn grass-mark" data-month="${c.month}">${escapeHtml(t('grassMarkDone'))}</button>` : '');
+            : `<span class="grass-cut-actions">${c === next ? `<button type="button" class="settings-btn grass-mark" data-month="${c.month}">${escapeHtml(t('grassMarkDone'))}</button>` : ''}<button type="button" class="grass-undo grass-remove" data-month="${c.month}" title="${removeLabel}" aria-label="${removeLabel}"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button></span>`;
         html += `<li class="grass-cut${c.done ? ' is-done' : ''}">
             <div class="grass-cut-head"><b>${escapeHtml(t('grassCutN').replace('{n}', c.n))}</b> <span>${escapeHtml(grassMonthWord(c.month))}</span> ${status}</div>
             <div class="grass-cut-row">${use}${perCut > 0 ? `<span class="grass-cut-yield">≈ ${grassLitres(perCut)}</span>` : ''}${action}</div>
@@ -123,10 +124,18 @@ function renderGrassModal() {
         </li>`;
     });
     if (!schedule.length) html += `<li class="grass-cut is-empty">${escapeHtml(t('grassNoCuts'))}</li>`;
+    // A cut can be planned after the last one made, from this month on.
+    const lastDone = schedule.filter(c => c.done).pop();
+    const lastIdx = lastDone ? months.indexOf(lastDone.month) : -1;
+    const nowIdx = months.indexOf(month);
+    const canPlan = m => { const i = months.indexOf(m); return i > lastIdx && i >= nowIdx && !schedule.some(c => !c.done && c.month === m); };
+    const own = (g.skip && g.skip.length) || (g.extra && g.extra.length);
     html += `</ul>
         <div class="grass-add">
-            <label>${escapeHtml(t('grassAddMade'))} <select class="feed-input grass-add-month">${months.map(m => `<option value="${m}" ${m === month ? 'selected' : ''}>${escapeHtml(translateMonth(m))}</option>`).join('')}</select></label>
-            <button type="button" class="settings-btn grass-add-btn"><i class="fa-solid fa-plus" aria-hidden="true"></i> ${escapeHtml(t('grassAdd'))}</button>
+            <label>${escapeHtml(t('grassAddIn'))} <select class="feed-input grass-add-month">${months.map(m => `<option value="${m}" data-plan="${canPlan(m) ? 1 : 0}" ${m === month ? 'selected' : ''}>${escapeHtml(translateMonth(m))}</option>`).join('')}</select></label>
+            <button type="button" class="settings-btn grass-add-btn" data-kind="made"><i class="fa-solid fa-check" aria-hidden="true"></i> ${escapeHtml(t('grassAddMadeBtn'))}</button>
+            <button type="button" class="settings-btn grass-add-btn" data-kind="planned" ${canPlan(month) ? '' : 'disabled'} title="${escapeHtml(t('grassAddPlannedHint'))}"><i class="fa-solid fa-plus" aria-hidden="true"></i> ${escapeHtml(t('grassAddPlannedBtn'))}</button>
+            ${own ? `<button type="button" class="settings-btn grass-reset">${escapeHtml(t('grassResetPlan'))}</button>` : ''}
         </div>
     </section>`;
 
@@ -175,6 +184,15 @@ window.openGrassModal = function (idx) {
             updateGrassField((farm, f) => { grassRecordCut(farm, f, getFarmCurrentMonth(farm) || mark.dataset.month, 'user'); });
             return;
         }
+        const remove = e.target.closest('.grass-remove');
+        if (remove) {
+            updateGrassField((farm, f) => { grassCore.grassSetPlanned(grasslandInfo(f.crop), ownFieldGrass(farm, f), remove.dataset.month, false); });
+            return;
+        }
+        if (e.target.closest('.grass-reset')) {
+            updateGrassField((farm, f) => { const g = ownFieldGrass(farm, f); g.skip = []; g.extra = []; });
+            return;
+        }
         const undo = e.target.closest('.grass-undo');
         if (undo) {
             updateGrassField((farm, f) => {
@@ -186,12 +204,25 @@ window.openGrassModal = function (idx) {
             });
             return;
         }
-        if (e.target.closest('.grass-add-btn')) {
+        const add = e.target.closest('.grass-add-btn');
+        if (add) {
             const sel = body.querySelector('.grass-add-month');
-            if (sel && sel.value) updateGrassField((farm, f) => { grassRecordCut(farm, f, sel.value, 'user'); });
+            if (!sel || !sel.value) return;
+            if (add.dataset.kind === 'planned') {
+                updateGrassField((farm, f) => { grassCore.grassSetPlanned(grasslandInfo(f.crop), ownFieldGrass(farm, f), sel.value, true); });
+            } else {
+                updateGrassField((farm, f) => { grassRecordCut(farm, f, sel.value, 'user'); });
+            }
         }
     });
     body.addEventListener('change', e => {
+        const month = e.target.closest('.grass-add-month');
+        if (month) {
+            const opt = month.selectedOptions[0];
+            const plan = body.querySelector('.grass-add-btn[data-kind="planned"]');
+            if (plan) plan.disabled = !opt || opt.dataset.plan !== '1';
+            return;
+        }
         const sel = e.target.closest('.grass-cut-use');
         if (!sel) return;
         const n = parseInt(sel.dataset.n, 10);
@@ -226,7 +257,7 @@ function renderGrasslandCropChips() {
         const on = isCutCrop(crop);
         const own = typeof GRASSLAND_OVERRIDES[cropOrderKey(crop)] === 'boolean';
         const tip = t(own ? 'grasslandCropOwn' : 'grasslandCropAuto');
-        return `<button type="button" class="cg-chip grassland-crop" data-crop="${escapeHtml(crop)}" aria-pressed="${on}" data-fp-tip="${escapeHtml(tip)}">${escapeHtml(translateCropName(crop))}${own ? ' <small>' + escapeHtml(t('grasslandCropOwnShort')) + '</small>' : ''}</button>`;
+        return `<button type="button" class="cg-chip grassland-crop" data-crop="${escapeHtml(crop)}" aria-pressed="${on}" data-fp-tip="${escapeHtml(tip)}">${fillIconHtml(crop)}${escapeHtml(translateCropName(crop))}${own ? ' <small>' + escapeHtml(t('grasslandCropOwnShort')) + '</small>' : ''}</button>`;
     }).join('');
 }
 

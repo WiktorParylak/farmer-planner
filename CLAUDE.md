@@ -59,6 +59,7 @@ Wymaga Node.js 20+ i Gita. Tożsamość gita: `Wiktor Parylak <parylakw@gmail.co
 | `node tools/build-installer.js --payload <setup.exe> --version X.Y.Z --out <dir>` | owija wydany już instalator NSIS w nowe okno (podmiana instalatora w starym release'ie) |
 | `node tools/generate-default-crops.js "<FS25>\data\foliage"` | regeneruje `data/default-crops.json` |
 | `node tools/generate-default-agronomy.js "<FS25>\data\foliage"` | regeneruje `data/default-agronomy.json` (dawka wysiewu, plon, słoma z gry podstawowej) |
+| `node tools/generate-fill-icons.js "<folder z hud_fill_*.dds>"` | regeneruje `data/fill-icons/*.png` (ikony typów wypełnienia z gry, BC7 → PNG 64 px). Pliki leżą w `dataS.gar` — folder rozpakował gracz (na głównym komputerze `Pictures\fillTypes`) |
 | `node tools/generate-default-animals.js "<FS25>\sdk\xmlDoku\character\animals.xml"` | regeneruje `data/default-animals.json` |
 | `node_modules/electron/dist/electron.exe tools/generate-app-icon.js` | regeneruje ikonę aplikacji (`Assets/Logo.ico`, `Assets/Icon.svg`) z traktora w `Assets/Logo.svg` |
 | `gh release list` | lista wydań |
@@ -121,7 +122,8 @@ src/renderer/map-scale-worker.js proces potomny: lista map (mody i mapy podstawo
 src/renderer/map-scale-core.js strumieniowe skalowanie GDM / GRLE / PNG (paskami, mapy 4x do 32768²); ponowne kodowanie 1:1 daje pliki gry bajt w bajt
 src/renderer/mod-manager.js     menedżer modów: biblioteki (foldery modów jak kolekcje FSG Mod Assistant), lista modów z ikonami, problemy, porównanie z zapisem, ModHub (PO map-scale.js)
 src/renderer/mod-library-core.js logika menedżera bez DOM-u: mod-libraries.json, skan modDesc, problemy, gameSettings.xml, kopiowanie/przenoszenie, import FSG, lista ModHuba
-src/renderer/dds.js             dekoder DDS (DXT1/3/5, RGBA) dla ikon modów
+src/renderer/dds.js             dekoder DDS (DXT1/3/5, BC7, RGBA) dla ikon modów i ikon typów wypełnienia; `ddsIconPng` = DDS → PNG 64 px
+src/renderer/fill-icons.js      ikony z gry przy nazwach upraw/produktów/zwierząt: `fillIconHtml(nazwa)` (`data/fill-icons/`, aliasy nazw), najpierw ikony mapy (`setMapFillIcons`) (PO motion.js, PRZED feed.js)
 src/renderer/afc-editor.js      edytor AFC: krzywe pobierania/produkcji ras w animals.xml moda AnimalFoodCalculator; z planera hodowli, gdy zapis ma AFC (w ustawieniach tylko przy IS_DEV_BUILD) (PO mod-manager.js)
 src/renderer/afc-editor-core.js logika edytora AFC bez DOM-u: parsowanie krzywych, podmiana tylko linii <key>, zapis do zipa z kopią
 src/renderer/news.js            aktualności z farmerplanner.pl/news.json: okno przy starcie, przycisk na ekranie startowym, ankiety (PO mod-manager.js)
@@ -135,7 +137,7 @@ src/renderer/style.css         style
 src/renderer/savegame-soil.js  gleby pól z Precision Farming (parsowanie GRLE); mapa z moda albo mapa podstawowa z folderu instalacji (mapy DLC są zaszyfrowane)
 src/renderer/field-ground-core.js powierzchnia pól i pola połączone w grze bez DOM-u: uprawiona ziemia zapisu (densityMap_ground ≠ 0) × działki mapy; spójne kawałki ziemi (pas węższy niż 6 m nie łączy); „Pola z gry” bierze z niej ha bez PF i pyta o połączenie pól
 src/renderer/game-install.js   folder instalacji gry (log.txt gry, biblioteki Steama, domyślne foldery) — tam leżą rozpakowane mapy podstawowe data/maps/mapUS…
-src/renderer/map-crops.js      uprawy i kalendarz z moda mapy
+src/renderer/map-crops.js      uprawy i kalendarz z moda mapy; `readMapFillIcons` = ikony z `<fillTypes>` mapy (`.png` w ścieżce czyta jako `.dds`, `$data…` pomija) → `Documents\Farmer Planner\cache\map-fill-icons\<mod>\` (od nowa po zmianie pliku moda)
 src/renderer/mod-locator.js    szukanie folderów modów (gameSettings.xml, FSG Mod Assistant)
 src/renderer/mod-files.js      czytanie plików z modów (folder/zip)
 src/renderer/animal-mods.js    AnimalFoodCalculator, EnhancedAnimalSystem
@@ -150,7 +152,7 @@ src/renderer/translations-de.js teksty niemieckie (te same klucze), dołączane 
 src/renderer/tutorial.js       samouczek (drugi <script> po renderer.js)
 src/renderer/settings.js       ustawienia aplikacji (settings.json w folderze danych)
 src/renderer/diagnostics.js    plik diagnostyczny do zgłoszeń (Ustawienia → Pomoc)
-data/                          dane bazowej gry dołączone do aplikacji
+data/                          dane bazowej gry dołączone do aplikacji (`fill-icons/` = ikony typów wypełnienia z gry, z `tools/generate-fill-icons.js`)
 link-mod/                      mod-łącznik FS25_FarmerPlannerLink (modDesc + Lua); zip w paczce aplikacji jako extraResources
 installer/                     własny instalator/deinstalator (Setup.cs + Window.xaml, poza paczką aplikacji)
 tools/                         skrypty deweloperskie (nie są używane w runtime)

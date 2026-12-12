@@ -3789,6 +3789,27 @@ th.is-sortable[aria-sort="descending"]::after {
 .barn-stat-icon--manure { background-color: #7A5A3A; }
 .barn-stat-icon--product { background-color: var(--color-primary); }
 .barn-stat-icon--repro { background-color: var(--color-repro-light); }
+.barn-stat-icon--game { background: none; }
+.barn-stat-icon--game .fill-icon { width: 100%; height: 100%; margin: 0; }
+
+/* The game's fill type icon in front of a crop / product name. */
+.fill-icon {
+  width: 1.4em;
+  height: 1.4em;
+  flex: 0 0 auto;
+  object-fit: contain;
+  vertical-align: middle;
+  margin-right: 0.35em;
+  user-select: none;
+}
+
+.fill-label {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.fill-label .fill-icon { margin-right: 0.4em; }
 
 /* Reproduction */
 .herd-repro {
@@ -8531,6 +8552,7 @@ button.table-chip-toggle:hover {
 }
 
 .grass-undo:focus-visible,
+.grass-add .settings-btn:focus-visible,
 .grass-prep:focus-visible {
   outline: 2px solid var(--color-accent-dark);
   outline-offset: 2px;
@@ -8547,6 +8569,23 @@ button.table-chip-toggle:hover {
 
 .grass-add select.feed-input {
   width: auto;
+}
+
+.grass-add .settings-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.grass-cut-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.grass-cut-actions .grass-mark,
+.grass-cut-actions .grass-undo {
+  margin-left: 0;
 }
 
 .grass-total {
@@ -15477,3 +15516,8 @@ details[open] > summary:not(:has([class*="chevron"]))::before {
 .cg-undo { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 14px; border: 1px solid var(--color-primary); border-radius: var(--radius-medium); background-color: var(--color-surface-soft); font-size: var(--fs-sm); }
 .cg-undo > i { color: var(--color-primary); }
 .cg-undo > span { flex: 1; min-width: 200px; }
+
+.feed-ing-icon--game,
+.feed-ing-tile--short .feed-ing-icon--game { background: none; }
+.feed-ing-icon--game .fill-icon { width: 100%; height: 100%; margin: 0; }
+.timeline-bar .timeline-bar-icon { width: 1.25em; height: 1.25em; margin-right: 0.3em; }

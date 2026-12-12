@@ -1533,12 +1533,23 @@ const FEED_CATEGORY_ICONS = {
     MINERAL: 'fa-cubes', PIG_BASE: 'fa-wheat-awn', GRAIN: 'fa-wheat-awn', PROTEIN: 'fa-seedling',
     EARTH: 'fa-carrot', OAT: 'fa-wheat-awn'
 };
+// The game's icon for a food group (a picked fill type shows its own).
+const FEED_CATEGORY_FILL = {
+    GRASS: 'GRASS_WINDROW', HAY: 'DRYGRASS_WINDROW', SILAGE: 'SILAGE', STRAW: 'STRAW', MINERAL: 'MINERAL_FEED',
+    PIG_BASE: 'MAIZE', GRAIN: 'WHEAT', PROTEIN: 'SOYBEAN', EARTH: 'POTATO', OAT: 'OAT'
+};
 const FEED_ANIMAL_ICONS = { COW: 'fa-cow', PIG: 'fa-piggy-bank', SHEEP: 'fa-paw', HORSE: 'fa-horse', CHICKEN: 'fa-egg' };
 
 // Selected barn (building id) and whether "Settings" is expanded — kept
 // across re-renders, reset when the panel is opened fresh from the hub menu.
 let feedSelectedBuilding = null;
 let feedSettingsOpen = false;
+
+function feedIngIconHtml(key) {
+    const game = fillIconHtml(feedKeyFillTypes(key)[0] || FEED_CATEGORY_FILL[feedKeyCategory(key)]);
+    if (game) return `<span class="feed-ing-icon feed-ing-icon--game">${game}</span>`;
+    return `<span class="feed-ing-icon"><i class="fa-solid ${FEED_CATEGORY_ICONS[feedKeyCategory(key)] || 'fa-wheat-awn'}" aria-hidden="true"></i></span>`;
+}
 
 function feedBalanceFor(category, balanceRows) {
     return balanceRows.find(r => r.id === category) || null;
@@ -1602,7 +1613,7 @@ function renderFeedIngredientTile(categories, barnLitres, row, num) {
     if (row && !row.buyOnly && row.have > 0) haveParts.push(`${t('feedHarvestShort')} ${num(row.have)}`);
     return `<div class="feed-ing-tile feed-ing-tile--${state}">
         <div class="feed-ing-head">
-            <span class="feed-ing-icon"><i class="fa-solid ${FEED_CATEGORY_ICONS[feedKeyCategory(categories[0])] || 'fa-wheat-awn'}" aria-hidden="true"></i></span>
+            ${feedIngIconHtml(categories[0])}
             <span class="feed-ing-name">${categories.map(feedCategoryLabel).join(' + ')}</span>
         </div>
         <div class="feed-ing-barn">${t('feedThisBarn')}: <strong>${num(barnLitres)} l</strong>${t('feedPerYearShort')}</div>
@@ -1673,7 +1684,7 @@ function renderFeedMixersSection(farm, barnAnimalTypes, num) {
             const inStock = m.stock[p] || 0;
             const cap = m.capacity[p] || m.capacity._default;
             return `<div class="feed-mixer-product">
-                <span class="feed-mixer-product-name">${escapeHtml(feedFillTypeName(p))}</span>
+                <span class="feed-mixer-product-name">${fillIconHtml(p)}${escapeHtml(feedFillTypeName(p))}</span>
                 <span class="feed-mixer-product-stock">${num(inStock)} l${cap ? ` / ${num(cap)} l` : ''}</span>
                 <span class="feed-mixer-product-rate">${mixerRateText(feedMixerMonthlyOutput(m, p), cap, num)}</span>
             </div>`;
@@ -1736,7 +1747,7 @@ function renderFeedPlanPanel(titleEl, bodyEl, modalEl) {
             const need = barnNeeds[b.id];
             const short = Object.keys(need.byCategory).some(c => need.byCategory[c] > 0 && feedIsShort(feedBalanceFor(c, balance)));
             const animals = Object.keys(need.heads).map(type =>
-                `<span class="feed-barn-animal"><i class="fa-solid ${FEED_ANIMAL_ICONS[type]}" aria-hidden="true"></i> ${t('feedAnimal_' + type)} × ${num(need.heads[type])}</span>`).join('');
+                `<span class="feed-barn-animal">${fillIconHtml(type) || `<i class="fa-solid ${FEED_ANIMAL_ICONS[type]}" aria-hidden="true"></i>`} ${t('feedAnimal_' + type)} × ${num(need.heads[type])}</span>`).join('');
             html += `<button type="button" class="feed-barn-tile ${b.id === feedSelectedBuilding ? 'feed-barn-tile--active' : ''}" data-building="${escapeHtml(String(b.id))}">
                 <span class="feed-barn-title">${escapeHtml(buildingDisplayName(farm, b))}<span class="feed-barn-dot ${short ? 'feed-barn-dot--short' : ''}" title="${short ? t('feedMissing') : t('feedEnough')}"></span></span>
                 ${animals}
@@ -1837,7 +1848,7 @@ function renderFeedPlanPanel(titleEl, bodyEl, modalEl) {
             <th class="is-text">${t('feedColUse')}</th><th>${t('feedColStraw')}</th><th>${t('feedColYield')}</th></tr></thead><tbody>`;
         supply.rows.forEach(r => {
             const opts = ['sale', ...r.uses].map(u => `<option value="${u}" ${r.use === u ? 'selected' : ''}>${t('feedUse_' + u)}</option>`).join('');
-            html += `<tr><td>${escapeHtml(r.number)}</td><td class="is-text">${translateCropName(r.crop)}${catchTag(r)}</td><td>${r.area.toFixed(2)} ha</td>
+            html += `<tr><td>${escapeHtml(r.number)}</td><td class="is-text"><span class="fill-label">${fillIconHtml(r.crop)}${translateCropName(r.crop)}</span>${catchTag(r)}</td><td>${r.area.toFixed(2)} ha</td>
                 <td class="is-text">${r.use === 'cuts' ? `<button type="button" class="feed-use-cuts grass-open" data-idx="${r.idx}" title="${escapeHtml(t('grassOpenHint'))}">${t('feedUseCuts').replace('{n}', r.cuts)}</button>` : `<select class="feed-input feed-use-select" data-key="${escapeHtml(r.key)}">${opts}</select>`}</td>
                 <td>${r.strawPossible ? `<input type="checkbox" class="feed-straw-check" data-key="${escapeHtml(r.key)}" ${plan.strawFields[r.key] ? 'checked' : ''}>` : '–'}</td>
                 <td>${r.litres > 0 ? num(r.litres) + ' l' : '–'}${r.straw > 0 ? `<span class="supply-sub">${feedCategoryLabel('STRAW')}: ${num(r.straw)} l</span>` : ''}</td></tr>`;

@@ -2,6 +2,12 @@
 
 All notable changes to Farmer Planner. Installers for every version are on the [Releases](https://github.com/WiktorParylak/farmer-planner/releases) page.
 
+## 0.12.1 — 2026-12-12
+
+**New**
+- **The game's icons**: crops, fertilizers, seeds, lime, feed, products, bales and animals now show the game's own fill type icon next to their name — in the plan table and the timeline, crop rotation, the crop generator, grassland, storage and productions, supplies, yields and prices, the feed planner, the barns and the season summary. A mod map's own crops and products (rye, triticale, buckwheat…) get the map's icons, read from the map mod when the farm opens; DLC maps keep the base game's icons only.
+- **Grassland: remove cuts and plan your own**: in the grassland window every cut still to come has a cross to remove it, and *Add a cut in* now adds a cut either *Made* or *Planned* in the month you pick (planned: after the last cut made, from this month on). The cuts worked out from regrowth stay as they are; only the months you removed or added differ, and *Restore the worked-out cuts* drops your changes. The plan, the timeline, Today, the feed planner and supplies count your cuts. New Season starts with the worked-out cuts again.
+
 ## 0.12.0 — 2026-12-11
 
 **New**

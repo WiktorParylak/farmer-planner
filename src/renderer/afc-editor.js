@@ -615,7 +615,7 @@ function afcEdPctBadge(value, base) {
 // The icon of what a curve or a table row is about (the barn balance's icons).
 function afcEdIconHtml(fillType) {
     if (!fillType) return `<span class="barn-stat-icon barn-stat-icon--product" aria-hidden="true"><i class="fa-solid fa-coins" aria-hidden="true"></i></span>`;
-    return `<span class="barn-stat-icon barn-stat-icon--${fillIconTone(fillType)}" aria-hidden="true"><i class="fa-solid ${fillIcon(fillType)}" aria-hidden="true"></i></span>`;
+    return fillStatIconHtml(fillType);
 }
 function afcEdCurveFill(curve) {
     if (curve.group === 'price') return null;
