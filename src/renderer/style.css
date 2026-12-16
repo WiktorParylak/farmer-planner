@@ -8948,6 +8948,19 @@ button.table-chip-toggle:hover {
   font-weight: 600;
   cursor: pointer;
 }
+/* "Count at full productivity" under the plan's inputs, its hint wrapping below. */
+.breed-plan-full-prod {
+  flex-wrap: wrap;
+  margin: 4px 0 12px;
+  max-width: 760px;
+}
+.breed-plan-full-prod small {
+  flex-basis: 100%;
+  padding-left: 26px;
+  font-weight: 400;
+  font-size: var(--fs-sm);
+  color: var(--color-ink-soft);
+}
 
 .breed-plan-verdict-warn {
   grid-column: 1 / -1;

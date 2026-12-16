@@ -169,8 +169,11 @@ function breedPlanContext(farm, subType, barnKey, minHold = 0) {
     const days = feedDaysPerPeriod(farm);
     // A new barn: the farm's other barns of the species as the guess.
     const ownProd = own.map(b => b.productivity).filter(p => p !== null);
-    const productivity = barn && barn.productivity !== null ? barn.productivity
+    const barnProductivity = barn && barn.productivity !== null ? barn.productivity
         : (ownProd.length ? ownProd.reduce((s, p) => s + p, 0) / ownProd.length : 1);
+    // The player's switch: count as if the barn ran at its best (100%).
+    const fullProductivity = String(getSetting('breedPlanFullProductivity')) === 'true';
+    const productivity = fullProductivity ? 1 : barnProductivity;
     const live = typeof liveAnimals === 'function' ? liveAnimals(farm) : null;
     const pl = barn && barn.placeable;
     const { places, upkeep } = breedPlanBarnPlaces(barn, live);
@@ -210,7 +213,7 @@ function breedPlanContext(farm, subType, barnKey, minHold = 0) {
         return c.subType === rules.malePart && c.age >= (r ? parseFloat(r.minAgeMonth) || 0 : 0);
     }));
     return {
-        farm, subType, type, def, barn, ration, feedCost, days, productivity, places, upkeepPerPlace, buildPerPlace,
+        farm, subType, type, def, barn, ration, feedCost, days, productivity, barnProductivity, fullProductivity, places, upkeepPerPlace, buildPerPlace,
         prices, animalPrices, priceFlip, malePrices, rules, hasMale, minHold,
         buyAges,
         live: !!liveDef,
@@ -527,6 +530,7 @@ const breedPlanSigned = (ctx, st, v) => (v >= 0 ? '+' : '−') + breedPlanGoalTe
 function breedPlanWarnings(ctx, st, w) {
     const notes = [];
     if (ctx.places && st.heads > ctx.places) notes.push(t('breedPlanOverPlaces').replace('{n}', ctx.places));
+    if (!ctx.fullProductivity && ctx.main && !(ctx.productivity > 0)) notes.push(t('breedPlanZeroProductivity').replace('{product}', formatFillType(ctx.main)));
     if (w && ctx.rules.source === 'eas' && w.young && !ctx.rules.capByPlaces) notes.push(t('breedPlanEasCrowd'));
     if (ctx.health !== null && ctx.health < ctx.rules.minHealth && st.purpose === 'breeding') notes.push(t('breedPlanSrcHealth').replace('{pct}', Math.round(ctx.rules.minHealth)));
     return notes;
@@ -695,7 +699,8 @@ function breedPlanSourcesHtml(ctx) {
         .replace('{product}', formatFillType(ctx.main)).replace('{month}', translateMonth(ctx.prices[ctx.main].bestMonth))
         .replace('{price}', breedPlanMoney(ctx.prices[ctx.main].best * 1000)));
     if (!ctx.feedCost || ctx.feedCost.unknown) notes.push(t('breedPlanSrcFeedUnknown'));
-    notes.push(t('breedPlanSrcProductivity').replace('{pct}', Math.round(ctx.productivity * 100))
+    if (ctx.fullProductivity) notes.push(t('breedPlanSrcFullProductivity').replace('{pct}', Math.round(ctx.barnProductivity * 100)));
+    else notes.push(t('breedPlanSrcProductivity').replace('{pct}', Math.round(ctx.productivity * 100))
         + (!ctx.barn || ctx.barn.productivity === null ? ' ' + t('breedPlanEstimate') : ''));
     if (ctx.upkeepPerPlace === null) notes.push(t('breedPlanSrcNoUpkeep'));
     if (afcActive(ctx.farm)) notes.push(t('breedPlanSrcAfc').replace('{x}', feedConsumptionScale(ctx.farm).toLocaleString(FIN_LOCALE(), { maximumFractionDigits: 2 })));
@@ -755,6 +760,11 @@ function breedPlanBodyHtml(farm) {
             ${st.purpose === 'fattening' ? `<label class="settings-field"><span>${t('breedPlanMinHold')}</span><input type="number" class="breed-plan-min-hold" min="0" max="${opt.maxAge}" step="1" value="${st.minHold || 0}" title="${escapeHtml(t('breedPlanMinHoldHint'))}"></label>` : ''}
             ${st.purpose === 'fattening' ? `<label class="settings-field"><span>${t('breedPlanBatches')}</span><select class="breed-plan-batches-select">${Array.from({ length: BREED_PLAN_MAX_BATCHES }, (_, i) => i + 1).map(n => `<option value="${n}" ${n === (st.batches || 1) ? 'selected' : ''}>${n}</option>`).join('')}</select></label>` : ''}
         </div>
+        <label class="breed-plan-cap breed-plan-full-prod">
+            <input type="checkbox" class="breed-plan-full-prod-check" ${ctx.fullProductivity ? 'checked' : ''}>
+            <span>${t('breedPlanFullProductivity')}</span>
+            <small>${escapeHtml(t('breedPlanFullProductivityHint').replace('{pct}', Math.round(ctx.barnProductivity * 100)))}</small>
+        </label>
         <div class="breed-plan-live">${breedPlanLiveHtml(ctx, st, opt)}</div>
         ${actions}`;
 }
@@ -926,6 +936,10 @@ function wireBreedPlan(root, farm) {
             redrawAll();
         } else if (e.target.matches('.breed-plan-cap-sell')) {
             setSetting('breedPlanCapSell', e.target.checked);
+            breedPlanPickBest(farm, st);
+            redrawAll();
+        } else if (e.target.matches('.breed-plan-full-prod-check')) {
+            setSetting('breedPlanFullProductivity', e.target.checked);
             breedPlanPickBest(farm, st);
             redrawAll();
         } else if (e.target.matches('.breed-plan-min-hold')) {
