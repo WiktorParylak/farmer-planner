@@ -7,6 +7,9 @@ All notable changes to Farmer Planner. Installers for every version are on the [
 **New**
 - **Breeding planner: count at full productivity**: a switch under the plan's inputs counts milk, eggs and wool as in a barn with full feed, water and straw (100%), instead of the barn's productivity from the save. A barn the save has at 0% — animals just put in, before the game counted an hour — gave no milk at all even with calves; the plan now says so and points to the switch. Where the numbers come from shows which productivity was used.
 
+**Fixed**
+- **A mod map's icons on some farms**: a map whose icon folder Windows wouldn't let the app clear (left behind by an earlier run) never got its own icons. The folder now stays and only its files are replaced.
+
 ## 0.12.1 — 2026-12-12
 
 **New**

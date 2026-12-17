@@ -299,8 +299,13 @@ function readMapFillIcons(careerSavegamePath, cacheDir) {
         const xml = ftRel && !/^\$data/i.test(ftRel) ? stripComments(readText(ftRel.replace(/^\$moddir\$[^/]+\//i, '')) || '') : '';
         const { ddsIconPng } = require('./dds');
         const keys = [];
-        fs.rmSync(outDir, { recursive: true, force: true });
+        // The folder stays and only its files go: Windows can refuse to remove
+        // the folder itself (EPERM), which used to leave a map without icons
+        // for good. A file that won't go is overwritten or left unused.
         fs.mkdirSync(outDir, { recursive: true });
+        for (const f of fs.readdirSync(outDir)) {
+            try { fs.unlinkSync(path.join(outDir, f)); } catch { /* not ours to fix */ }
+        }
         for (const m of xml.matchAll(/<fillType\b([^>]*)>([\s\S]*?)<\/fillType>/g)) {
             const name = attr(m[1], 'name');
             const hud = attr((m[2].match(/<image\b[^>]*>/) || [''])[0], 'hud');
@@ -315,7 +320,7 @@ function readMapFillIcons(careerSavegamePath, cacheDir) {
             // The name comes from the mod's XML and becomes a file name: letters and digits only.
             const key = name.toLowerCase().replace(/[\s_-]+/g, '');
             if (!/^[a-z0-9]+$/.test(key) || keys.includes(key)) continue;
-            fs.writeFileSync(path.join(outDir, key + '.png'), png);
+            try { fs.writeFileSync(path.join(outDir, key + '.png'), png); } catch { continue; }
             keys.push(key);
         }
         fs.writeFileSync(indexFile, JSON.stringify({ stamp, keys }));
