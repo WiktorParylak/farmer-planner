@@ -47,7 +47,9 @@
     const inner = document.createElementNS(NS, 'g');
     inner.setAttribute('class', 'splash-tractor-inner');
     Array.from(tractor.children).forEach(ch => {
-        if (ch.nodeName === 'g') ch.setAttribute('class', 'splash-wheel');
+        // A wheel group is the tyre and its fender: only the tyre turns.
+        const tyre = ch.nodeName === 'g' && ch.querySelector('path');
+        if (tyre) tyre.setAttribute('class', ((tyre.getAttribute('class') || '') + ' splash-wheel').trim());
         inner.appendChild(ch);
     });
     // Dust puffs behind the rear wheel while it drives.

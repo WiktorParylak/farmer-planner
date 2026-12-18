@@ -21,8 +21,10 @@ function holidayTractorSvg() {
         for (const m of text.matchAll(/\.(cls-\d+)\s*\{\s*fill:\s*(#[0-9a-fA-F]{3,6})/g)) fills[m[1]] = m[2];
         const group = Array.from(doc.children).filter(n => n.nodeName === 'g')[2];
         if (!group) return null;
+        // Each wheel group is the tyre and its fender: only the tyre turns.
         Array.from(group.children).forEach(ch => {
-            if (ch.nodeName === 'g') ch.setAttribute('class', 'holiday-run-wheel');
+            const tyre = ch.nodeName === 'g' && ch.querySelector('path');
+            if (tyre) tyre.setAttribute('class', ((tyre.getAttribute('class') || '') + ' holiday-run-wheel').trim());
         });
         // The logo styles paths by class; outside it they need the colour inline.
         group.querySelectorAll('[class]').forEach(n => {
