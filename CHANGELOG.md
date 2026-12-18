@@ -9,6 +9,7 @@ All notable changes to Farmer Planner. Installers for every version are on the [
 
 **Fixed**
 - **A mod map's icons on some farms**: a map whose icon folder Windows wouldn't let the app clear (left behind by an earlier run) never got its own icons. The folder now stays and only its files are replaced.
+- **Add farm window**: labels sit right above their fields instead of floating centred between them, the join options have their own *Multiplayer* section, and with a long save list only the window body scrolls — *Cancel* and *Add* stay visible at the bottom.
 
 ## 0.12.1 — 2026-12-12
 

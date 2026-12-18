@@ -2958,7 +2958,7 @@ const UI = {
     mpRoomClosedBody: "Diesen Raum gibt es auf dem Server nicht mehr. Dein Hof läuft als eigener Hof weiter.",
     mpRoomWaitingFirst: "Warte auf den ersten Kontakt mit farmerplanner.pl.",
     mpJoinRoomBtn: "Raum beitreten",
-    mpJoinRoomHint: "Mehrspieler: Raumnummer und Passwort vom Host",
+    mpJoinRoomHint: "Raumnummer und Passwort vom Host",
     mpRoomJoinTitle: "Raum beitreten",
     mpRoomJoinIntro: "Gib die Raumnummer und das Passwort ein, die dir der Host geschickt hat. Du kannst auch die ganze Einladung in die Nummer einfügen.",
     mpRoomNumberPlaceholder: "z. B. K7M-2QX",
