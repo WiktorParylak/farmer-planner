@@ -10,7 +10,7 @@ Polska wersja listy zmian, pokazywana w aplikacji w oknie „Co nowego”. Wersj
 **Poprawki**
 - **Ikony mapy z moda na niektórych farmach**: mapa, której folderu ikon Windows nie pozwalał aplikacji wyczyścić (został po wcześniejszym uruchomieniu), nigdy nie dostawała swoich ikon. Teraz folder zostaje, a podmieniane są tylko pliki w nim.
 - **Okno „Dodaj nową farmę”**: etykiety stoją tuż nad swoimi polami zamiast wyśrodkowane między nimi, dołączanie do gry ma własną sekcję *Gra wieloosobowa*, a przy długiej liście zapisów przewija się tylko treść okna — *Anuluj* i *Dodaj* zostają widoczne na dole.
-- **Logo i ikona aplikacji**: opony traktora są w pełni okrągłe (miały płaskie miejsca), a w animacji startowej i scenie świątecznej kręcą się tylko opony, bez błotników nad nimi.
+- **Logo i ikona aplikacji**: opony traktora są w pełni okrągłe (miały płaskie miejsca) i mają bieżnik, więc widać, że się kręcą, a w animacji startowej i scenie świątecznej kręcą się tylko opony, bez błotników nad nimi.
 
 ## 0.12.1 — 2026-12-12
 
