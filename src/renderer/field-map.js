@@ -115,7 +115,7 @@ function fieldMapSetData(key, data) {
     fmap.rasters = {};
     fmap.stats = {};
     fmap.hover = null;
-    if (!sameMap) { fmap.view = null; fmap.img = null; fmap.picture = 'none'; fmap.autoCut = 0; fmap.cropEdit = null; }
+    if (!sameMap) { fmap.view = null; fmap.img = null; fmap.picture = 'none'; fmap.autoCut = 0; fmap.picEdit = null; }
     if (!data || !data.ok) return;
     if (!data.info) data.info = fieldMapCore.fieldGridInfo(data.idGrid, data.mapSize);
     if (data.overviewRgba) {
@@ -243,7 +243,7 @@ function fieldMapSize() {
 }
 
 // The share of the picture cut off each side by default: its dark frame (the
-// widest side's, so the map stays square). Crop the map sets it by hand.
+// widest side's, so the map stays square). Kept inside where the player placed the picture.
 function fieldMapFrameCut(img) {
     try {
         const n = 512, c = document.createElement('canvas');
@@ -255,26 +255,33 @@ function fieldMapFrameCut(img) {
     } catch (e) { return 0; }
 }
 
-// The crop of this map: the player's own (Crop the map), else the dark frame
-// found in the picture. { l, t, r, b } shares of the map cut off each side.
-function fieldMapCropSaved() {
+// Where the picture lies under the fields, in world metres { x0, z0, x1, z1 }:
+// the whole map, unless the player moved or stretched it (Align the picture
+// with the fields), kept per map.
+function fieldMapPicSaved() {
     let all = {};
-    try { all = JSON.parse(getSetting('fieldMapCrops') || '{}') || {}; } catch (e) { /* none */ }
-    const c = fmap.data && all[fmap.data.modName];
-    return c && ['l', 't', 'r', 'b'].every(k => typeof c[k] === 'number') ? c : null;
+    try { all = JSON.parse(getSetting('fieldMapPictures') || '{}') || {}; } catch (e) { /* none */ }
+    const r = fmap.data && all[fmap.data.modName];
+    return r && ['x0', 'z0', 'x1', 'z1'].every(k => typeof r[k] === 'number') && r.x1 > r.x0 && r.z1 > r.z0 ? r : null;
 }
 
-function fieldMapCut() {
-    const a = fmap.autoCut || 0;
-    return fieldMapCropSaved() || { l: a, t: a, r: a, b: a };
+function fieldMapPicRect() {
+    const half = fmap.data.mapSize / 2;
+    return fmap.picEdit || fieldMapPicSaved() || { x0: -half, z0: -half, x1: half, z1: half };
 }
 
-// The part of the map shown, in world metres: the whole map less the crop
-// (all of it while the crop is being set). span = the longer side.
+// The part of the map shown, in world metres: the picture less its dark frame,
+// within the map (while aligning: the map and as much again around it, at the
+// scale from before, so the view holds still). span = the longer side.
 function fieldMapFrame() {
-    const M = fmap.data.mapSize, half = M / 2;
-    const c = fmap.cropEdit ? { l: 0, t: 0, r: 0, b: 0 } : fieldMapCut();
-    const f = { x0: -half + c.l * M, z0: -half + c.t * M, x1: half - c.r * M, z1: half - c.b * M };
+    const half = fmap.data.mapSize / 2, p = fieldMapPicRect();
+    let f;
+    if (fmap.picEdit) return { x0: -2 * half, z0: -2 * half, x1: 2 * half, z1: 2 * half, span: fmap.picEditSpan || 2 * half };
+    else {
+        const a = fmap.img ? (fmap.autoCut || 0) : 0, cw = (p.x1 - p.x0) * a, ch = (p.z1 - p.z0) * a;
+        f = { x0: Math.max(-half, p.x0 + cw), z0: Math.max(-half, p.z0 + ch), x1: Math.min(half, p.x1 - cw), z1: Math.min(half, p.z1 - ch) };
+        if (!(f.x1 > f.x0 && f.z1 > f.z0)) f = { x0: -half, z0: -half, x1: half, z1: half };
+    }
     f.span = Math.max(f.x1 - f.x0, f.z1 - f.z0);
     return f;
 }
@@ -355,8 +362,9 @@ function fieldMapDraw() {
     ctx.clip();
 
     if (fmap.img) {
+        const p = fieldMapPicRect(), [px0, py0] = fieldMapToScreen(p.x0, p.z0);
         ctx.imageSmoothingEnabled = true;
-        ctx.drawImage(fmap.img, ox, oy, M * s, M * s);
+        ctx.drawImage(fmap.img, px0, py0, (p.x1 - p.x0) * s, (p.z1 - p.z0) * s);
     } else {
         ctx.fillStyle = fieldMapCss('--color-surface-alt', '#E6DAB4');
         ctx.fillRect(ox, oy, M * s, M * s);
@@ -448,26 +456,21 @@ function fieldMapDraw() {
         ctx.fillText(id, px, py + 0.5);
     });
     ctx.restore();
-    if (fmap.cropEdit) fieldMapDrawCrop(ctx, w, h);
+    if (fmap.picEdit) fieldMapDrawAlign(ctx);
 }
 
-// --- Crop the map ------------------------------------------------------------------------
-// The crop being set as a rectangle on screen.
-function fieldMapCropRect() {
-    const M = fmap.data.mapSize, half = M / 2, c = fmap.cropEdit;
-    const [x0, y0] = fieldMapToScreen(-half + c.l * M, -half + c.t * M);
-    const [x1, y1] = fieldMapToScreen(half - c.r * M, half - c.b * M);
+// --- Align the picture with the fields ----------------------------------------------------
+// The picture being placed, as a rectangle on screen.
+function fieldMapAlignRect() {
+    const p = fmap.picEdit;
+    const [x0, y0] = fieldMapToScreen(p.x0, p.z0);
+    const [x1, y1] = fieldMapToScreen(p.x1, p.z1);
     return { x0, y0, x1, y1 };
 }
 
-// Outside the crop shaded, its edges with a handle in the middle of each.
-function fieldMapDrawCrop(ctx, w, h) {
-    const r = fieldMapCropRect(), accent = fieldMapCss('--color-accent', '#C97A2B');
-    ctx.beginPath();
-    ctx.rect(0, 0, w, h);
-    ctx.rect(r.x0, r.y0, r.x1 - r.x0, r.y1 - r.y0);
-    ctx.fillStyle = 'rgba(12, 18, 14, 0.62)';
-    ctx.fill('evenodd');
+// The picture's edges with a handle in the middle of each.
+function fieldMapDrawAlign(ctx) {
+    const r = fieldMapAlignRect(), accent = fieldMapCss('--color-accent', '#C97A2B');
     ctx.lineWidth = 2;
     ctx.strokeStyle = accent;
     ctx.strokeRect(r.x0, r.y0, r.x1 - r.x0, r.y1 - r.y0);
@@ -481,73 +484,85 @@ function fieldMapDrawCrop(ctx, w, h) {
     });
 }
 
-// The crop edge under the pointer (within 10 px): 'l' | 't' | 'r' | 'b' | null.
-function fieldMapCropEdgeAt(px, py) {
-    const r = fieldMapCropRect(), near = 10;
+// What a press at px, py grabs while aligning: an edge ('l' | 't' | 'r' | 'b',
+// within 10 px), the picture ('move') or nothing (the view moves).
+function fieldMapAlignGrabAt(px, py) {
+    const r = fieldMapAlignRect(), near = 10;
     const inY = py > r.y0 - near && py < r.y1 + near, inX = px > r.x0 - near && px < r.x1 + near;
     const opts = [];
     if (inY) opts.push(['l', Math.abs(px - r.x0)], ['r', Math.abs(px - r.x1)]);
     if (inX) opts.push(['t', Math.abs(py - r.y0)], ['b', Math.abs(py - r.y1)]);
     const best = opts.filter(o => o[1] <= near).sort((a, b) => a[1] - b[1])[0];
-    return best ? best[0] : null;
+    if (best) return best[0];
+    return px > r.x0 && px < r.x1 && py > r.y0 && py < r.y1 ? 'move' : null;
 }
 
-// Moves one edge to the pointer; the shown part keeps a tenth of the map at least.
-function fieldMapCropDragEdge(edge, px, py) {
-    const M = fmap.data.mapSize, half = M / 2, c = fmap.cropEdit;
-    const [wx, wz] = fieldMapToWorld(px, py);
-    const clamp = (v, other) => Math.max(0, Math.min(0.9 - other, v));
-    if (edge === 'l') c.l = clamp((wx + half) / M, c.r);
-    if (edge === 'r') c.r = clamp((half - wx) / M, c.l);
-    if (edge === 't') c.t = clamp((wz + half) / M, c.b);
-    if (edge === 'b') c.b = clamp((half - wz) / M, c.t);
-    fieldMapCropBar();
+// Drags what was grabbed (from: the picture when the press began) by the
+// pointer's move since the press; the picture keeps a tenth of the map's size.
+function fieldMapAlignDrag(grab, from, dxPx, dyPx) {
+    const s = fieldMapScale(), dx = dxPx / s, dz = dyPx / s, min = fmap.data.mapSize / 10;
+    const p = { ...from };
+    if (grab === 'move') { p.x0 += dx; p.x1 += dx; p.z0 += dz; p.z1 += dz; }
+    if (grab === 'l') p.x0 = Math.min(from.x1 - min, from.x0 + dx);
+    if (grab === 'r') p.x1 = Math.max(from.x0 + min, from.x1 + dx);
+    if (grab === 't') p.z0 = Math.min(from.z1 - min, from.z0 + dz);
+    if (grab === 'b') p.z1 = Math.max(from.z0 + min, from.z1 + dz);
+    fmap.picEdit = p;
+    fieldMapAlignBar();
     fieldMapDraw();
 }
 
-function fieldMapCropStart() {
-    if (!(fmap.data && fmap.data.ok)) return;
-    fmap.cropEdit = { ...fieldMapCut() };
+function fieldMapAlignNudge(dx, dz) {
+    const p = fmap.picEdit;
+    fmap.picEdit = { x0: p.x0 + dx, x1: p.x1 + dx, z0: p.z0 + dz, z1: p.z1 + dz };
+    fieldMapAlignBar();
+    fieldMapDraw();
+}
+
+function fieldMapAlignStart() {
+    if (!(fmap.data && fmap.data.ok && fmap.img)) return;
+    fmap.picEditSpan = fieldMapFrame().span;
+    fmap.picEdit = { ...fieldMapPicRect() };
     fmap.hover = null;
     fieldMapShowTip(null);
-    fmap.view = { cx: 0, cz: 0, zoom: 1 };
+    fieldMapRefresh();
+}
+
+// how: 'save' | 'reset' | 'cancel'
+function fieldMapAlignEnd(how) {
+    if (!fmap.picEdit) return;
+    const mod = fmap.data && fmap.data.modName;
+    if (mod && how !== 'cancel') {
+        let all = {};
+        try { all = JSON.parse(getSetting('fieldMapPictures') || '{}') || {}; } catch (e) { /* none */ }
+        const round = v => Math.round(v * 100) / 100, p = fmap.picEdit;
+        if (how === 'save') all[mod] = { x0: round(p.x0), z0: round(p.z0), x1: round(p.x1), z1: round(p.z1) };
+        else delete all[mod];
+        try { setSetting('fieldMapPictures', JSON.stringify(all)); } catch (e) { /* not kept */ }
+    }
+    fmap.picEdit = null;
     fieldMapClampView();
     fieldMapRefresh();
 }
 
-// how: 'save' | 'auto' | 'cancel'
-function fieldMapCropEnd(how) {
-    if (!fmap.cropEdit) return;
-    const mod = fmap.data && fmap.data.modName;
-    if (mod && how !== 'cancel') {
-        let all = {};
-        try { all = JSON.parse(getSetting('fieldMapCrops') || '{}') || {}; } catch (e) { /* none */ }
-        const round = v => Math.round(v * 10000) / 10000;
-        if (how === 'save') all[mod] = { l: round(fmap.cropEdit.l), t: round(fmap.cropEdit.t), r: round(fmap.cropEdit.r), b: round(fmap.cropEdit.b) };
-        else delete all[mod];
-        try { setSetting('fieldMapCrops', JSON.stringify(all)); } catch (e) { /* not kept */ }
-    }
-    fmap.cropEdit = null;
-    fmap.view = null;
-    fieldMapRefresh();
-}
-
-// The bar under the map while cropping: what to do, the sides, the buttons.
-function fieldMapCropBar() {
+// The bar under the map while aligning: what to do, where the picture is, the buttons.
+function fieldMapAlignBar() {
     const el = document.querySelector('#fields-map .fields-map-crop');
     if (!el) return;
-    el.hidden = !fmap.cropEdit;
-    if (!fmap.cropEdit) { el.innerHTML = ''; delete el.dataset.ready; return; }
-    const pct = v => `${fieldMapFmt(v * 100, 1)} %`, c = fmap.cropEdit;
-    const sides = t('fieldMapCropSides').replace('{l}', pct(c.l)).replace('{t}', pct(c.t)).replace('{r}', pct(c.r)).replace('{b}', pct(c.b));
-    const text = `<p class="fields-map-crop-hint">${escapeHtml(t('fieldMapCropHint'))}</p><p class="fields-map-crop-sides">${escapeHtml(sides)}</p>`;
+    el.hidden = !fmap.picEdit;
+    if (!fmap.picEdit) { el.innerHTML = ''; delete el.dataset.ready; return; }
+    const half = fmap.data.mapSize / 2, p = fmap.picEdit;
+    const m = v => fieldMapFmt(v, 1);
+    const where = t('fieldMapAlignWhere').replace('{x}', m((p.x0 + p.x1) / 2)).replace('{z}', m((p.z0 + p.z1) / 2))
+        .replace('{w}', m(p.x1 - p.x0)).replace('{h}', m(p.z1 - p.z0)).replace('{map}', m(2 * half));
+    const text = `<p class="fields-map-crop-hint">${escapeHtml(t('fieldMapAlignHint'))}</p><p class="fields-map-crop-sides">${escapeHtml(where)}</p>`;
     if (el.dataset.ready) { el.querySelector('.fields-map-crop-text').innerHTML = text; return; }
     el.dataset.ready = '1';
     el.innerHTML = `<div class="fields-map-crop-text">${text}</div>
         <div class="fields-map-crop-actions">
-            <button type="button" class="btn btn--sm btn--secondary" data-crop="cancel">${escapeHtml(t('fieldMapCropCancel'))}</button>
-            <button type="button" class="btn btn--sm btn--secondary" data-crop="auto">${escapeHtml(t('fieldMapCropAuto'))}</button>
-            <button type="button" class="btn btn--sm" data-crop="save">${escapeHtml(t('fieldMapCropSave'))}</button>
+            <button type="button" class="btn btn--sm btn--secondary" data-align="cancel">${escapeHtml(t('fieldMapAlignCancel'))}</button>
+            <button type="button" class="btn btn--sm btn--secondary" data-align="reset">${escapeHtml(t('fieldMapAlignReset'))}</button>
+            <button type="button" class="btn btn--sm" data-align="save">${escapeHtml(t('fieldMapAlignSave'))}</button>
         </div>`;
 }
 
@@ -662,7 +677,7 @@ function fieldMapStageHtml() {
                 <button type="button" data-zoom="in" aria-label="${escapeHtml(t('fieldMapZoomIn'))}"><i class="fa-solid fa-magnifying-glass-plus" aria-hidden="true"></i></button>
                 <button type="button" data-zoom="out" aria-label="${escapeHtml(t('fieldMapZoomOut'))}"><i class="fa-solid fa-magnifying-glass-minus" aria-hidden="true"></i></button>
                 <button type="button" data-zoom="fit" aria-label="${escapeHtml(t('fieldMapFit'))}"><i class="fa-solid fa-expand" aria-hidden="true"></i></button>
-                <button type="button" data-zoom="crop" aria-label="${escapeHtml(t('fieldMapCrop'))}" aria-pressed="false"><i class="fa-solid fa-crop-simple" aria-hidden="true"></i></button>
+                <button type="button" data-zoom="align" aria-label="${escapeHtml(t('fieldMapAlign'))}" aria-pressed="false"><i class="fa-solid fa-up-down-left-right" aria-hidden="true"></i></button>
             </div>
             <div class="fields-map-status" role="status" hidden></div>
             <div class="fields-map-tip" hidden></div>
@@ -696,25 +711,25 @@ function fieldMapRefresh() {
     const tip = box.querySelector('.fields-map-tip');
     if (!canvas.matches(':hover') || !fmap.hover || !(fmap.data && fmap.data.ok)) { fmap.hover = null; tip.hidden = true; }
     else if (!tip.hidden) tip.innerHTML = fieldMapTipHtml(fmap.hover);
-    const zoom = { in: 'fieldMapZoomIn', out: 'fieldMapZoomOut', fit: 'fieldMapFit', crop: 'fieldMapCrop' };
+    const zoom = { in: 'fieldMapZoomIn', out: 'fieldMapZoomOut', fit: 'fieldMapFit', align: 'fieldMapAlign' };
     box.querySelectorAll('.fields-map-zoom button').forEach(b => {
         b.title = t(zoom[b.dataset.zoom]);
         b.setAttribute('aria-label', t(zoom[b.dataset.zoom]));
     });
     box.querySelector('.fields-map-zoom').hidden = !(fmap.data && fmap.data.ok);
-    const cropBtn = box.querySelector('[data-zoom="crop"]');
-    cropBtn.setAttribute('aria-pressed', String(!!fmap.cropEdit));
-    cropBtn.hidden = !fmap.img;
-    fieldMapCropBar();
-    box.querySelector('.fields-map-legend').hidden = !!fmap.cropEdit;
+    const alignBtn = box.querySelector('[data-zoom="align"]');
+    alignBtn.setAttribute('aria-pressed', String(!!fmap.picEdit));
+    alignBtn.hidden = !fmap.img;
+    fieldMapAlignBar();
+    box.querySelector('.fields-map-legend').hidden = !!fmap.picEdit;
     fieldMapDraw();
 }
 
 // From renderFieldsTable, like the timeline: `fields` are the viewed season's.
 function renderFieldsMap(fields) {
     const box = document.getElementById('fields-map');
-    // Leaving the map leaves cropping it.
-    if (!box || fieldsViewShown() !== 'map') { if (fmap.cropEdit) { fmap.cropEdit = null; fmap.view = null; } return; }
+    // Leaving the map leaves aligning its picture.
+    if (!box || fieldsViewShown() !== 'map') { if (fmap.picEdit) fmap.picEdit = null; return; }
     if (!box.firstElementChild) {
         box.innerHTML = fieldMapStageHtml();
         fieldMapWire(box);
@@ -733,7 +748,7 @@ function renderFieldsMap(fields) {
 // --- Pointer and keys -------------------------------------------------------------------
 function fieldMapHitAt(px, py) {
     const d = fmap.data;
-    if (!d || !d.ok || !fmap.view || fmap.cropEdit) return null;
+    if (!d || !d.ok || !fmap.view || fmap.picEdit) return null;
     const [wx, wz] = fieldMapToWorld(px, py), M = d.mapSize;
     const u = (wx + M / 2) / M, v = (wz + M / 2) / M;
     const fr = fieldMapFrame();
@@ -794,17 +809,17 @@ function fieldMapWire(box) {
     canvas.addEventListener('pointerdown', e => {
         if (e.button !== 0 && e.button !== 1) return;
         const [px, py] = local(e);
-        const edge = fmap.cropEdit && e.button === 0 ? fieldMapCropEdgeAt(px, py) : null;
-        fmap.drag = { x: px, y: py, moved: false, edge, view: fmap.view ? { ...fmap.view } : null };
+        const grab = fmap.picEdit && e.button === 0 ? fieldMapAlignGrabAt(px, py) : null;
+        fmap.drag = { x: px, y: py, moved: false, grab, pic: fmap.picEdit && { ...fmap.picEdit }, view: fmap.view ? { ...fmap.view } : null };
         try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* a pointer the browser doesn't track */ }
     });
     canvas.addEventListener('pointermove', e => {
         const [px, py] = local(e);
         const drag = fmap.drag;
-        if (drag && drag.edge) { drag.moved = true; fieldMapCropDragEdge(drag.edge, px, py); return; }
-        if (fmap.cropEdit) {
-            const edge = fieldMapCropEdgeAt(px, py);
-            canvas.style.cursor = edge ? (edge === 'l' || edge === 'r' ? 'ew-resize' : 'ns-resize') : '';
+        if (drag && drag.grab) { drag.moved = true; fieldMapAlignDrag(drag.grab, drag.pic, px - drag.x, py - drag.y); return; }
+        if (fmap.picEdit) {
+            const grab = fieldMapAlignGrabAt(px, py);
+            canvas.style.cursor = { l: 'ew-resize', r: 'ew-resize', t: 'ns-resize', b: 'ns-resize', move: 'move' }[grab] || '';
         } else canvas.style.cursor = '';
         if (drag && drag.view) {
             if (!drag.moved && Math.hypot(px - drag.x, py - drag.y) > 4) { drag.moved = true; canvas.classList.add('is-dragging'); fieldMapShowTip(null); }
@@ -842,12 +857,16 @@ function fieldMapWire(box) {
         if (!fmap.view) return;
         const { w, h } = fieldMapSize(), step = 60 / fieldMapScale();
         const moves = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] };
-        if (moves[e.key]) {
+        if (moves[e.key] && fmap.picEdit) {
+            // Aligning: the arrows move the picture 1 m, with Shift 10 m.
+            const m = e.shiftKey ? 10 : 1, dir = moves[e.key].map(v => Math.sign(v) * m);
+            fieldMapAlignNudge(dir[0], dir[1]);
+        } else if (moves[e.key]) {
             fmap.view.cx += moves[e.key][0];
             fmap.view.cz += moves[e.key][1];
             fieldMapClampView();
             fieldMapDraw();
-        } else if (e.key === 'Escape' && fmap.cropEdit) fieldMapCropEnd('cancel');
+        } else if (e.key === 'Escape' && fmap.picEdit) fieldMapAlignEnd('cancel');
         else if (e.key === '+' || e.key === '=') fieldMapZoomAt(w / 2, h / 2, 1.25);
         else if (e.key === '-') fieldMapZoomAt(w / 2, h / 2, 0.8);
         else if (e.key === '0') { fieldMapFitView(); fieldMapDraw(); }
@@ -864,14 +883,14 @@ function fieldMapWire(box) {
             fieldMapRefresh();
             return;
         }
-        const crop = e.target.closest('[data-crop]');
-        if (crop) { fieldMapCropEnd(crop.dataset.crop); return; }
+        const align = e.target.closest('[data-align]');
+        if (align) { fieldMapAlignEnd(align.dataset.align); return; }
         const zoom = e.target.closest('.fields-map-zoom button');
         if (!zoom || !fmap.view) return;
         const { w, h } = fieldMapSize();
-        if (zoom.dataset.zoom === 'crop') { if (fmap.cropEdit) fieldMapCropEnd('cancel'); else fieldMapCropStart(); }
+        if (zoom.dataset.zoom === 'align') { if (fmap.picEdit) fieldMapAlignEnd('cancel'); else fieldMapAlignStart(); }
         else if (zoom.dataset.zoom === 'fit') {
-            if (fmap.cropEdit) { fmap.view = { cx: 0, cz: 0, zoom: 1 }; fieldMapClampView(); } else fieldMapFitView();
+            if (fmap.picEdit) { fmap.view = { cx: 0, cz: 0, zoom: 1 }; fieldMapClampView(); } else fieldMapFitView();
             fieldMapDraw();
         }
         else fieldMapZoomAt(w / 2, h / 2, zoom.dataset.zoom === 'in' ? 1.5 : 1 / 1.5);

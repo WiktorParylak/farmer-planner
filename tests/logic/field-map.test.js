@@ -250,53 +250,62 @@ test('field map: the view shows the test farm, switches layers and opens a field
     }
 });
 
-test('field map: the map can be cropped by hand, kept per map, and set back to automatic', async () => {
+test('field map: the picture can be lined up with the fields, kept per map, and reset', async () => {
     await freshFarm();
     setSetting('fieldsView', 'map');
-    setSetting('fieldMapCrops', '{}');
+    setSetting('fieldMapPictures', '{}');
     fieldsViewMode = null;
     renderSeasonView();
     try {
         const box = document.getElementById('fields-map');
         await waitFor(() => fmap.data && fmap.data.ok && fmap.view && fmap.img, 'the map');
-        const cropBtn = box.querySelector('[data-zoom="crop"]');
-        assert.ok(!cropBtn.hidden && cropBtn.getAttribute('aria-label'), 'the crop button has a name');
-        cropBtn.click();
-        assert.ok(fmap.cropEdit, 'cropping');
-        assert.strictEqual(cropBtn.getAttribute('aria-pressed'), 'true');
-        assert.ok(!box.querySelector('.fields-map-crop').hidden, 'the crop bar');
-        assert.ok(box.querySelector('.fields-map-legend').hidden, 'no legend while cropping');
+        const half = fmap.data.mapSize / 2;
+        const btn = box.querySelector('[data-zoom="align"]');
+        assert.ok(!btn.hidden && btn.getAttribute('aria-label'), 'the button has a name');
+        btn.click();
+        assert.ok(fmap.picEdit, 'aligning');
+        assert.strictEqual(btn.getAttribute('aria-pressed'), 'true');
+        assert.ok(!box.querySelector('.fields-map-crop').hidden, 'the bar');
+        assert.ok(box.querySelector('.fields-map-legend').hidden, 'no legend while aligning');
 
-        // Drag the left edge a tenth of the map in, through the pointer.
-        const canvas = fieldMapCanvas(), r = canvas.getBoundingClientRect(), M = fmap.data.mapSize;
-        const rect = fieldMapCropRect();
-        const [toX] = fieldMapToScreen(-M / 2 + 0.1 * M, 0);
-        const ev = (type, x) => new PointerEvent(type, { bubbles: true, clientX: r.left + x, clientY: r.top + (rect.y0 + rect.y1) / 2, button: 0, pointerId: 9 });
-        canvas.dispatchEvent(ev('pointerdown', rect.x0));
-        canvas.dispatchEvent(ev('pointermove', toX));
-        canvas.dispatchEvent(ev('pointerup', toX));
-        assert.ok(Math.abs(fmap.cropEdit.l - 0.1) < 0.005, 'left ' + fmap.cropEdit.l);
-        assert.ok(/10[,.]0 %/.test(box.querySelector('.fields-map-crop-sides').textContent), box.querySelector('.fields-map-crop-sides').textContent);
-        assert.ok(!document.getElementById('field-modal').style.display || document.getElementById('field-modal').style.display === 'none', 'no field opened');
+        // Drag the picture 30 screen px right, through the pointer: the fields don't open.
+        const canvas = fieldMapCanvas(), r = canvas.getBoundingClientRect(), rect = fieldMapAlignRect();
+        const cx = (rect.x0 + rect.x1) / 2, cy = (rect.y0 + rect.y1) / 2;
+        const ev = (type, x) => new PointerEvent(type, { bubbles: true, clientX: r.left + x, clientY: r.top + cy, button: 0, pointerId: 9 });
+        canvas.dispatchEvent(ev('pointerdown', cx));
+        canvas.dispatchEvent(ev('pointermove', cx + 30));
+        canvas.dispatchEvent(ev('pointerup', cx + 30));
+        const moved = 30 / fieldMapScale();
+        assert.ok(Math.abs(fmap.picEdit.x0 - (-half + moved)) < 0.01 && fmap.picEdit.z0 === -half, JSON.stringify(fmap.picEdit));
+        assert.ok(document.getElementById('field-modal').style.display !== 'flex', 'no field opened');
+        // Shift + arrow: 10 m down; then stretch the right edge 20 px.
+        canvas.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', shiftKey: true, bubbles: true }));
+        assert.strictEqual(fmap.picEdit.z0, -half + 10);
+        const re = fieldMapAlignRect();
+        const ev2 = (type, x) => new PointerEvent(type, { bubbles: true, clientX: r.left + x, clientY: r.top + (re.y0 + re.y1) / 2, button: 0, pointerId: 10 });
+        canvas.dispatchEvent(ev2('pointerdown', re.x1));
+        canvas.dispatchEvent(ev2('pointermove', re.x1 + 20));
+        canvas.dispatchEvent(ev2('pointerup', re.x1 + 20));
+        assert.ok(fmap.picEdit.x1 - fmap.picEdit.x0 > 2 * half + 1, 'wider');
+        assert.ok(/m/.test(box.querySelector('.fields-map-crop-sides').textContent));
 
-        box.querySelector('[data-crop="save"]').click();
-        assert.strictEqual(fmap.cropEdit, null);
-        const saved = JSON.parse(getSetting('fieldMapCrops'))[fmap.data.modName];
-        assert.ok(Math.abs(saved.l - 0.1) < 0.005 && saved.t === 0, JSON.stringify(saved));
-        const fr = fieldMapFrame();
-        assert.ok(Math.abs(fr.x0 - (-M / 2 + 0.1 * M)) < 3 && fr.x1 === M / 2, JSON.stringify(fr));
+        box.querySelector('[data-align="save"]').click();
+        assert.strictEqual(fmap.picEdit, null);
+        const saved = JSON.parse(getSetting('fieldMapPictures'))[fmap.data.modName];
+        assert.ok(Math.abs(saved.x0 - (-half + moved)) < 0.02 && saved.z0 === -half + 10, JSON.stringify(saved));
+        assert.deepStrictEqual(fieldMapPicRect(), saved, 'the picture is drawn there');
 
-        // Cancel keeps the saved crop; Automatic drops it.
-        cropBtn.click();
-        fmap.cropEdit.r = 0.3;
-        box.querySelector('[data-crop="cancel"]').click();
-        assert.strictEqual(JSON.parse(getSetting('fieldMapCrops'))[fmap.data.modName].r, 0);
-        cropBtn.click();
-        box.querySelector('[data-crop="auto"]').click();
-        assert.ok(!(fmap.data.modName in JSON.parse(getSetting('fieldMapCrops'))), 'back to automatic');
-        assert.strictEqual(fieldMapFrame().x0, -M / 2, 'the test map has no frame');
+        // Cancel keeps it; Reset puts the picture back on the whole map.
+        btn.click();
+        fieldMapAlignNudge(100, 0);
+        box.querySelector('[data-align="cancel"]').click();
+        assert.deepStrictEqual(fieldMapPicRect(), saved);
+        btn.click();
+        box.querySelector('[data-align="reset"]').click();
+        assert.ok(!(fmap.data.modName in JSON.parse(getSetting('fieldMapPictures'))));
+        assert.deepStrictEqual(fieldMapPicRect(), { x0: -half, z0: -half, x1: half, z1: half });
     } finally {
-        setSetting('fieldMapCrops', '{}');
+        setSetting('fieldMapPictures', '{}');
         setSetting('fieldsView', 'table');
         fieldsViewMode = null;
         renderSeasonView();
