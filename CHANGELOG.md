@@ -2,6 +2,14 @@
 
 All notable changes to Farmer Planner. Installers for every version are on the [Releases](https://github.com/WiktorParylak/farmer-planner/releases) page.
 
+## 0.12.3 — unreleased
+
+**New**
+- **Feed planner: pick a feed mixer's recipe**: pigs fed from a mixer with several recipes now get a row of recipe chips under the ration, the one switched on in the game tagged *in game*. The crop needs follow the recipe picked, so you can plan for another recipe than the game's — or for one when the game has none switched on, where the first one was silently assumed before. Picking the game's recipe again makes the plan follow the game.
+
+**Changed**
+- **Feed planner: clearer ingredient tiles**: each tile leads with *Enough* or *Missing* and the litres over or short beside it, then a short list — this barn, all barns, in storage (with what's in the barns), harvest — with the figures lined up on the right. A tile counted for all barns says so once under its bar, and *Plan in the generator* sits at the bottom of a tile that's short.
+
 ## 0.12.2 — 2026-12-19
 
 **New**

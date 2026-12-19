@@ -348,6 +348,8 @@ function getFeedPlan(farm) {
         barnRations: JSON.parse(JSON.stringify(saved.barnRations || {})),
         customFeeds: Array.isArray(saved.customFeeds) ? saved.customFeeds : [],
         basePicks: JSON.parse(JSON.stringify(saved.basePicks && typeof saved.basePicks === 'object' ? saved.basePicks : {})),
+        // Recipe planned per feed mixer: { [mixerId]: recipe key } (none = the game's).
+        mixerRecipes: { ...(saved.mixerRecipes && typeof saved.mixerRecipes === 'object' ? saved.mixerRecipes : {}) },
         // The farm's TMR shares (tmrShares — the old fixed `tmr` key is
         // ignored), kept only while they fit the map's recipe.
         tmr: validTmrShares(saved.tmrShares) || defaultTmrShares(),
@@ -468,7 +470,7 @@ function resolveRation(type, plan, barnId) {
     let id = own || plan.rations[type] || defaultRationFor(type);
     if (id.startsWith('mixer:')) {
         const mixer = feedMixersFor(getCurrentFarm(), type).find(m => 'mixer:' + m.id === id);
-        if (mixer) return mixerRation(mixer, type);
+        if (mixer) return mixerRation(mixer, type, plan);
         id = defaultRationFor(type);
     }
     if (id.startsWith('custom:')) {
@@ -530,20 +532,46 @@ function feedMixersFor(farm, type) {
     return ((farm && farm.feedMixers) || []).filter(m => m.products.includes(product));
 }
 
-// The recipe a mixer ration follows: the first switched-on recipe making the
-// product, else the mixer's first one for it.
-function mixerRecipeFor(mixer, product) {
-    const makes = mixer.recipes.filter(r => r.outputs.some(o => o.fillType === product));
+// A mixer's recipes making the product, and a key for each (its id from the
+// game, else its place in the mixer — a recipe without an id).
+function mixerRecipesMaking(mixer, product) {
+    return mixer.recipes.filter(r => r.outputs.some(o => o.fillType === product));
+}
+function mixerRecipeKey(mixer, recipe) {
+    return recipe.id || '#' + mixer.recipes.indexOf(recipe);
+}
+
+// What the game would make: the first switched-on recipe making the product,
+// else the mixer's first one for it.
+function mixerGameRecipe(mixer, product) {
+    const makes = mixerRecipesMaking(mixer, product);
     return makes.find(r => r.enabled) || makes[0] || null;
+}
+
+// The recipe a mixer ration follows: the one picked in the feed planner
+// (plan.mixerRecipes[mixerId]) while the mixer still has it, else the game's.
+function mixerRecipeFor(mixer, product, plan) {
+    const picked = plan && plan.mixerRecipes && plan.mixerRecipes[mixer.id];
+    const own = picked ? mixerRecipesMaking(mixer, product).find(r => mixerRecipeKey(mixer, r) === picked) : null;
+    return own || mixerGameRecipe(mixer, product);
+}
+
+// Picking the game's own recipe clears the pick, so the plan follows the game again.
+function setMixerRecipe(plan, mixer, product, key) {
+    plan.mixerRecipes = { ...(plan.mixerRecipes || {}) };
+    const game = mixerGameRecipe(mixer, product);
+    if (!key || (game && mixerRecipeKey(mixer, game) === key)) delete plan.mixerRecipes[mixer.id];
+    else plan.mixerRecipes[mixer.id] = key;
 }
 
 // A mixer as a ration: the animals eat its product, so their need turns into
 // the recipe's crops — litres of each ingredient per litre of product (e.g.
 // maize + barley + soy 1:1:1 -> 3 l make 3 l, a third each; 2+2+2 -> 4 l
 // needs 1.5 l of crops per litre). `absolute` = pct already per 100 l of feed.
-function mixerRation(mixer, type) {
+function mixerRation(mixer, type, plan) {
     const product = FEED_MIXER_RATION_PRODUCT[type];
-    const recipe = mixerRecipeFor(mixer, product);
+    const recipe = mixerRecipeFor(mixer, product, plan);
+    const picked = !!recipe && recipe !== mixerGameRecipe(mixer, product);
     const out = recipe ? recipe.outputs.filter(o => o.fillType === product).reduce((s, o) => s + o.amount, 0) : 0;
     const byCat = {};
     if (recipe && out > 0) {
@@ -561,7 +589,7 @@ function mixerRation(mixer, type) {
     return {
         id: 'mixer:' + mixer.id, name: t('feedRationMixer') + ' · ' + mixerDisplayName(getCurrentFarm(), mixer), efficiency: 100,
         ingredients, absolute: !!Object.keys(byCat).length,
-        mixer: { id: mixer.id, name: mixerDisplayName(getCurrentFarm(), mixer), product, recipeEnabled: !!(recipe && recipe.enabled), recipe }
+        mixer: { id: mixer.id, name: mixerDisplayName(getCurrentFarm(), mixer), product, recipeEnabled: !!(recipe && recipe.enabled), recipe, recipeKey: recipe ? mixerRecipeKey(mixer, recipe) : '', picked }
     };
 }
 
@@ -1590,37 +1618,40 @@ function feedIsShort(row) {
 function renderFeedIngredientTile(categories, barnLitres, row, num) {
     const need = row ? row.need : 0;
     const farmWide = need > barnLitres * 1.001 + 1;
-    const allBarns = farmWide ? ` <span class="feed-ing-scope">(${t('feedAllBarnsShort')})</span>` : '';
     const have = row ? row.stock + (row.buyOnly ? 0 : row.have) : 0;
     const diff = have - need;
     const pct = need > 0 ? Math.max(0, Math.min(100, have / need * 100)) : 100;
-    let state, status;
+    // Status on the left, the litres over or short on the right.
+    let state, status, amount = '';
     if (row && row.buyOnly && diff < 0) {
         state = 'buy';
         status = `<i class="fa-solid fa-cart-shopping" aria-hidden="true"></i> ${t('feedBuy')}`;
+        amount = `−${num(-diff)} l`;
     } else if (diff >= 0) {
         state = 'ok';
-        status = `<i class="fa-solid fa-circle-check" aria-hidden="true"></i> ${t('feedEnough')}${diff > 0 ? ` <span class="feed-ing-extra">+${num(diff)} l</span>` : ''}`;
+        status = `<i class="fa-solid fa-circle-check" aria-hidden="true"></i> ${t('feedEnough')}`;
+        if (diff > 0) amount = `+${num(diff)} l`;
     } else {
         state = 'short';
-        const ha = row.perHa > 0 ? `<span class="feed-ing-extra">≈ ${(-diff / row.perHa).toFixed(1)} ha</span>` : '';
-        status = `<i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> ${t('feedMissing')} ${num(-diff)} l ${ha}`
-            + ` <button type="button" class="gen-link-btn feed-to-generator">${t('genFeedLink')}</button>`;
+        status = `<i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> ${t('feedMissing')}`;
+        amount = `−${num(-diff)} l${row.perHa > 0 ? `<span class="feed-ing-amount-sub">≈ ${(-diff / row.perHa).toFixed(1)} ha</span>` : ''}`;
     }
-    status += allBarns;
-    const haveParts = [];
-    if (row && row.stock > 0) haveParts.push(`${t('feedStockShort')} ${num(row.stock)}${row.barn > 0 ? ` (${t('feedInBarns')}: ${num(row.barn)} l)` : ''}`);
-    if (row && !row.buyOnly && row.have > 0) haveParts.push(`${t('feedHarvestShort')} ${num(row.have)}`);
+    const fact = (label, value, sub) => `<dt>${label}</dt><dd>${value}${sub ? `<span class="feed-ing-fact-sub">${sub}</span>` : ''}</dd>`;
+    const perYear = l => `${num(l)} l<span class="feed-ing-unit">${t('feedPerYearShort')}</span>`;
+    let facts = fact(t('feedThisBarn'), perYear(barnLitres));
+    if (farmWide) facts += fact(t('feedAllBarns'), perYear(need));
+    facts += fact(t('feedStockLabel'), `${num(row ? row.stock : 0)} l`, row && row.barn > 0 ? `${t('feedInBarns')} ${num(row.barn)} l` : '');
+    if (row && !row.buyOnly && row.have > 0) facts += fact(t('feedHarvestLabel'), `${num(row.have)} l`);
     return `<div class="feed-ing-tile feed-ing-tile--${state}">
         <div class="feed-ing-head">
             ${feedIngIconHtml(categories[0])}
             <span class="feed-ing-name">${categories.map(feedCategoryLabel).join(' + ')}</span>
         </div>
-        <div class="feed-ing-barn">${t('feedThisBarn')}: <strong>${num(barnLitres)} l</strong>${t('feedPerYearShort')}</div>
-        ${farmWide ? `<div class="feed-ing-barn feed-ing-barn--all">${t('feedAllBarns')}: <strong>${num(need)} l</strong>${t('feedPerYearShort')}</div>` : ''}
-        <div class="feed-ing-status">${status}</div>
+        <div class="feed-ing-status"><span>${status}</span>${amount ? `<span class="feed-ing-amount">${amount}</span>` : ''}</div>
         <div class="feed-ing-bar"><div class="feed-ing-bar-fill" style="width:${pct}%"></div></div>
-        <div class="feed-ing-have">${t('feedYouHave')}${farmWide ? ` (${t('feedAllBarnsShort')})` : ''}: ${haveParts.length ? haveParts.join(' + ') : '0'} ${t('feedOfNeeded').replace('{n}', num(need))}</div>
+        ${farmWide ? `<p class="feed-ing-scope">${t('feedBalanceAllBarns')}</p>` : ''}
+        <dl class="feed-ing-facts">${facts}</dl>
+        ${state === 'short' ? `<button type="button" class="gen-link-btn feed-to-generator">${t('genFeedLink')}</button>` : ''}
     </div>`;
 }
 
@@ -1792,11 +1823,16 @@ function renderFeedPlanPanel(titleEl, bodyEl, modalEl) {
             html += `<button type="button" class="feed-ration-tile feed-ration-tile--new feed-custom-new" data-type="${type}"><i class="fa-solid fa-plus" aria-hidden="true"></i> ${t('feedCustomNew')}</button></div>`;
             // A built-in ration: which crops its grain (protein…) is.
             if (ration && !ration.custom && !ration.mixer && !ration.tmr) html += renderFeedBasePicks(type, ration);
-            // Mixer ration: say which recipe the crop needs below follow.
+            // Mixer ration: say which recipe the crop needs below follow, and
+            // let the player pick another one the mixer has.
             if (ration && ration.mixer) {
+                const mixer = (farm.feedMixers || []).find(x => x.id === ration.mixer.id);
                 const r = ration.mixer.recipe;
-                const inputs = r ? r.inputs.map(i => feedFillTypeName(i.fillType, (farm.feedMixers || []).find(x => x.id === ration.mixer.id))).join(' + ') : '–';
-                html += `<p class="hub-panel-note feed-mixer-ration-note">${t(ration.mixer.recipeEnabled ? 'feedRationMixerNote' : 'feedRationMixerNoteOff').replace('{recipe}', escapeHtml(inputs)).replace('{name}', escapeHtml(ration.mixer.name))}</p>`;
+                const inputs = r ? mixerRecipeLabel(mixer, r) : '–';
+                const anyOn = !!mixer && mixerRecipesMaking(mixer, ration.mixer.product).some(x => x.enabled);
+                const note = ration.mixer.recipeEnabled ? 'feedRationMixerNote' : (anyOn ? 'feedRationMixerNotePicked' : 'feedRationMixerNoteOff');
+                html += `<p class="hub-panel-note feed-mixer-ration-note">${t(note).replace('{recipe}', escapeHtml(inputs)).replace('{name}', escapeHtml(ration.mixer.name))}</p>`;
+                if (mixer) html += renderMixerRecipePicks(mixer, ration);
             }
 
         });
@@ -1818,7 +1854,7 @@ function renderFeedPlanPanel(titleEl, bodyEl, modalEl) {
             html += `<div class="feed-need-summary">
                 <div class="feed-need-item"><span class="feed-need-label">${t('feedYearNeedFood')}</span><span class="feed-need-value">${num(barnNeed.food)} l</span></div>
                 ${barnNeed.bedding > 0 ? `<div class="feed-need-item"><span class="feed-need-label">${t('feedStrawBedding')}</span><span class="feed-need-value">${num(barnNeed.bedding)} l</span></div>` : ''}
-                <div class="feed-need-item"><span class="feed-need-label">${t('feedYearNeedMonth')}</span><span class="feed-need-value">${num(barnNeed.foodNow)} l</span><span class="feed-need-label">${feedScaleNote(farm)}</span></div>
+                <div class="feed-need-item"><span class="feed-need-label">${t('feedYearNeedMonth')}</span><span class="feed-need-value">${num(barnNeed.foodNow)} l</span><span class="feed-need-note">${feedScaleNote(farm)}</span></div>
             </div>`;
         }
         if (!cats.length) {
@@ -2435,6 +2471,25 @@ function renderFeedBasePicks(type, ration) {
     }).join('');
 }
 
+// "Maize + Wheat + Rapeseed": a mixer recipe by its ingredients.
+function mixerRecipeLabel(mixer, recipe) {
+    return recipe.inputs.map(i => feedFillTypeName(i.fillType, mixer)).join(' + ');
+}
+
+// A mixer ration's recipes, when the mixer has more than one for the feed:
+// one chip each, the planned one ticked, the ones on in the game tagged.
+function renderMixerRecipePicks(mixer, ration) {
+    const makes = mixerRecipesMaking(mixer, ration.mixer.product);
+    if (makes.length < 2) return '';
+    const chips = makes.map(r => {
+        const on = mixerRecipeKey(mixer, r) === ration.mixer.recipeKey;
+        return `<button type="button" class="feed-base-chip ${on ? 'is-on' : ''}" data-recipe="${escapeHtml(mixerRecipeKey(mixer, r))}" aria-pressed="${on}">${on ? '<i class="fa-solid fa-check" aria-hidden="true"></i>' : ''}${escapeHtml(mixerRecipeLabel(mixer, r))}${r.enabled ? `<span class="feed-base-chip-tag">${t('feedMixerRecipeInGame')}</span>` : ''}</button>`;
+    }).join('');
+    return `<div class="feed-base-picks feed-mixer-recipe-picks" role="group" aria-label="${escapeHtml(t('feedMixerRecipePick'))}" data-mixer="${escapeHtml(mixer.id)}" data-product="${escapeHtml(ration.mixer.product)}">
+        <div class="feed-base-picks-row"><span class="feed-base-picks-label">${t('feedMixerRecipePick')}</span>${chips}</div>
+    </div>`;
+}
+
 // { key: percent } -> the same rounded to 0.1 %, adding up to exactly 100
 // (largest remainder), so a list of shares never reads 99.9 % in total.
 function sharesTo100(shares) {
@@ -2551,7 +2606,11 @@ function wireFeedPlanPanel(bodyEl) {
         });
     });
     // A crop chip toggles that crop; "any" clears the picks.
-    bodyEl.querySelectorAll('.feed-base-picks').forEach(box => box.querySelectorAll('.feed-base-chip').forEach(el => el.addEventListener('click', () => {
+    bodyEl.querySelectorAll('.feed-mixer-recipe-picks').forEach(box => box.querySelectorAll('.feed-base-chip').forEach(el => el.addEventListener('click', () => {
+        const mixer = (getCurrentFarm().feedMixers || []).find(m => m.id === box.dataset.mixer);
+        if (mixer) update(p => setMixerRecipe(p, mixer, box.dataset.product, el.dataset.recipe));
+    })));
+    bodyEl.querySelectorAll('.feed-base-picks:not(.feed-mixer-recipe-picks)').forEach(box => box.querySelectorAll('.feed-base-chip').forEach(el => el.addEventListener('click', () => {
         const on = [...box.querySelectorAll('.feed-base-chip.is-on[data-ft]:not([data-ft=""])')].map(c => c.dataset.ft);
         const next = !el.dataset.ft ? [] : (on.includes(el.dataset.ft) ? on.filter(ft => ft !== el.dataset.ft) : [...on, el.dataset.ft]);
         update(p => setFeedBasePicks(p, box.dataset.type, box.dataset.cat, next));

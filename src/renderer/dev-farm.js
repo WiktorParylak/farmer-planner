@@ -12,7 +12,7 @@
 //              short of grain, an empty chicken coop, sheep and goats with low
 //              health, horses; troughs with and without a capacity entered;
 //   feed     — stock in every source, bales, two mixer wagons (one without a
-//              capacity);
+//              capacity), a pig food mixer with three recipes;
 //   history  — two archived seasons and 32 in-game months for the charts;
 //   notes    — this month, several months, checklist, no checklist;
 //   weather  — rain later today;
@@ -360,6 +360,27 @@ function devProductions() {
     ];
 }
 
+// A pig food mixer as feedMixersFromProductions returns it: three recipes, the
+// second switched on, the third without an id. Kept out of the productions
+// above so the crop generator doesn't plan crops for it.
+function devFeedMixers() {
+    const recipe = (id, inputs, enabled) => ({
+        id, cyclesPerMonth: 6, enabled, costPerMonth: 180,
+        inputs: inputs.map(fillType => ({ fillType, amount: 1000 })),
+        outputs: [{ fillType: 'PIGFOOD', amount: 3000 }]
+    });
+    return [{
+        id: 'dev-pigmixer', name: 'Pig Food Mixer', nameTitles: null, fillTypeTitles: {}, mod: '',
+        products: ['PIGFOOD'],
+        recipes: [
+            recipe('pigfoodA', ['MAIZE', 'WHEAT', 'CANOLA'], false),
+            recipe('pigfoodB', ['BARLEY', 'SOYBEAN', 'POTATO'], true),
+            recipe('', ['MAIZE', 'BARLEY', 'SOYBEAN'], false)
+        ],
+        stock: { PIGFOOD: 1500, MAIZE: 2000 }, capacity: { _default: 50000 }
+    }];
+}
+
 // The game's yield multiplier as the link mod measures it (base game values
 // differ per fruit only for grass, which ignores ploughing and rolling).
 function devHarvestScale() {
@@ -631,6 +652,7 @@ function buildDevFarm({ pl }) {
             { id: "save:dev-mixer2", name: "Kuhn Profile 1880", capacity: null, source: "save" }
         ],
         productions: devProductions(),
+        feedMixers: devFeedMixers(),
         // A mod production whose recipes the app can't read (its file is gone).
         productionsUnknown: [{ name: "FS25_GrainMill" }],
         storage: devStorage(),

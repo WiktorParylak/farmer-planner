@@ -6795,6 +6795,17 @@ select:focus-visible,
 
 .feed-base-chip i { font-size: 0.85em; }
 
+/* "in game" on a mixer recipe the game has switched on. */
+.feed-base-chip-tag {
+  padding: 0 7px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-pill);
+  background-color: var(--color-surface-soft);
+  color: var(--color-ink-soft);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+}
+
 .feed-base-picks-hint {
   max-width: 70ch;
   margin: 6px 0 0;
@@ -6976,7 +6987,8 @@ select:focus-visible,
   display: flex;
   flex-direction: column;
   flex: 1 1 160px;
-  padding: 10px 14px;
+  gap: 2px;
+  padding: 8px 14px;
   border-radius: var(--radius-medium);
   background-color: var(--color-surface-alt);
 }
@@ -6990,7 +7002,15 @@ select:focus-visible,
   font-family: var(--font-display);
   font-weight: 700;
   font-size: var(--fs-3xl);
+  line-height: 1.1;
   color: var(--color-ink);
+}
+
+/* What the month's figure is based on (mods, days per month). */
+.feed-need-note {
+  font-size: var(--fs-xs);
+  line-height: 1.35;
+  color: var(--color-ink-faint);
 }
 
 .feed-ration-row {
@@ -7087,16 +7107,66 @@ select:focus-visible,
   letter-spacing: 0.02em;
 }
 
-.feed-ing-barn,
-.feed-ing-have {
-  font-size: var(--fs-sm);
-  color: var(--color-ink-soft);
-}
-
+/* "Enough / Missing" on the left, the litres over or short on the right. */
 .feed-ing-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 10px;
+  margin-top: 4px;
   font-size: var(--fs-xl);
   font-weight: 700;
   color: var(--color-primary);
+}
+
+.feed-ing-amount {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.feed-ing-amount-sub {
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  opacity: 0.85;
+}
+
+/* Need and stock as a label / value list, figures right-aligned. */
+.feed-ing-facts {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 12px;
+  margin: 4px 0 0;
+  padding-top: 8px;
+  border-top: 1px solid var(--color-border);
+  font-size: var(--fs-sm);
+}
+
+.feed-ing-facts dt {
+  color: var(--color-ink-soft);
+}
+
+.feed-ing-facts dd {
+  margin: 0;
+  text-align: right;
+  font-weight: 600;
+  color: var(--color-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.feed-ing-unit {
+  font-weight: 400;
+  color: var(--color-ink-soft);
+}
+
+.feed-ing-fact-sub {
+  display: block;
+  font-size: var(--fs-xs);
+  font-weight: 400;
+  color: var(--color-ink-faint);
 }
 
 .feed-ing-tile--short .feed-ing-status {
@@ -7105,12 +7175,6 @@ select:focus-visible,
 
 .feed-ing-tile--buy .feed-ing-status {
   color: var(--color-accent-dark);
-}
-
-.feed-ing-extra {
-  font-size: var(--fs-sm);
-  font-weight: 600;
-  opacity: 0.8;
 }
 
 .feed-ing-bar {
@@ -7831,16 +7895,11 @@ select:focus-visible,
   color: var(--color-primary);
 }
 
-/* Farm-wide figures on an ingredient tile (stock is shared by every barn). */
-.feed-ing-barn--all {
-  margin-top: -2px;
-}
-
+/* The status and bar of an ingredient eaten in several barns are farm-wide. */
 .feed-ing-scope {
+  margin: -2px 0 0;
   font-size: var(--fs-xs);
-  font-weight: 600;
-  opacity: 0.8;
-  white-space: nowrap;
+  color: var(--color-ink-faint);
 }
 
 .feed-mixer-name-wrap {
@@ -11475,7 +11534,7 @@ button.field-open.has-callout .field-number-chip {
 .app-dialog-content.is-wide { max-width: 560px; }
 .app-dialog-html { width: 100%; max-height: 52vh; overflow-y: auto; text-align: left; font-size: var(--fs-sm); }
 .app-dialog-html p { white-space: normal; margin: 0 0 8px; }
-.feed-ing-status .gen-link-btn { display: block; margin: 4px 0 0; font-size: var(--fs-sm); }
+.feed-ing-tile .feed-to-generator { align-self: flex-start; margin: auto 0 0; padding-top: 4px; font-size: var(--fs-sm); }
 
 /* Yield loss from the field's state (link mod, supplies.js fieldYieldState). */
 .yield-loss.is-loss { color: var(--color-rust); font-weight: 700; }
