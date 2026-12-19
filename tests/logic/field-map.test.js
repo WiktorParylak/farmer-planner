@@ -156,6 +156,23 @@ test('field map: fields drawn from the worked ground, like the PDA', () => {
     assert.ok(labels[Math.floor((info['1'].z + 8) / 4) * 4 + Math.floor((info['1'].x + 8) / 4)] === 1, 'its number sits inside the L');
 });
 
+test('field map: the dark frame of the picture is found, like the game cuts it', () => {
+    // 200² grey land, a 10 px fade on the left and top, 4 px on the right, none at the bottom.
+    const n = 200, px = new Uint8ClampedArray(n * n * 4);
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+        const k = Math.min(1, x / 10, y / 10, (n - 1 - x) / 4), o = (y * n + x) * 4;
+        px[o] = px[o + 1] = px[o + 2] = Math.round(120 * k); px[o + 3] = 255;
+    }
+    const f = fmT.overviewFrame(px, n, n);
+    assert.ok(f.l >= 0.04 && f.l <= 0.05, 'left ' + f.l);
+    assert.ok(f.t >= 0.04 && f.t <= 0.05, 'top ' + f.t);
+    assert.ok(f.r >= 0.015 && f.r <= 0.02, 'right ' + f.r);
+    assert.strictEqual(f.b, 0, 'no fade at the bottom');
+    // Darker land at the edge (a meadow by brighter fields) is no frame.
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const o = (y * n + x) * 4; px[o] = px[o + 1] = px[o + 2] = x < 40 ? 100 : 150; }
+    assert.deepStrictEqual(fmT.overviewFrame(px, n, n), { l: 0, r: 0, t: 0, b: 0 });
+});
+
 test('field map: DLC maps say why there\'s no map', () => {
     const { tmp, save, cacheDir } = fmMapSave('pdlc_highlandsFishingPack.HighlandsMap');
     try {
@@ -228,6 +245,59 @@ test('field map: the view shows the test farm, switches layers and opens a field
         document.querySelectorAll('.modal').forEach(m => { m.style.display = 'none'; });
         setSetting('fieldsView', 'table');
         setSetting('fieldMapLayer', 'crop');
+        fieldsViewMode = null;
+        renderSeasonView();
+    }
+});
+
+test('field map: the map can be cropped by hand, kept per map, and set back to automatic', async () => {
+    await freshFarm();
+    setSetting('fieldsView', 'map');
+    setSetting('fieldMapCrops', '{}');
+    fieldsViewMode = null;
+    renderSeasonView();
+    try {
+        const box = document.getElementById('fields-map');
+        await waitFor(() => fmap.data && fmap.data.ok && fmap.view && fmap.img, 'the map');
+        const cropBtn = box.querySelector('[data-zoom="crop"]');
+        assert.ok(!cropBtn.hidden && cropBtn.getAttribute('aria-label'), 'the crop button has a name');
+        cropBtn.click();
+        assert.ok(fmap.cropEdit, 'cropping');
+        assert.strictEqual(cropBtn.getAttribute('aria-pressed'), 'true');
+        assert.ok(!box.querySelector('.fields-map-crop').hidden, 'the crop bar');
+        assert.ok(box.querySelector('.fields-map-legend').hidden, 'no legend while cropping');
+
+        // Drag the left edge a tenth of the map in, through the pointer.
+        const canvas = fieldMapCanvas(), r = canvas.getBoundingClientRect(), M = fmap.data.mapSize;
+        const rect = fieldMapCropRect();
+        const [toX] = fieldMapToScreen(-M / 2 + 0.1 * M, 0);
+        const ev = (type, x) => new PointerEvent(type, { bubbles: true, clientX: r.left + x, clientY: r.top + (rect.y0 + rect.y1) / 2, button: 0, pointerId: 9 });
+        canvas.dispatchEvent(ev('pointerdown', rect.x0));
+        canvas.dispatchEvent(ev('pointermove', toX));
+        canvas.dispatchEvent(ev('pointerup', toX));
+        assert.ok(Math.abs(fmap.cropEdit.l - 0.1) < 0.005, 'left ' + fmap.cropEdit.l);
+        assert.ok(/10[,.]0 %/.test(box.querySelector('.fields-map-crop-sides').textContent), box.querySelector('.fields-map-crop-sides').textContent);
+        assert.ok(!document.getElementById('field-modal').style.display || document.getElementById('field-modal').style.display === 'none', 'no field opened');
+
+        box.querySelector('[data-crop="save"]').click();
+        assert.strictEqual(fmap.cropEdit, null);
+        const saved = JSON.parse(getSetting('fieldMapCrops'))[fmap.data.modName];
+        assert.ok(Math.abs(saved.l - 0.1) < 0.005 && saved.t === 0, JSON.stringify(saved));
+        const fr = fieldMapFrame();
+        assert.ok(Math.abs(fr.x0 - (-M / 2 + 0.1 * M)) < 3 && fr.x1 === M / 2, JSON.stringify(fr));
+
+        // Cancel keeps the saved crop; Automatic drops it.
+        cropBtn.click();
+        fmap.cropEdit.r = 0.3;
+        box.querySelector('[data-crop="cancel"]').click();
+        assert.strictEqual(JSON.parse(getSetting('fieldMapCrops'))[fmap.data.modName].r, 0);
+        cropBtn.click();
+        box.querySelector('[data-crop="auto"]').click();
+        assert.ok(!(fmap.data.modName in JSON.parse(getSetting('fieldMapCrops'))), 'back to automatic');
+        assert.strictEqual(fieldMapFrame().x0, -M / 2, 'the test map has no frame');
+    } finally {
+        setSetting('fieldMapCrops', '{}');
+        setSetting('fieldsView', 'table');
         fieldsViewMode = null;
         renderSeasonView();
     }

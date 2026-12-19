@@ -19,7 +19,8 @@ const VIEWS = {
     'plan-map-ph': `(() => { setSetting('fieldMapLayer', 'ph'); fieldsViewMode = 'map'; renderSeasonView(); })()`,
     'plan-map-soil': `(() => { setSetting('fieldMapLayer', 'soil'); fieldsViewMode = 'map'; renderSeasonView(); })()`,
     // The yield layer with the tooltip over field 1.
-    'plan-map-yield': `(() => { setSetting('fieldMapLayer', 'yield'); fieldsViewMode = 'map'; renderSeasonView(); setTimeout(() => { fieldMapDraw(); const c = fieldMapCanvas(), r = c.getBoundingClientRect(), f = fmap.data.info['1']; const [px, py] = fieldMapToScreen(f.x, f.z); c.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: r.left + px, clientY: r.top + py, pointerId: 4 })); }, 120); })()`,
+    'plan-map-crop': `(() => { setSetting('fieldMapLayer', 'owned'); fieldsViewMode = 'map'; renderSeasonView(); setTimeout(() => { fieldMapCropStart(); Object.assign(fmap.cropEdit, { l: 0.05, t: 0.03, r: 0.04, b: 0.06 }); fieldMapCropBar(); fieldMapDraw(); }, 120); })()`,
+    'plan-map-yield': `(() => { if (fmap.cropEdit) fieldMapCropEnd('cancel'); setSetting('fieldMapLayer', 'yield'); fieldsViewMode = 'map'; renderSeasonView(); setTimeout(() => { fieldMapDraw(); const c = fieldMapCanvas(), r = c.getBoundingClientRect(), f = fmap.data.info['1']; const [px, py] = fieldMapToScreen(f.x, f.z); c.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: r.left + px, clientY: r.top + py, pointerId: 4 })); }, 120); })()`,
     'plan-edit': `document.getElementById('edit-season-btn').click()`,
     'plan-crops-list': `document.getElementById('crops-toggle').click()`,
     'field-crop': `openFieldModal(0, 'crop')`,

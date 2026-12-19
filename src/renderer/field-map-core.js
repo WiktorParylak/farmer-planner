@@ -369,6 +369,36 @@ function overviewJob(map, cacheDir) {
     return { png, ready, job: { modsDir: map.src.modsDir, modName: map.src.modName, rel, png, indexFile, stamp } };
 }
 
+// The dark frame map makers fade the PDA picture into at its edges, which the
+// game's map leaves out: per side, how far in (share of the picture) the
+// brightness gets back to that of the land next to it. Measured along lines
+// across the middle of each side; the median line counts. -> { l, t, r, b }
+function overviewFrame(rgba, w, h) {
+    const lum = (x, y) => { const i = (y * w + x) * 4; return (rgba[i] + rgba[i + 1] + rgba[i + 2]) / 3; };
+    const median = a => { const b = [...a].sort((x, y) => x - y); return b.length ? b[b.length >> 1] : 0; };
+    const side = (len, across, at) => {
+        const out = [], max = Math.floor(len * 0.15);
+        for (let k = 1; k < 32; k++) {
+            const c = Math.floor(across * (0.2 + 0.6 * k / 32)), ref = [];
+            for (let d = max; d < Math.floor(len * 0.25); d++) ref.push(at(d, c));
+            const goal = median(ref) * 0.85;
+            if (!(goal > 8)) continue;
+            // A frame starts near black at the very edge; darker land isn't one.
+            let d = 0;
+            if (at(0, c) < goal * 0.35) while (d < max && at(d, c) < goal) d++;
+            out.push(d);
+        }
+        const d = median(out);
+        return d / len < 0.005 ? 0 : d / len;
+    };
+    return {
+        l: side(w, h, (d, c) => lum(d, c)),
+        r: side(w, h, (d, c) => lum(w - 1 - d, c)),
+        t: side(h, w, (d, c) => lum(c, d)),
+        b: side(h, w, (d, c) => lum(c, h - 1 - d))
+    };
+}
+
 // Halves an opaque RGBA picture (2×2 average).
 function halveRgba(src, w, h) {
     const W = w >> 1, H = h >> 1, out = new Uint8ClampedArray(W * H * 4);
@@ -482,6 +512,6 @@ function readFieldMap(careerSavegamePath, farmId, cacheDir) {
 module.exports = {
     FIELD_MAP_RASTERS, FIELD_MAP_VALUE, FIELD_MAP_SOIL_COLORS, FIELD_MAP_OVERVIEW_SIZE,
     readFieldMap, buildOverview, overviewJob, parsePfScales, scaleLut, pfColor, linearToSrgb,
-    buildLayerRgba, layerValueAt, sampledAt, limeShortfall, fieldLayerStats,
+    overviewFrame, buildLayerRgba, layerValueAt, sampledAt, limeShortfall, fieldLayerStats,
     groundFieldLabels, fieldsFromLabels, fieldsFromPolygons, idGridFromFields, idGridAt, ringArea, fieldGridInfo
 };

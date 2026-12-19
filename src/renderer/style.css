@@ -12123,6 +12123,51 @@ button.field-open.has-callout .field-number-chip {
   font-size: var(--fs-xs);
 }
 
+.fields-map-crop {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  padding: 10px 12px;
+  border: 1px solid var(--color-accent);
+  border-radius: var(--radius-small);
+  background-color: var(--color-surface-alt);
+}
+
+.fields-map-crop[hidden] {
+  display: none;
+}
+
+.fields-map-crop-text {
+  flex: 1 1 280px;
+  min-width: 0;
+}
+
+.fields-map-crop-hint {
+  margin: 0;
+  color: var(--color-ink);
+  font-size: var(--fs-sm);
+}
+
+.fields-map-crop-sides {
+  margin: 4px 0 0;
+  color: var(--color-ink-soft);
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.fields-map-crop-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.fields-map-zoom button[aria-pressed="true"] {
+  background-color: var(--color-primary-soft);
+  color: var(--color-primary);
+}
+
 .fields-map-legend {
   display: flex;
   flex-direction: column;
@@ -12131,6 +12176,7 @@ button.field-open.has-callout .field-number-chip {
   color: var(--color-ink-soft);
 }
 
+.fields-map-legend[hidden],
 .fields-map-legend:empty {
   display: none;
 }
