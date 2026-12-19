@@ -2,7 +2,7 @@
 
 All notable changes to Farmer Planner. Installers for every version are on the [Releases](https://github.com/WiktorParylak/farmer-planner/releases) page.
 
-## 0.12.2 — unreleased
+## 0.12.2 — 2026-12-19
 
 **New**
 - **Breeding planner: count at full productivity**: a switch under the plan's inputs counts milk, eggs and wool as in a barn with full feed, water and straw (100%), instead of the barn's productivity from the save. A barn the save has at 0% — animals just put in, before the game counted an hour — gave no milk at all even with calves; the plan now says so and points to the switch. Where the numbers come from shows which productivity was used.

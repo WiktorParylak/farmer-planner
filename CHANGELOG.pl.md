@@ -2,7 +2,7 @@
 
 Polska wersja listy zmian, pokazywana w aplikacji w oknie „Co nowego”. Wersje, których tu nie ma, aplikacja pokazuje po angielsku z `CHANGELOG.md`.
 
-## 0.12.2 — unreleased
+## 0.12.2 — 2026-12-19
 
 **Nowe**
 - **Planer hodowli: licz przy pełnej wydajności**: przełącznik pod polami planu liczy mleko, jaja i wełnę jak w budynku z pełną paszą, wodą i słomą (100%), zamiast produktywności budynku z zapisu. Budynek, który w zapisie ma 0% (zwierzęta dopiero wstawione, zanim gra przeliczyła godzinę), nie dawał mleka wcale, nawet przy porodach; teraz plan to mówi i wskazuje przełącznik. W „Skąd te liczby” widać, jaką produktywność przyjęto.
