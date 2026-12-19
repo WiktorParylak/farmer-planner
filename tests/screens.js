@@ -170,7 +170,11 @@ const CHECK = `(() => {
 
 module.exports = async function ({ win, js, wait, consoleErrors, repo }) {
     const outDir = path.join(repo, 'test-output', 'screens');
-    fs.rmSync(outDir, { recursive: true, force: true });
+    // FP_SCREENS_ONLY=plan,feed-plan: just the screens whose name starts with one
+    // of these. The pictures of the other screens from an earlier run stay.
+    const only = (process.env.FP_SCREENS_ONLY || '').split(',').map(s => s.trim()).filter(Boolean);
+    const views = Object.keys(VIEWS).filter(n => !only.length || only.some(p => n.startsWith(p)));
+    if (!only.length) fs.rmSync(outDir, { recursive: true, force: true });
     fs.mkdirSync(outDir, { recursive: true });
     win.show();
     win.setResizable(true);
@@ -187,8 +191,7 @@ module.exports = async function ({ win, js, wait, consoleErrors, repo }) {
             if (w !== SIZES[0][0] && lang !== 'pl') continue;
             win.setContentSize(w, h);
             await wait(300);
-            // FP_SCREENS_ONLY=holiday: just the screens whose name has that in it.
-            for (const name of Object.keys(VIEWS).filter(n => !process.env.FP_SCREENS_ONLY || n.includes(process.env.FP_SCREENS_ONLY))) {
+            for (const name of views) {
                 consoleErrors.length = 0;
                 const fieldsBefore = await js('JSON.stringify(getCurrentFarm().fields)');
                 await js(`FT.freshView(${JSON.stringify(VIEWS[name])})`);

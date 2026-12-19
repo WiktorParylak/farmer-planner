@@ -54,6 +54,7 @@ Wymaga Node.js 20+ i Gita. Tożsamość gita: `Wiktor Parylak <parylakw@gmail.co
 | `npm start` | uruchamia aplikację (`tools/start.js`): z głównego folderu repo odpala worktree z najnowszą gałęzią `dev/vX.Y.Z` z `.claude/worktrees/`, w innym wypadku `electron .` |
 | `npm test` | testy logiki w prawdziwej aplikacji (ukryte okno, ok. 7 min; limit przebiegu 10 min): lista prac, płodozmian, sezony, edycja pola, tłumaczenia, cały samouczek krok po kroku (`tutorial.test.js`: każdy krok ma element i tekst w en/pl/de). Każdy `console.error` aplikacji = porażka — test, który celowo wywołuje błąd, przechwytuje go sam. `FP_TEST_ONLY=tutorial npm test` = tylko pliki z tą nazwą |
 | `npm run test:screens` | przegląd ekranów: wszystkie główne ekrany farmy testowej w en/pl/de, sprawdzenie i zdjęcia do `test-output/screens/index.html` (widoczne okno, ok. 1,5 min, nie klikaj w nie) |
+| `npm run test:screens -- plan feed-plan` | tylko ekrany, których nazwa zaczyna się od podanych (klucze `VIEWS` w `tests/screens.js`); zdjęcia innych ekranów z poprzedniego przebiegu zostają |
 | `npm run build` | electron-builder (NSIS → `dist/payload/`), potem `tools/build-installer.js` → własny instalator `dist/Farmer Planner Setup X.Y.Z.exe` |
 | `node tools/build-link-mod.js` | pakuje `link-mod/` w `build-cache/link-mod/FS25_FarmerPlannerLink.zip` (robi to też `npm run build` i aplikacja przy `npm start`) |
 | `node tools/build-installer.js --payload <setup.exe> --version X.Y.Z --out <dir>` | owija wydany już instalator NSIS w nowe okno (podmiana instalatora w starym release'ie) |
@@ -64,7 +65,7 @@ Wymaga Node.js 20+ i Gita. Tożsamość gita: `Wiktor Parylak <parylakw@gmail.co
 | `node_modules/electron/dist/electron.exe tools/generate-app-icon.js` | regeneruje ikonę aplikacji (`Assets/Logo.ico`, `Assets/Icon.svg`) z traktora w `Assets/Logo.svg` |
 | `gh release list` | lista wydań |
 
-Nie ma lintera. Przed commitem z logiką uruchom `npm test`, po zmianach w UI też `npm run test:screens` i obejrzyj zdjęcia; nowa funkcja albo naprawiony błąd = nowy test w `tests/logic/`. Testy nie zastępują przeklikania zmienionej funkcji przez `npm start` i nie obejmują synchronizacji z zapisem gry ani modu Link.
+Nie ma lintera. Przed commitem z logiką uruchom `npm test`, po zmianach w UI też `npm run test:screens -- <ekrany>` tylko dla zmienionych ekranów i obejrzyj zdjęcia (pełny przebieg przed wydaniem); nowa funkcja albo naprawiony błąd = nowy test w `tests/logic/`. Testy nie zastępują przeklikania zmienionej funkcji przez `npm start` i nie obejmują synchronizacji z zapisem gry ani modu Link.
 
 ## Gałęzie i wydania
 
