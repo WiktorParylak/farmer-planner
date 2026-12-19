@@ -4497,6 +4497,29 @@ tr.field-split-row.field-lease-row {
   box-shadow: inset 3px 0 0 var(--color-sky), inset 6px 0 0 var(--color-accent);
 }
 
+/* Meadows (green) and crops ready to harvest (amber): a tint over the zebra
+   stripes, and a stripe of their own unless the split or lease one is there. */
+#fields-body tr.field-meadow-row {
+  background-color: color-mix(in srgb, var(--color-primary) 11%, transparent);
+}
+
+#fields-body tr.field-harvest-row {
+  background-color: color-mix(in srgb, var(--color-accent) 12%, transparent);
+}
+
+#fields-body tr.field-meadow-row:not(.field-split-row):not(.field-lease-row) {
+  box-shadow: inset 4px 0 0 var(--color-primary);
+}
+
+#fields-body tr.field-harvest-row:not(.field-split-row):not(.field-lease-row) {
+  box-shadow: inset 4px 0 0 var(--color-accent);
+}
+
+#fields-body tr.field-meadow-row:hover,
+#fields-body tr.field-harvest-row:hover {
+  background-color: var(--color-primary-soft);
+}
+
 .field-edit-tr.field-lease-row .field-card {
   border-right: 4px solid var(--color-accent);
 }

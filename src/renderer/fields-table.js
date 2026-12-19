@@ -1742,6 +1742,14 @@ function renderFieldsTable(fields) {
     const grassLimit = grasslandSeasonLimit(farm);
     // Few players find the field view: the first row points at it until it's opened once.
     const showOpenCallout = !isPastSeason && !fieldViewKnown() && !(typeof tut !== 'undefined' && tut.active);
+    // Row accents: meadows green, a crop in its harvest window and not cut yet amber.
+    const harvestCtx = !isPastSeason && farm ? seasonHarvestContext(farm, true) : null;
+    const rowAccent = field => {
+        if (!field.crop) return '';
+        if (isCutCrop(field.crop)) return ' field-meadow-row';
+        if (!harvestCtx || field.state !== 'Planted' || !fieldInHarvestWindow(field, harvestCtx.month)) return '';
+        return fieldHarvestState(field, harvestCtx.month, harvestCtx.saveById, harvestCtx.yearPassed) === 'harvested' ? '' : ' field-harvest-row';
+    };
     let openCalloutShown = false;
 
     if (fields && fields.length > 0) {
@@ -1853,7 +1861,7 @@ function renderFieldsTable(fields) {
             const calloutHere = showOpenCallout && !openCalloutShown;
             if (calloutHere) openCalloutShown = true;
             htmlString += `
-                <tr class="${isSplit ? 'field-split-row' : ''}${field.lease ? ' field-lease-row' : ''}">
+                <tr class="${isSplit ? 'field-split-row' : ''}${field.lease ? ' field-lease-row' : ''}${rowAccent(field)}">
                     <td class="field-number-cell"${numberCellTitle}>${isPastSeason
                         ? `<span class="field-number-chips">${numberChipsHtml}</span>${fieldName ? `<span class="field-name">${escapeHtml(fieldName)}</span>` : ''}`
                         : `<button type="button" class="field-open${calloutHere ? ' has-callout' : ''}" data-idx="${origIdx}" title="${t('fieldViewOpenHint')}"><span class="field-number-chips">${numberChipsHtml}<i class="fa-solid fa-up-right-from-square field-open-icon" aria-hidden="true"></i></span>${fieldName ? `<span class="field-name">${escapeHtml(fieldName)}</span>` : ''}</button>${calloutHere ? fieldOpenCalloutHtml() : ''}`}<span class="cell-sub field-area">${areaCell}</span>${leaseBadgeHtml(field, viewedSeason)}</td>

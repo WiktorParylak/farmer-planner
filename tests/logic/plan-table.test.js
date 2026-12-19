@@ -38,6 +38,28 @@ test('plan table: pH or lime level under the chips, rust when lime is due', asyn
     assert.ok(ph.some(el => el.textContent === t('fieldsLimeNone')), 'and one never limed');
 });
 
+test('plan table: meadows get a green accent, a crop ready to harvest an amber one', async () => {
+    const farm = await freshFarm();
+    const rowOf = number => planRows().find(r => r.querySelector('.field-number-chips').textContent.replace(/\s/g, '') === number);
+    assert.ok(rowOf('6').classList.contains('field-meadow-row'), 'field 6 is grass');
+    assert.ok(!document.querySelector('#fields-body tr.field-meadow-row .badge--to-plant'), 'no meadow is a field to sow');
+
+    // Field 2 given a crop harvested this month: ready once sown, not before.
+    const month = getFarmCurrentMonth(farm);
+    const fields = JSON.parse(JSON.stringify(farm.fields));
+    const f = fields.find(x => x.number === '2');
+    const pick = Object.keys(CROP_CALENDAR).filter(c => !isCutCrop(c)).flatMap(crop => ALL_MONTHS.map(sow => ({ crop, sow })))
+        .find(p => fieldInHarvestWindow({ crop: p.crop, sowingMonth: p.sow }, month));
+    assert.ok(pick, 'some crop is harvested in ' + month);
+    Object.assign(f, { crop: pick.crop, sowingMonth: pick.sow, state: 'Planted', catchCrop: '' });
+    renderFieldsTable(fields);
+    assert.ok(rowOf('2').classList.contains('field-harvest-row'));
+    f.state = 'To Plant';
+    renderFieldsTable(fields);
+    assert.ok(!rowOf('2').classList.contains('field-harvest-row'), 'not sown, nothing to harvest');
+    renderSeasonView();
+});
+
 test('plan table: the next job shows how much of the list is done, and a row opens its field', async () => {
     await freshFarm();
     const progress = document.querySelector('#fields-body .plan-next-cell .work-progress');
