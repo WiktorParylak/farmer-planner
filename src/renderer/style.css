@@ -11902,7 +11902,8 @@ button.field-open.has-callout .field-number-chip {
 
 /* Switching the fields view (switchFieldsView in fields-timeline.js) */
 .is-fields-switching #fields-table-wrap,
-.is-fields-switching #fields-timeline {
+.is-fields-switching #fields-timeline,
+.is-fields-switching #fields-map {
   view-transition-name: fields-view;
 }
 
@@ -11942,6 +11943,252 @@ button.field-open.has-callout .field-number-chip {
 
 .fields-timeline[hidden] {
   display: none;
+}
+
+/* The plan on the game map (field-map.js) */
+.fields-map {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  overflow: hidden;
+}
+
+.fields-map[hidden] {
+  display: none;
+}
+
+.fields-map-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+
+.fields-map-layers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.fields-map-layer {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--color-ink-soft);
+  font-family: var(--font-body);
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.fields-map-layer:hover {
+  color: var(--color-ink);
+  border-color: var(--color-primary);
+}
+
+.fields-map-layer[aria-pressed="true"] {
+  border-color: var(--color-primary);
+  background-color: var(--color-primary);
+  color: var(--color-surface-soft);
+}
+
+/* A Precision Farming layer this save has no data for: still opens, to say why. */
+.fields-map-layer.is-off:not([aria-pressed="true"]) {
+  border-style: dashed;
+  opacity: 0.7;
+}
+
+.fields-map-layer:focus-visible,
+.fields-map-zoom button:focus-visible,
+.fields-map-canvas:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+.fields-map-making {
+  color: var(--color-ink-soft);
+  font-size: var(--fs-sm);
+}
+
+.fields-map-stage {
+  position: relative;
+  flex: 1;
+  min-height: 380px;
+  border-radius: var(--radius-small);
+  background-color: var(--color-surface-alt);
+  overflow: hidden;
+}
+
+.fields-map-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+  touch-action: none;
+}
+
+.fields-map-canvas.is-clickable {
+  cursor: pointer;
+}
+
+.fields-map-canvas.is-dragging {
+  cursor: grabbing;
+}
+
+.fields-map-zoom {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 3px;
+  border-radius: var(--radius-small);
+  background-color: var(--color-surface-soft);
+  box-shadow: var(--shadow-hover);
+}
+
+.fields-map-zoom[hidden] {
+  display: none;
+}
+
+.fields-map-zoom button {
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--color-ink);
+  font-size: var(--fs-base);
+  cursor: pointer;
+}
+
+.fields-map-zoom button:hover {
+  background-color: var(--color-primary-soft);
+}
+
+.fields-map-status {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  color: var(--color-ink-soft);
+  font-size: var(--fs-md);
+  text-align: center;
+  text-wrap: balance;
+}
+
+.fields-map-status[hidden] {
+  display: none;
+}
+
+.fields-map-tip {
+  position: absolute;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-width: 280px;
+  padding: 7px 11px;
+  border-radius: var(--radius-small);
+  background-color: var(--color-ink);
+  color: var(--color-surface);
+  box-shadow: var(--shadow-card);
+  font-size: var(--fs-sm);
+  line-height: 1.4;
+  pointer-events: none;
+}
+
+.fields-map-tip[hidden] {
+  display: none;
+}
+
+.fields-map-tip .fill-icon {
+  width: 16px;
+  height: 16px;
+  margin-right: 4px;
+  vertical-align: -3px;
+}
+
+.fields-map-tip-faint {
+  opacity: 0.75;
+  font-size: var(--fs-xs);
+}
+
+.fields-map-legend {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: var(--fs-sm);
+  color: var(--color-ink-soft);
+}
+
+.fields-map-legend:empty {
+  display: none;
+}
+
+.fields-map-keys,
+.fields-map-notes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+}
+
+.fields-map-key,
+.fields-map-source {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.fields-map-key .fill-icon {
+  width: 18px;
+  height: 18px;
+}
+
+.fields-map-swatch {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 1px var(--color-border-strong);
+}
+
+.fields-map-swatch.is-faded {
+  background: var(--color-primary);
+  opacity: 0.4;
+}
+
+.fields-map-scale {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: 420px;
+}
+
+.fields-map-bar-gradient {
+  height: 12px;
+  border-radius: var(--radius-pill);
+  box-shadow: inset 0 0 0 1px var(--color-border);
+}
+
+.fields-map-scale-ends {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.fields-map-note {
+  margin: 0;
 }
 
 .timeline-scroll {

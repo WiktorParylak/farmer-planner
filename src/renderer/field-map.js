@@ -1,0 +1,709 @@
+// The plan on the game's map, the plan's third view next to the table and the
+// timeline: the map's PDA picture with the farm's fields on it, coloured by
+// the crop on them, the plan's next crop or who holds them, or pixel by pixel
+// by the save's Precision Farming layers (pH, lime, nitrogen, soil, yield).
+// The reading (field-map-core.js) runs in field-map-worker.js; the PDA picture
+// is made there once per map and kept in Documents\Farmer Planner\cache.
+// Wheel = zoom, drag = move, a click on a field of the plan opens it.
+
+const fieldMapCore = require('./field-map-core');
+const { locatorState: fieldMapLocatorState } = require('./mod-locator');
+const FIELD_MAP_CACHE_DIR = path.join(appDataDir, 'cache', 'map-overview');
+const FIELD_MAP_SOIL_IDS = ['loamySand', 'sandyLoam', 'loam', 'siltyClay'];
+const FIELD_MAP_LAYERS = [
+    { id: 'crop', icon: 'fa-seedling', label: 'fieldMapLayerCrop' },
+    { id: 'next', icon: 'fa-forward', label: 'fieldMapLayerNext' },
+    { id: 'owned', icon: 'fa-house-flag', label: 'fieldMapLayerOwned' },
+    { id: 'ph', icon: 'fa-vial', label: 'fieldMapLayerPh', raster: true },
+    { id: 'lime', icon: 'fa-mountain', label: 'fieldMapLayerLime', raster: true },
+    { id: 'nitrogen', icon: 'fa-leaf', label: 'fieldMapLayerNitrogen', raster: true },
+    { id: 'soil', icon: 'fa-layer-group', label: 'fieldMapLayerSoil', raster: true },
+    { id: 'yield', icon: 'fa-wheat-awn', label: 'fieldMapLayerYield', raster: true }
+];
+const FIELD_MAP_MAX_ZOOM = 32;
+
+const fmap = {
+    key: null,           // farm + save + the save's time: what `data` is
+    loadingKey: null,
+    data: null,          // readFieldMap's result (the test farm: its own)
+    img: null,           // the PDA picture (an <img> or a canvas)
+    picture: 'none',     // none | making | ready
+    grids: {},           // grid side -> field ids on it (idGridAt)
+    rasters: {},         // layer -> { canvas } in colour, cut to the farm's fields
+    stats: {},           // layer -> per field id
+    view: null,          // { cx, cz, zoom }: world centre, zoom 1 = the whole map
+    viewMap: null,       // the map the view is for
+    fields: [], farm: null, isPast: false, plan: {}, interestKey: '',
+    hover: null,         // { id, i, w } under the pointer
+    drag: null,
+    worker: null, calls: {}, callId: 0, idleTimer: null
+};
+
+function fieldMapLayer() {
+    const id = String(getSetting('fieldMapLayer') || 'crop');
+    return FIELD_MAP_LAYERS.some(l => l.id === id) ? id : 'crop';
+}
+
+// --- Worker ---------------------------------------------------------------------
+function fieldMapCall(op, args) {
+    if (!fmap.worker) {
+        const { fork } = require('child_process');
+        fmap.worker = fork(path.join(__dirname, 'field-map-worker.js'), [], {
+            execPath: process.execPath,
+            env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
+            serialization: 'advanced',
+            stdio: ['ignore', 'inherit', 'inherit', 'ipc']
+        });
+        fmap.worker.on('message', m => {
+            const done = fmap.calls[m.id];
+            if (done) { delete fmap.calls[m.id]; done(m); }
+        });
+        fmap.worker.on('exit', () => {
+            fmap.worker = null;
+            Object.keys(fmap.calls).forEach(k => { fmap.calls[k]({ ok: false, error: 'worker exited' }); delete fmap.calls[k]; });
+        });
+    }
+    clearTimeout(fmap.idleTimer);
+    return new Promise((resolve, reject) => {
+        const id = ++fmap.callId;
+        fmap.calls[id] = m => {
+            // Nothing to do for a minute: let the process go.
+            if (!Object.keys(fmap.calls).length) {
+                fmap.idleTimer = setTimeout(() => { if (fmap.worker && !Object.keys(fmap.calls).length) fmap.worker.kill(); }, 60000);
+            }
+            if (m.ok) resolve(m.result); else reject(new Error(m.error));
+        };
+        fmap.worker.send({ id, op, args });
+    });
+}
+
+// --- Data -------------------------------------------------------------------------
+function fieldMapKeyOf(farm) {
+    let time = 0;
+    try { time = fs.statSync(farm.saveGamePath).mtimeMs; } catch { /* no save */ }
+    return [farm.id, farm.saveGamePath, time, gameFarmIdOf(farm)].join('|');
+}
+
+function fieldMapEnsureData(farm) {
+    if (!farm) return;
+    if (farm.id === DEV_FARM_ID) {
+        if (fmap.key !== 'dev') fieldMapSetData('dev', buildDevFieldMap());
+        return;
+    }
+    if (!farm.saveGamePath) {
+        if (fmap.key !== 'nosave') fieldMapSetData('nosave', { ok: false, reason: 'nolink' });
+        return;
+    }
+    const key = fieldMapKeyOf(farm);
+    if (key === fmap.key || key === fmap.loadingKey) return;
+    fmap.loadingKey = key;
+    fieldMapCall('read', { save: farm.saveGamePath, farmId: gameFarmIdOf(farm), cacheDir: FIELD_MAP_CACHE_DIR, locator: fieldMapLocatorState() })
+        .then(res => res, err => ({ ok: false, reason: 'parse', error: String(err && err.message || err) }))
+        .then(res => {
+            if (fmap.loadingKey !== key) return;
+            fmap.loadingKey = null;
+            fieldMapSetData(key, res);
+            fieldMapRefresh();
+        });
+}
+
+function fieldMapSetData(key, data) {
+    const sameMap = data && data.ok && fmap.data && fmap.data.ok && fmap.data.modName === data.modName && fmap.data.mapSize === data.mapSize;
+    fmap.key = key;
+    fmap.data = data;
+    fmap.grids = {};
+    fmap.rasters = {};
+    fmap.stats = {};
+    fmap.hover = null;
+    if (!sameMap) { fmap.view = null; fmap.img = null; fmap.picture = 'none'; }
+    if (!data || !data.ok) return;
+    if (!data.info) data.info = fieldMapCore.fieldGridInfo(data.idGrid, data.mapSize);
+    if (data.overviewRgba) {
+        const { w, h, data: px } = data.overviewRgba;
+        const c = document.createElement('canvas');
+        c.width = w; c.height = h;
+        c.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(px), w, h), 0, 0);
+        fmap.img = c;
+        fmap.picture = 'ready';
+    } else if (data.overview && !(sameMap && fmap.picture !== 'none')) {
+        const ov = data.overview;
+        const load = png => {
+            if (!png || fmap.data !== data) { if (fmap.data === data) { fmap.picture = 'none'; fieldMapRefresh(); } return; }
+            const img = new Image();
+            img.onload = () => { if (fmap.data !== data) return; fmap.img = img; fmap.picture = 'ready'; fieldMapRefresh(); };
+            img.onerror = () => { if (fmap.data === data) { fmap.picture = 'none'; fieldMapRefresh(); } };
+            img.src = require('url').pathToFileURL(png).href + '?v=' + encodeURIComponent(ov.job.stamp);
+        };
+        fmap.picture = 'making';
+        if (ov.ready) load(ov.png);
+        else fieldMapCall('overview', { job: ov.job }).then(r => load(r && r.png), () => load(null));
+    }
+}
+
+// The plan's entries on each game field id (a field "3-4" on 3 and 4).
+function fieldMapPlanOf(fields) {
+    const byId = {};
+    (fields || []).forEach((field, idx) => {
+        String(field.number || '').split(/[^0-9]+/).filter(Boolean).map(s => String(parseInt(s, 10))).forEach(id => {
+            (byId[id] = byId[id] || []).push({ field, idx });
+        });
+    });
+    return byId;
+}
+
+// The fields the PF layers are shown on: the plan's and the farm's own land.
+function fieldMapInterest() {
+    const ids = new Set(Object.keys(fmap.plan));
+    ((fmap.data && fmap.data.owned) || []).forEach(id => ids.add(String(id)));
+    return ids;
+}
+
+// Field ids on a side² grid (cached).
+function fieldMapGrid(side) {
+    if (!fmap.grids[side]) fmap.grids[side] = fieldMapCore.idGridAt(fmap.data, side);
+    return fmap.grids[side];
+}
+
+function fieldMapBaseLayer(kind) {
+    const L = (fmap.data && fmap.data.layers) || {};
+    return kind === 'lime' ? L.ph : L[kind];
+}
+
+function fieldMapRaster(kind) {
+    if (fmap.rasters[kind] !== undefined) return fmap.rasters[kind];
+    const base = fieldMapBaseLayer(kind);
+    let out = null;
+    if (base) {
+        const grid = fieldMapGrid(base.w), interest = fieldMapInterest();
+        const mask = new Uint8Array(grid.length);
+        for (let i = 0; i < grid.length; i++) mask[i] = grid[i] && (!interest.size || interest.has(String(grid[i]))) ? 1 : 0;
+        const rgba = fieldMapCore.buildLayerRgba(kind, fmap.data, mask);
+        if (rgba) {
+            const c = document.createElement('canvas');
+            c.width = rgba.w; c.height = rgba.h;
+            c.getContext('2d').putImageData(new ImageData(rgba.data, rgba.w, rgba.h), 0, 0);
+            out = { canvas: c };
+        }
+    }
+    fmap.rasters[kind] = out;
+    return out;
+}
+
+function fieldMapStats(kind) {
+    if (!fmap.stats[kind]) {
+        const base = fieldMapBaseLayer(kind);
+        fmap.stats[kind] = base ? fieldMapCore.fieldLayerStats(kind, fmap.data, fieldMapGrid(base.w)) : {};
+    }
+    return fmap.stats[kind];
+}
+
+// --- Colours of the field layers --------------------------------------------------------
+function fieldMapCropOf(id, layer) {
+    const entries = fmap.plan[id];
+    if (!entries) return '';
+    const e = entries[0];
+    if (layer === 'crop') return e.field.crop || '';
+    if (fmap.isPast || !fmap.farm) return '';
+    const step = (typeof rotationPlanSteps === 'function' ? rotationPlanSteps(fmap.farm, e.field, 1) : [])[0];
+    return step && step.crops && step.crops[0] ? step.crops[0] : '';
+}
+
+// 'owned' | 'leased' | 'plan' | '' for the ownership layer.
+function fieldMapHoldOf(id) {
+    const entries = fmap.plan[id];
+    if (entries && entries.some(e => e.field.lease)) return 'leased';
+    if (((fmap.data && fmap.data.owned) || []).map(String).includes(String(id))) return 'owned';
+    return entries ? 'plan' : '';
+}
+
+function fieldMapCss(name, fallback) {
+    const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+    return v || fallback;
+}
+
+// Colours that stand out on the map's greens.
+function fieldMapHoldColor(hold) {
+    return { owned: fieldMapCss('--color-sky', '#3E7089'), leased: fieldMapCss('--color-accent', '#C97A2B'), plan: fieldMapCss('--color-rust', '#A6452B') }[hold] || '';
+}
+
+// --- Drawing ------------------------------------------------------------------------
+function fieldMapCanvas() { return document.querySelector('#fields-map .fields-map-canvas'); }
+
+function fieldMapSize() {
+    const c = fieldMapCanvas();
+    return c ? { w: c.clientWidth, h: c.clientHeight } : { w: 0, h: 0 };
+}
+
+// The farm's own fields: the plan's, else the land the save says is yours.
+function fieldMapOwnIds() {
+    const ids = new Set(Object.keys(fmap.plan));
+    if (!ids.size) ((fmap.data && fmap.data.owned) || []).forEach(id => ids.add(String(id)));
+    return ids;
+}
+
+// The view on the farm's main group of fields: the spot with the most field
+// area within a sixth of the map, and the fields around it (the whole map
+// when the farm has none on it). Fields far off stay a zoom-out away.
+function fieldMapFitView() {
+    const d = fmap.data;
+    if (!d || !d.ok) return;
+    const ids = fieldMapOwnIds();
+    const own = [...ids].map(id => d.info[id]).filter(Boolean)
+        .map(i => ({ ...i, x: (i.x0 + i.x1) / 2, z: (i.z0 + i.z1) / 2 }));
+    if (!own.length) { fmap.view = { cx: 0, cz: 0, zoom: 1 }; return; }
+    const radius = d.mapSize / 6;
+    const near = (a, b) => Math.hypot(a.x - b.x, a.z - b.z) <= radius;
+    let best = null, bestArea = -1;
+    own.forEach(a => {
+        const sum = own.filter(b => near(a, b)).reduce((s, b) => s + b.area, 0);
+        if (sum > bestArea) { bestArea = sum; best = a; }
+    });
+    let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
+    own.filter(b => near(best, b)).forEach(b => {
+        x0 = Math.min(x0, b.x0); x1 = Math.max(x1, b.x1); z0 = Math.min(z0, b.z0); z1 = Math.max(z1, b.z1);
+    });
+    // Zoom 1 = the map across the canvas's shorter side; the fields with a margin.
+    const { w, h } = fieldMapSize(), cw = w || 800, ch = h || 600;
+    const scale = Math.min(cw / Math.max(1, x1 - x0), ch / Math.max(1, z1 - z0)) / 1.15;
+    const zoom = scale / (Math.min(cw, ch) / d.mapSize);
+    fmap.view = { cx: (x0 + x1) / 2, cz: (z0 + z1) / 2, zoom: Math.max(1, Math.min(FIELD_MAP_MAX_ZOOM, zoom)) };
+}
+
+function fieldMapScale() {
+    const { w, h } = fieldMapSize();
+    return Math.min(w, h) / fmap.data.mapSize * fmap.view.zoom;
+}
+
+function fieldMapToScreen(wx, wz) {
+    const { w, h } = fieldMapSize(), s = fieldMapScale(), v = fmap.view;
+    return [(wx - v.cx) * s + w / 2, (wz - v.cz) * s + h / 2];
+}
+
+function fieldMapToWorld(px, py) {
+    const { w, h } = fieldMapSize(), s = fieldMapScale(), v = fmap.view;
+    return [(px - w / 2) / s + v.cx, (py - h / 2) / s + v.cz];
+}
+
+function fieldMapDraw() {
+    const c = fieldMapCanvas();
+    const box = document.getElementById('fields-map');
+    if (!c || !box || box.hidden) return;
+    const { w, h } = fieldMapSize();
+    if (!w || !h) return;
+    const dpr = window.devicePixelRatio || 1;
+    if (c.width !== Math.round(w * dpr) || c.height !== Math.round(h * dpr)) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); }
+    const ctx = c.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    const d = fmap.data;
+    if (!d || !d.ok) return;
+    if (!fmap.view) fieldMapFitView();
+    const M = d.mapSize, s = fieldMapScale();
+    const [ox, oy] = fieldMapToScreen(-M / 2, -M / 2);
+    const layer = fieldMapLayer(), def = FIELD_MAP_LAYERS.find(l => l.id === layer);
+
+    if (fmap.img) {
+        ctx.imageSmoothingEnabled = true;
+        ctx.drawImage(fmap.img, ox, oy, M * s, M * s);
+    } else {
+        ctx.fillStyle = fieldMapCss('--color-surface-alt', '#E6DAB4');
+        ctx.fillRect(ox, oy, M * s, M * s);
+    }
+    // A shade over the picture so the colours read, darker off the farm's fields.
+    const ownIds = fieldMapOwnIds();
+    // A field's edges and holes as one path (filled even-odd).
+    const tracePolys = list => list.forEach(f => f.rings.forEach(r => {
+        r.forEach(([x, z], i) => { const [px, py] = fieldMapToScreen(x, z); if (i) ctx.lineTo(px, py); else ctx.moveTo(px, py); });
+        ctx.closePath();
+    }));
+    ctx.fillStyle = def.raster ? 'rgba(12, 18, 14, 0.3)' : 'rgba(12, 18, 14, 0.12)';
+    ctx.fillRect(ox, oy, M * s, M * s);
+    if (ownIds.size) {
+        ctx.beginPath();
+        ctx.rect(ox, oy, M * s, M * s);
+        tracePolys(d.fields.filter(f => ownIds.has(String(f.id))));
+        ctx.fillStyle = 'rgba(12, 18, 14, 0.38)';
+        ctx.fill('evenodd');
+    }
+
+    if (def.raster) {
+        const r = fieldMapRaster(layer);
+        if (r) {
+            ctx.imageSmoothingEnabled = false;
+            ctx.drawImage(r.canvas, ox, oy, M * s, M * s);
+        }
+    }
+
+    const searching = typeof fieldSearchQuery === 'function' && !!fieldSearchQuery();
+    const matches = id => !searching || (fmap.plan[id] || []).some(e => fieldMatchesSearch(e.field, fmap.farm));
+    const tracePath = f => { ctx.beginPath(); tracePolys([f]); };
+    // Fields: the vector layers fill the plan's, every field gets its outline,
+    // the farm's own on top in white.
+    const fieldsInOrder = [...d.fields].sort((a, b) => (ownIds.has(String(a.id)) ? 1 : 0) - (ownIds.has(String(b.id)) ? 1 : 0));
+    fieldsInOrder.forEach(f => {
+        const id = String(f.id), inPlan = !!fmap.plan[id], own = ownIds.has(id);
+        tracePath(f);
+        if (!def.raster && matches(id)) {
+            const color = layer === 'owned' ? fieldMapHoldColor(fieldMapHoldOf(id)) : (inPlan ? rotationCropColor(fieldMapCropOf(id, layer)) : '');
+            if (color && color !== 'transparent') {
+                ctx.globalAlpha = 0.62;
+                ctx.fillStyle = color;
+                ctx.fill('evenodd');
+                ctx.globalAlpha = 1;
+            }
+        }
+        if (own && matches(id)) {
+            // A dark edge under the white line keeps it visible on light ground.
+            ctx.lineWidth = 4;
+            ctx.strokeStyle = 'rgba(12, 18, 14, 0.55)';
+            ctx.stroke();
+            ctx.lineWidth = 2;
+            ctx.strokeStyle = '#ffffff';
+        } else {
+            ctx.lineWidth = 1;
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
+        }
+        ctx.stroke();
+    });
+    if (fmap.hover) {
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = fieldMapCss('--color-accent', '#C97A2B');
+        d.fields.filter(f => String(f.id) === fmap.hover.id).forEach(f => { tracePath(f); ctx.stroke(); });
+    }
+
+    // Numbers of the farm's fields at the spot deepest inside each, smaller
+    // when the field is narrow on screen; the biggest fields first, and a number
+    // that would cover one already drawn is left out (zoom in to see it).
+    const font = fieldMapCss('--font-body', 'sans-serif');
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const placed = [];
+    [...ownIds].filter(id => d.info[id] && matches(id)).map(id => [id, d.info[id]])
+        .sort((a, b) => b[1].area - a[1].area).forEach(([id, b]) => {
+        const small = b.r * 2 * s < 30;
+        const size = small ? 10 : 12, hgt = small ? 15 : 18;
+        ctx.font = `700 ${size}px ${font}`;
+        const [px, py] = fieldMapToScreen(b.x, b.z);
+        const tw = ctx.measureText(id).width + (small ? 7 : 10);
+        const box = { x: px - tw / 2, y: py - hgt / 2, w: tw, h: hgt };
+        if (placed.some(o => box.x < o.x + o.w + 2 && o.x < box.x + box.w + 2 && box.y < o.y + o.h + 2 && o.y < box.y + box.h + 2)) return;
+        placed.push(box);
+        ctx.fillStyle = 'rgba(28, 42, 32, 0.85)';
+        ctx.beginPath();
+        if (ctx.roundRect) ctx.roundRect(box.x, box.y, box.w, box.h, hgt / 2); else ctx.rect(box.x, box.y, box.w, box.h);
+        ctx.fill();
+        ctx.fillStyle = '#F8F3E4';
+        ctx.fillText(id, px, py + 0.5);
+    });
+}
+
+// --- Text ---------------------------------------------------------------------------
+function fieldMapFmt(v, digits) {
+    return Number(v).toLocaleString(FIN_LOCALE(), { minimumFractionDigits: digits, maximumFractionDigits: digits });
+}
+
+function fieldMapValueText(kind, v) {
+    if (v == null) return t('fieldMapNoData');
+    if (kind === 'ph') return `pH ${fieldMapFmt(v, 2)}`;
+    if (kind === 'nitrogen') return `${fieldMapFmt(v, 0)} kg N/ha`;
+    if (kind === 'yield') return `${fieldMapFmt(v, 1)} %`;
+    if (kind === 'lime') return v <= 0 ? t('fieldMapLimeOk') : t('fieldMapLimeShort').replace('{v}', fieldMapFmt(v, 2));
+    if (kind === 'soil') return soilLabel(FIELD_MAP_SOIL_IDS[v & 3]);
+    return String(v);
+}
+
+function fieldMapEmptyText(d) {
+    const reason = d && d.reason;
+    if (reason === 'nolink') return t('fieldMapNoSave');
+    if (reason === 'dlcmap') return t('fieldMapDlc');
+    if (reason === 'nomod') return t('fieldMapNoMod').replace('{mod}', d.modName || '');
+    if (reason === 'noinstall' || reason === 'nomap') return t('fieldMapNoInstall');
+    if (reason === 'nofields') return t('fieldMapNoFields');
+    return t('fieldMapFailed');
+}
+
+function fieldMapStatusText() {
+    if (fmap.loadingKey && (!fmap.data || !fmap.data.ok)) return t('fieldMapLoading');
+    if (fmap.data && !fmap.data.ok) return fieldMapEmptyText(fmap.data);
+    return '';
+}
+
+// Below the map: what the colours mean.
+function fieldMapLegendHtml() {
+    const d = fmap.data;
+    if (!d || !d.ok) return '';
+    const layer = fieldMapLayer();
+    const swatch = (color, label) => `<span class="fields-map-key"><span class="fields-map-swatch" style="background:${escapeHtml(color)}"></span>${label}</span>`;
+    if (layer === 'crop' || layer === 'next') {
+        const crops = [...new Set(Object.keys(fmap.plan).map(id => fieldMapCropOf(id, layer)).filter(Boolean))]
+            .sort((a, b) => translateCropName(a).localeCompare(translateCropName(b)));
+        if (!crops.length) return `<p class="fields-map-note">${escapeHtml(t(layer === 'next' && fmap.isPast ? 'fieldMapNextPast' : 'fieldMapNoCrops'))}</p>`;
+        return `<div class="fields-map-keys">${crops.map(c => swatch(rotationCropColor(c), `${fillIconHtml(c, 'fields-map-key-icon')}${escapeHtml(translateCropName(c))}`)).join('')}</div>`;
+    }
+    if (layer === 'owned') {
+        return `<div class="fields-map-keys">${['owned', 'leased', 'plan'].map(k => swatch(fieldMapHoldColor(k), escapeHtml(t('fieldMapHold_' + k)))).join('')}</div>`;
+    }
+    const base = fieldMapBaseLayer(layer);
+    if (!base) return `<p class="fields-map-note">${escapeHtml(t(layer === 'yield' ? 'fieldMapNoYield' : 'fieldMapNoPf'))}</p>`;
+    const source = `<span class="fields-map-source"><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i> ${escapeHtml(t('fieldMapFromSave'))}</span>`;
+    const faded = layer === 'ph' || layer === 'lime' || layer === 'nitrogen'
+        ? `<span class="fields-map-source"><span class="fields-map-swatch is-faded" aria-hidden="true"></span>${escapeHtml(t('fieldMapUnsampled'))}</span>` : '';
+    if (layer === 'soil') {
+        const keys = fieldMapCore.FIELD_MAP_SOIL_COLORS.map((c, i) => swatch(c, escapeHtml(soilLabel(FIELD_MAP_SOIL_IDS[i])))).join('');
+        return `<div class="fields-map-keys">${keys}</div><div class="fields-map-notes">${source}</div>`;
+    }
+    // A colour bar from the game's own scale, with its ends and middle.
+    const r = fieldMapCore.FIELD_MAP_RASTERS[layer];
+    const lut = fieldMapCore.scaleLut(d.scales[layer]);
+    const states = layer === 'lime' ? [0, 1, 2, 3, 4, 5, 6, 7] : layer === 'nitrogen' ? [1, 9, 17, 25, 33, 41, 45] : [1, 5, 9, 13, 17, 21, 25, 29, 31];
+    const grad = states.map(v => `rgb(${lut[v].join(',')})`).join(', ');
+    const mid = (r.min + r.max) / 2;
+    const ends = [r.min, mid, r.max].map(v => `<span>${escapeHtml(layer === 'lime' ? (v ? `−${fieldMapFmt(v, 2)}` : t('fieldMapLimeOk')) : fieldMapValueText(layer, v))}</span>`).join('');
+    return `<div class="fields-map-scale"><span class="fields-map-bar-gradient" style="background:linear-gradient(90deg, ${grad})"></span><span class="fields-map-scale-ends">${ends}</span></div>`
+        + `<div class="fields-map-notes">${source}${faded}</div>`;
+}
+
+function fieldMapTipHtml(hit) {
+    const id = hit.id, entries = fmap.plan[id] || [];
+    const layer = fieldMapLayer(), def = FIELD_MAP_LAYERS.find(l => l.id === layer);
+    const name = entries.length ? fieldNameOf(fmap.farm, String(entries[0].field.number || '').trim()) : '';
+    let html = `<strong>${escapeHtml(t('fieldMapField').replace('{n}', id))}${name ? ' · ' + escapeHtml(name) : ''}</strong>`;
+    if (!entries.length) html += `<span>${escapeHtml(t(fieldMapHoldOf(id) === 'owned' ? 'fieldMapOwnedNotPlanned' : 'fieldMapNotInPlan'))}</span>`;
+    else {
+        const crops = [...new Set(entries.map(e => e.field.crop).filter(Boolean))];
+        if (layer === 'next') {
+            const next = fieldMapCropOf(id, 'next');
+            html += `<span>${next ? `${fillIconHtml(next, 'fields-map-key-icon')}${escapeHtml(t('fieldMapNextIs').replace('{c}', translateCropName(next)))}` : escapeHtml(t('fieldMapNoNext'))}</span>`;
+        } else {
+            html += `<span>${crops.length ? crops.map(c => `${fillIconHtml(c, 'fields-map-key-icon')}${escapeHtml(translateCropName(c))}`).join(', ') : escapeHtml(t('fieldMapNoCrop'))}</span>`;
+        }
+    }
+    if (layer === 'owned') html += `<span>${escapeHtml(t('fieldMapHold_' + (fieldMapHoldOf(id) || 'none')))}</span>`;
+    if (def.raster && fieldMapBaseLayer(layer)) {
+        const base = fieldMapBaseLayer(layer);
+        const here = fieldMapCore.layerValueAt(layer, fmap.data, hit.cell(base.w));
+        const st = fieldMapStats(layer)[id];
+        html += `<span>${escapeHtml(t('fieldMapHere'))}: ${escapeHtml(fieldMapValueText(layer, layer === 'soil' ? base.data[hit.cell(base.w)] : here))}</span>`;
+        if (st) {
+            let avg;
+            if (layer === 'soil') {
+                const mix = {};
+                st.shares.forEach((p, i) => { if (p > 0) mix[FIELD_MAP_SOIL_IDS[i]] = p * 100; });
+                avg = soilMixLabel(mix);
+            } else avg = fieldMapValueText(layer, st.avg);
+            html += `<span>${escapeHtml(t('fieldMapFieldAvg'))}: ${escapeHtml(avg)}</span>`;
+            if (layer !== 'yield' && st.sampled < 0.999) html += `<span class="fields-map-tip-faint">${escapeHtml(t('fieldMapSampledShare').replace('{p}', Math.round(st.sampled * 100)))}</span>`;
+        }
+    }
+    if (entries.length && !fmap.isPast) html += `<span class="fields-map-tip-faint">${escapeHtml(t('fieldMapClickToOpen'))}</span>`;
+    return html;
+}
+
+// --- View -----------------------------------------------------------------------------
+function fieldMapStageHtml() {
+    return `<div class="fields-map-bar"></div>
+        <div class="fields-map-stage">
+            <canvas class="fields-map-canvas" tabindex="0"></canvas>
+            <div class="fields-map-zoom" role="group">
+                <button type="button" data-zoom="in" aria-label="${escapeHtml(t('fieldMapZoomIn'))}"><i class="fa-solid fa-magnifying-glass-plus" aria-hidden="true"></i></button>
+                <button type="button" data-zoom="out" aria-label="${escapeHtml(t('fieldMapZoomOut'))}"><i class="fa-solid fa-magnifying-glass-minus" aria-hidden="true"></i></button>
+                <button type="button" data-zoom="fit" aria-label="${escapeHtml(t('fieldMapFit'))}"><i class="fa-solid fa-expand" aria-hidden="true"></i></button>
+            </div>
+            <div class="fields-map-status" role="status" hidden></div>
+            <div class="fields-map-tip" hidden></div>
+        </div>
+        <div class="fields-map-legend"></div>`;
+}
+
+function fieldMapBarHtml() {
+    const d = fmap.data, layer = fieldMapLayer();
+    const chips = FIELD_MAP_LAYERS.map(l => {
+        const off = l.raster && !(d && d.ok && fieldMapBaseLayer(l.id));
+        return `<button type="button" class="fields-map-layer${off ? ' is-off' : ''}" data-layer="${l.id}" aria-pressed="${l.id === layer}"><i class="fa-solid ${l.icon}" aria-hidden="true"></i>${escapeHtml(t(l.label))}</button>`;
+    }).join('');
+    const picture = fmap.picture === 'making' ? `<span class="fields-map-making"><i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i> ${escapeHtml(t('fieldMapPicture'))}</span>` : '';
+    return `<div class="fields-map-layers" role="group" aria-label="${escapeHtml(t('fieldMapLayersLabel'))}">${chips}</div>${picture}`;
+}
+
+// Everything but the canvas, then the canvas.
+function fieldMapRefresh() {
+    const box = document.getElementById('fields-map');
+    if (!box || box.hidden || !box.firstElementChild) return;
+    box.querySelector('.fields-map-bar').innerHTML = fieldMapBarHtml();
+    box.querySelector('.fields-map-legend').innerHTML = fieldMapLegendHtml();
+    const status = box.querySelector('.fields-map-status'), text = fieldMapStatusText();
+    status.hidden = !text;
+    status.textContent = text;
+    const canvas = box.querySelector('.fields-map-canvas');
+    canvas.setAttribute('aria-label', t('fieldMapCanvasLabel'));
+    // The tooltip follows the pointer: with it elsewhere, it goes; under it, it's redone.
+    const tip = box.querySelector('.fields-map-tip');
+    if (!canvas.matches(':hover') || !fmap.hover || !(fmap.data && fmap.data.ok)) { fmap.hover = null; tip.hidden = true; }
+    else if (!tip.hidden) tip.innerHTML = fieldMapTipHtml(fmap.hover);
+    const zoom = { in: 'fieldMapZoomIn', out: 'fieldMapZoomOut', fit: 'fieldMapFit' };
+    box.querySelectorAll('.fields-map-zoom button').forEach(b => {
+        b.title = t(zoom[b.dataset.zoom]);
+        b.setAttribute('aria-label', t(zoom[b.dataset.zoom]));
+    });
+    box.querySelector('.fields-map-zoom').hidden = !(fmap.data && fmap.data.ok);
+    fieldMapDraw();
+}
+
+// From renderFieldsTable, like the timeline: `fields` are the viewed season's.
+function renderFieldsMap(fields) {
+    const box = document.getElementById('fields-map');
+    if (!box || fieldsViewShown() !== 'map') return;
+    if (!box.firstElementChild) {
+        box.innerHTML = fieldMapStageHtml();
+        fieldMapWire(box);
+    }
+    const farm = getCurrentFarm();
+    fmap.farm = farm;
+    fmap.fields = fields || [];
+    fmap.isPast = !!farm && viewedSeason < (farm.currentSeason || 1);
+    fmap.plan = fieldMapPlanOf(fmap.fields);
+    const interestKey = [...fieldMapInterest()].sort().join(',');
+    if (interestKey !== fmap.interestKey) { fmap.interestKey = interestKey; fmap.rasters = {}; }
+    fieldMapEnsureData(farm);
+    fieldMapRefresh();
+}
+
+// --- Pointer and keys -------------------------------------------------------------------
+function fieldMapHitAt(px, py) {
+    const d = fmap.data;
+    if (!d || !d.ok || !fmap.view) return null;
+    const [wx, wz] = fieldMapToWorld(px, py), M = d.mapSize;
+    const u = (wx + M / 2) / M, v = (wz + M / 2) / M;
+    if (u < 0 || v < 0 || u >= 1 || v >= 1) return null;
+    const { side, data } = d.idGrid;
+    const id = data[Math.floor(v * side) * side + Math.floor(u * side)];
+    if (!id) return null;
+    return { id: String(id), cell: w => Math.floor(v * w) * w + Math.floor(u * w) };
+}
+
+function fieldMapZoomAt(px, py, factor) {
+    if (!fmap.view) return;
+    const [wx, wz] = fieldMapToWorld(px, py);
+    fmap.view.zoom = Math.max(1, Math.min(FIELD_MAP_MAX_ZOOM, fmap.view.zoom * factor));
+    const { w, h } = fieldMapSize(), s = fieldMapScale();
+    fmap.view.cx = wx - (px - w / 2) / s;
+    fmap.view.cz = wz - (py - h / 2) / s;
+    fieldMapClampView();
+    fieldMapDraw();
+}
+
+// Keeps some of the map on screen.
+function fieldMapClampView() {
+    const half = fmap.data.mapSize / 2;
+    fmap.view.cx = Math.max(-half, Math.min(half, fmap.view.cx));
+    fmap.view.cz = Math.max(-half, Math.min(half, fmap.view.cz));
+}
+
+function fieldMapShowTip(hit, px, py) {
+    const tip = document.querySelector('#fields-map .fields-map-tip');
+    if (!tip) return;
+    if (!hit) { tip.hidden = true; return; }
+    tip.innerHTML = fieldMapTipHtml(hit);
+    tip.hidden = false;
+    const { w, h } = fieldMapSize();
+    const tw = tip.offsetWidth, th = tip.offsetHeight;
+    tip.style.left = `${Math.max(6, Math.min(w - tw - 6, px + 14))}px`;
+    tip.style.top = `${py + 14 + th > h ? Math.max(6, py - th - 10) : py + 14}px`;
+}
+
+function fieldMapOpen(id) {
+    const entries = fmap.plan[id];
+    if (!entries || fmap.isPast) return;
+    openFieldModal(entries[0].idx);
+}
+
+function fieldMapWire(box) {
+    const canvas = box.querySelector('.fields-map-canvas');
+    const local = e => { const r = canvas.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+    canvas.addEventListener('wheel', e => {
+        if (!e.deltaY) return;
+        e.preventDefault();
+        const [px, py] = local(e);
+        fieldMapZoomAt(px, py, e.deltaY < 0 ? 1.25 : 0.8);
+    }, { passive: false });
+    canvas.addEventListener('pointerdown', e => {
+        if (e.button !== 0 && e.button !== 1) return;
+        const [px, py] = local(e);
+        fmap.drag = { x: px, y: py, moved: false, view: fmap.view ? { ...fmap.view } : null };
+        try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* a pointer the browser doesn't track */ }
+    });
+    canvas.addEventListener('pointermove', e => {
+        const [px, py] = local(e);
+        const drag = fmap.drag;
+        if (drag && drag.view) {
+            if (!drag.moved && Math.hypot(px - drag.x, py - drag.y) > 4) { drag.moved = true; canvas.classList.add('is-dragging'); fieldMapShowTip(null); }
+            if (drag.moved) {
+                const s = fieldMapScale();
+                fmap.view.cx = drag.view.cx - (px - drag.x) / s;
+                fmap.view.cz = drag.view.cz - (py - drag.y) / s;
+                fieldMapClampView();
+                fieldMapDraw();
+                return;
+            }
+        }
+        const hit = fieldMapHitAt(px, py);
+        const changed = (hit && hit.id) !== (fmap.hover && fmap.hover.id);
+        fmap.hover = hit;
+        canvas.classList.toggle('is-clickable', !!(hit && fmap.plan[hit.id] && !fmap.isPast));
+        fieldMapShowTip(hit, px, py);
+        if (changed) fieldMapDraw();
+    });
+    canvas.addEventListener('pointerup', e => {
+        const drag = fmap.drag;
+        fmap.drag = null;
+        canvas.classList.remove('is-dragging');
+        if (!drag || drag.moved || e.button !== 0) return;
+        const hit = fieldMapHitAt(...local(e));
+        if (hit) fieldMapOpen(hit.id);
+    });
+    canvas.addEventListener('pointerleave', () => {
+        if (fmap.drag) return;
+        fmap.hover = null;
+        fieldMapShowTip(null);
+        fieldMapDraw();
+    });
+    canvas.addEventListener('keydown', e => {
+        if (!fmap.view) return;
+        const { w, h } = fieldMapSize(), step = 60 / fieldMapScale();
+        const moves = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] };
+        if (moves[e.key]) {
+            fmap.view.cx += moves[e.key][0];
+            fmap.view.cz += moves[e.key][1];
+            fieldMapClampView();
+            fieldMapDraw();
+        } else if (e.key === '+' || e.key === '=') fieldMapZoomAt(w / 2, h / 2, 1.25);
+        else if (e.key === '-') fieldMapZoomAt(w / 2, h / 2, 0.8);
+        else if (e.key === '0') { fieldMapFitView(); fieldMapDraw(); }
+        else return;
+        e.preventDefault();
+    });
+    box.addEventListener('click', e => {
+        const chip = e.target.closest('.fields-map-layer');
+        if (chip) {
+            if (chip.dataset.layer === fieldMapLayer()) return;
+            try { setSetting('fieldMapLayer', chip.dataset.layer); } catch (err) { /* ignore */ }
+            fmap.hover = null;
+            fieldMapShowTip(null);
+            fieldMapRefresh();
+            return;
+        }
+        const zoom = e.target.closest('.fields-map-zoom button');
+        if (!zoom || !fmap.view) return;
+        const { w, h } = fieldMapSize();
+        if (zoom.dataset.zoom === 'fit') { fieldMapFitView(); fieldMapDraw(); }
+        else fieldMapZoomAt(w / 2, h / 2, zoom.dataset.zoom === 'in' ? 1.5 : 1 / 1.5);
+    });
+    if (typeof ResizeObserver === 'function') new ResizeObserver(() => fieldMapDraw()).observe(box.querySelector('.fields-map-stage'));
+}
+
+// --- The test farm's map ---------------------------------------------------------------
+// The test farm has no save: a small map of its own (dev-farm.js) stands in.
+function buildDevFieldMap() {
+    const sample = require('./dev-farm').devFieldMap();
+    return { ...sample, scales: fieldMapCore.parsePfScales('') };
+}

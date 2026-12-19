@@ -8231,6 +8231,12 @@ const WHATS_NEW_SHOW = [
         showPlannerView('plan');
         renderSeasonView();
     } },
+    { title: /^(Plan on the map|Plan na mapie)$/, go: () => {
+        fieldsViewMode = 'map';
+        setSetting('fieldsView', 'map');
+        showPlannerView('plan');
+        renderSeasonView();
+    } },
     { title: /^(Multiplayer through rooms|Or through a shared folder|Rented server over FTP|Taking turns|Gra wieloosobowa przez pokoje|Albo przez wspólny folder|Wynajęty serwer przez FTP|Gra na zmianę)$/, go: () => {
         settingsBtn.click();
         showSettingsTab('multiplayer');

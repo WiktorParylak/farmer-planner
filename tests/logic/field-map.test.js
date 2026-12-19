@@ -1,0 +1,234 @@
+// The plan on the game map: the map mod's picture and field outlines, the
+// save's Precision Farming layers, and the view (layers, legend, a click opens
+// the field).
+const fmT = require('./field-map-core');
+
+// GRLE as the game writes it: a byte, a repeat starts a run (0xFF bytes + one).
+function fmGrle(side, data) {
+    const out = Buffer.alloc(21).fill(0);
+    out.writeUInt16LE(side / 256, 6);
+    out.writeUInt16LE(side / 256, 10);
+    const bytes = [];
+    for (let i = 0; i < data.length;) {
+        let j = i + 1;
+        while (j < data.length && data[j] === data[i]) j++;
+        bytes.push(data[i]);
+        if (j - i >= 2) {
+            bytes.push(data[i]);
+            let c = j - i - 2;
+            while (c >= 255) { bytes.push(255); c -= 255; }
+            bytes.push(c);
+        }
+        i = j;
+    }
+    return Buffer.concat([out, Buffer.from(bytes)]);
+}
+
+// 8×8 32-bit DDS, all one colour.
+function fmDds(rgb) {
+    const b = Buffer.alloc(128 + 8 * 8 * 4);
+    b.write('DDS ', 0, 'latin1');
+    b.writeUInt32LE(124, 4); b.writeUInt32LE(8, 12); b.writeUInt32LE(8, 16);
+    b.writeUInt32LE(0x41, 80); b.writeUInt32LE(32, 88);
+    b.writeUInt32LE(0x00ff0000, 92); b.writeUInt32LE(0x0000ff00, 96); b.writeUInt32LE(0x000000ff, 100); b.writeUInt32LE(0xff000000, 104);
+    for (let i = 0; i < 64; i++) { b[128 + i * 4] = rgb[2]; b[129 + i * 4] = rgb[1]; b[130 + i * 4] = rgb[0]; b[131 + i * 4] = 255; }
+    return b;
+}
+
+// A 512 m map mod with two fields: 1 top left on farmland 1 (owned), 2 bottom
+// right on farmland 2. PF: field 1 loam, sampled, pH 6.0, harvested at 100 %;
+// field 2 loamy sand, not sampled, pH 5.5, no yield.
+function fmMapSave(mapId = 'FS25_TestMap.TestMap') {
+    const tmp = fs.mkdtempSync(path.join(require('os').tmpdir(), 'fp-fieldmap-'));
+    const game = path.join(tmp, 'FarmingSimulator2025'), map = path.join(game, 'mods', 'FS25_TestMap');
+    const put = (rel, data) => { fs.mkdirSync(path.dirname(path.join(map, rel)), { recursive: true }); fs.writeFileSync(path.join(map, rel), data); };
+    put('modDesc.xml', '<modDesc><maps><map id="TestMap" configFilename="map/map.xml"/></maps></modDesc>');
+    put('map/map.xml', '<map width="512" height="512" imageFilename="map/overview.png"><filename>map/map.i3d</filename></map>');
+    const pts = (x0, z0, x1, z1) => [[x0, z0], [x1, z0], [x1, z1], [x0, z1]].map(([x, z], i) => `<TransformGroup name="p${i}" translation="${x} 0 ${z}"/>`).join('');
+    put('map/map.i3d', '<i3D><Files><File fileId="5" filename="data/infoLayer_farmlands.png"/></Files>'
+        + '<Scene><TransformGroup name="gameplay"><TransformGroup name="fields">'
+        + `<TransformGroup name="field01" translation="0 0 0"><TransformGroup name="polygonPoints">${pts(-200, -200, -60, -60)}</TransformGroup></TransformGroup>`
+        + `<TransformGroup name="field02" translation="0 0 0"><TransformGroup name="polygonPoints">${pts(60, 60, 200, 200)}</TransformGroup></TransformGroup>`
+        + '</TransformGroup></TransformGroup></Scene><InfoLayer name="farmlands" fileId="5" numChannels="8"/></i3D>');
+    const side = 256, rgba = new Uint8Array(side * side * 4);
+    for (let i = 0; i < side * side; i++) { rgba[i * 4] = (i % side) < side / 2 ? 1 : 2; rgba[i * 4 + 3] = 255; }
+    put('map/data/infoLayer_farmlands.png', require('./tramlines-core').encodePngRgba(rgba, side, side));
+    put('map/overview.dds', fmDds([200, 30, 30]));
+
+    const saveDir = path.join(game, 'savegame1');
+    fs.mkdirSync(saveDir, { recursive: true });
+    const save = path.join(saveDir, 'careerSavegame.xml');
+    fs.writeFileSync(save, `<careerSavegame><settings><mapId>${mapId}</mapId><mapTitle>Test Map</mapTitle></settings></careerSavegame>`);
+    fs.writeFileSync(path.join(saveDir, 'farmland.xml'), '<farmlands><farmland id="1" farmId="1"/><farmland id="2" farmId="0"/></farmlands>');
+    const soil = new Uint8Array(side * side), ph = new Uint8Array(side * side).fill(13), n = new Uint8Array(side * side).fill(21), yld = new Uint8Array(side * side);
+    for (let y = 0; y < side; y++) {
+        for (let x = 0; x < side; x++) {
+            const i = y * side + x;
+            if (x < side / 2 && y < side / 2) { soil[i] = 2 | 4; yld[i] = 21; }
+            else if (x >= side / 2 && y >= side / 2) { soil[i] = 0; ph[i] = 9; }
+            else soil[i] = 1;
+        }
+    }
+    [['soilMap', soil], ['phMap', ph], ['nitrogenMap', n], ['yieldMap', yld]].forEach(([name, data]) => {
+        fs.writeFileSync(path.join(saveDir, `precisionFarming_${name}.grle`), fmGrle(side, data));
+    });
+    return { tmp, save, cacheDir: path.join(tmp, 'cache') };
+}
+
+test('field map: the game\'s scales and values', () => {
+    const scales = fmT.parsePfScales('<pHMap><pHValues><pHValue value="1" color="1 0 0"/><pHValue value="31" color="0 0 1"/></pHValues>'
+        + '<levelDifferenceColor levelDifference="0" color="0 1 0"/><levelDifferenceColor levelDifference="7" color="1 0 0"/></pHMap>');
+    assert.deepStrictEqual(scales.ph, [[1, '1 0 0'], [31, '0 0 1']]);
+    assert.strictEqual(scales.lime.length, 2, 'lime from the pH map\'s level colours');
+    assert.ok(scales.nitrogen.length > 5 && scales.yield.length > 5, 'missing blocks from the copy of PF');
+    const lut = fmT.scaleLut(scales.ph);
+    assert.deepStrictEqual(lut[1], [255, 0, 0]);
+    assert.deepStrictEqual(lut[31], [0, 0, 255]);
+    assert.ok(lut[16][0] > 0 && lut[16][2] > 0, 'blended between the stops');
+    assert.strictEqual(fmT.linearToSrgb(0.5), 188, 'the game\'s linear colours shown as sRGB');
+    assert.strictEqual(fmT.FIELD_MAP_VALUE.ph(1), 4.5);
+    assert.strictEqual(fmT.FIELD_MAP_VALUE.ph(0), null);
+    assert.strictEqual(fmT.FIELD_MAP_VALUE.nitrogen(21), 100);
+    assert.strictEqual(fmT.FIELD_MAP_VALUE.yield(21), 100);
+    assert.strictEqual(fmT.limeShortfall(13, 0), 0, 'pH 6.0 is loamy sand\'s optimum');
+    assert.strictEqual(fmT.limeShortfall(13, 3), 1, 'silty clay wants 7.0');
+});
+
+test('field map: a map mod\'s fields, picture and the save\'s PF layers', () => {
+    const { tmp, save, cacheDir } = fmMapSave();
+    try {
+        const m = fmT.readFieldMap(save, '1', cacheDir);
+        assert.ok(m.ok, m.reason + ' ' + (m.error || ''));
+        assert.strictEqual(m.mapSize, 512);
+        assert.deepStrictEqual(m.fields.map(f => f.id), ['1', '2'], 'ids from the farmlands under the outlines');
+        assert.strictEqual(m.shapes, 'outlines', 'no ground map in this save: the map outlines');
+        assert.ok(Math.abs(m.info['1'].area - 140 * 140) < 1200, 'field 1 is 140 m across: ' + m.info['1'].area);
+        assert.deepStrictEqual(m.owned, ['1']);
+        assert.deepStrictEqual(Object.keys(m.layers).sort(), ['nitrogen', 'ph', 'soil', 'yield']);
+
+        const grid = fmT.idGridAt(m, 256);
+        const ph = fmT.fieldLayerStats('ph', m, grid), lime = fmT.fieldLayerStats('lime', m, grid), yld = fmT.fieldLayerStats('yield', m, grid);
+        assert.strictEqual(ph['1'].avg, 6);
+        assert.strictEqual(ph['2'].avg, 5.5);
+        assert.strictEqual(ph['1'].sampled, 1);
+        assert.strictEqual(ph['2'].sampled, 0);
+        assert.strictEqual(lime['1'].avg, 0.75, 'loam wants 6.75');
+        assert.strictEqual(lime['2'].avg, 0.5, 'loamy sand wants 6.0');
+        assert.strictEqual(yld['1'].avg, 100);
+        assert.strictEqual(yld['2'].avg, null, 'not harvested');
+        assert.deepStrictEqual(fmT.fieldLayerStats('soil', m, grid)['2'].shares, [1, 0, 0, 0]);
+
+        // In colour: the fields only, unsampled soil faint.
+        const rgba = fmT.buildLayerRgba('ph', m, grid);
+        const at = (wx, wz) => rgba.data[((Math.floor((wz + 256) / 2)) * 256 + Math.floor((wx + 256) / 2)) * 4 + 3];
+        assert.strictEqual(at(-130, -130), 225);
+        assert.strictEqual(at(130, 130), 95);
+        assert.strictEqual(at(0, 0), 0, 'nothing between the fields');
+
+        // The PDA picture: made once from the .dds next to the named .png, then from the cache.
+        assert.ok(m.overview && !m.overview.ready);
+        const built = fmT.buildOverview(m.overview.job);
+        const png = require('./tramlines-core').decodePng(fs.readFileSync(built.png));
+        assert.strictEqual(png.w, 8);
+        assert.deepStrictEqual([...png.rgba.slice(0, 3)], [200, 30, 30]);
+        assert.ok(fmT.readFieldMap(save, '1', cacheDir).overview.ready, 'the picture is in the cache now');
+    } finally {
+        fs.rmSync(tmp, { recursive: true, force: true });
+    }
+});
+
+test('field map: fields drawn from the worked ground, like the PDA', () => {
+    // A 16 m map on an 8² ground grid (2 m px), fields on a 4² grid: farmland 1
+    // left, 2 right. Worked: an L on farmland 1, a block on 2, a pass on 3 (not kept).
+    const dim = 8, values = new Uint16Array(dim * dim);
+    const work = (x0, y0, x1, y1) => { for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) values[y * dim + x] = 1; };
+    work(0, 0, 2, 8); work(2, 6, 4, 8); work(4, 0, 8, 4);
+    const farmlands = { w: 4, h: 4, data: new Uint16Array([1, 1, 2, 2, 1, 1, 2, 2, 1, 1, 2, 2, 1, 1, 3, 3]) };
+    values[7 * dim + 7] = 1;
+    const labels = fmT.groundFieldLabels({ dim, values }, farmlands, 4, new Set([1, 2]));
+    assert.deepStrictEqual([...labels], [1, 0, 2, 2, 1, 0, 2, 2, 1, 0, 0, 0, 1, 1, 0, 0]);
+    const fields = fmT.fieldsFromLabels(labels, 4, 16, 1);
+    assert.deepStrictEqual(fields.map(f => f.id), ['1', '2']);
+    assert.ok(Math.abs(fmT.ringArea(fields[0].rings[0]) - 5 * 16) <= 16, 'the L: five 4 m cells, edges smoothed by a cell at most');
+    const info = fmT.fieldGridInfo({ side: 4, data: labels }, 16);
+    assert.strictEqual(info['1'].area, 80);
+    assert.deepStrictEqual([info['2'].x0, info['2'].z0, info['2'].x1, info['2'].z1], [0, -8, 8, 0]);
+    assert.ok(labels[Math.floor((info['1'].z + 8) / 4) * 4 + Math.floor((info['1'].x + 8) / 4)] === 1, 'its number sits inside the L');
+});
+
+test('field map: DLC maps say why there\'s no map', () => {
+    const { tmp, save, cacheDir } = fmMapSave('pdlc_highlandsFishingPack.HighlandsMap');
+    try {
+        const m = fmT.readFieldMap(save, '1', cacheDir);
+        assert.strictEqual(m.ok, false);
+        assert.strictEqual(fieldMapEmptyText(m), t('fieldMapDlc'));
+    } finally {
+        fs.rmSync(tmp, { recursive: true, force: true });
+    }
+});
+
+test('field map: the reading runs in its own process', async () => {
+    const { tmp, save, cacheDir } = fmMapSave();
+    try {
+        const m = await fieldMapCall('read', { save, farmId: '1', cacheDir, locator: fieldMapLocatorState() });
+        assert.ok(m.ok, m.reason);
+        assert.strictEqual(m.fields.length, 2);
+        assert.ok(m.layers.ph.data.length === 256 * 256);
+        const built = await fieldMapCall('overview', { job: m.overview.job });
+        assert.ok(fs.existsSync(built.png));
+    } finally {
+        if (fmap.worker) fmap.worker.kill();
+        fs.rmSync(tmp, { recursive: true, force: true });
+    }
+});
+
+test('field map: the view shows the test farm, switches layers and opens a field', async () => {
+    await freshFarm();
+    setSetting('fieldMapLayer', 'crop');
+    setSetting('fieldsView', 'map');
+    fieldsViewMode = null;
+    renderSeasonView();
+    try {
+        const box = document.getElementById('fields-map');
+        assert.ok(!box.hidden && document.getElementById('fields-table-wrap').hidden);
+        await waitFor(() => fmap.data && fmap.data.ok && fmap.view, 'the map');
+        assert.strictEqual(box.querySelectorAll('.fields-map-layer').length, 8);
+        const legend = () => box.querySelector('.fields-map-legend');
+        assert.ok(legend().querySelectorAll('.fields-map-key').length >= 5, 'a key per crop on the plan');
+
+        box.querySelector('.fields-map-layer[data-layer="ph"]').click();
+        assert.strictEqual(getSetting('fieldMapLayer'), 'ph');
+        assert.strictEqual(box.querySelector('.fields-map-layer[data-layer="ph"]').getAttribute('aria-pressed'), 'true');
+        assert.ok(legend().querySelector('.fields-map-bar-gradient'), 'a colour bar');
+        assert.ok(fieldMapRaster('ph'), 'the layer in colour');
+
+        // Field 1 opens from the map.
+        const canvas = fieldMapCanvas(), r = canvas.getBoundingClientRect();
+        const [px, py] = fieldMapToScreen(fmap.data.info['1'].x, fmap.data.info['1'].z);
+        const ev = type => new PointerEvent(type, { bubbles: true, clientX: r.left + px, clientY: r.top + py, button: 0, pointerId: 7 });
+        canvas.dispatchEvent(ev('pointermove'));
+        assert.ok(/pH/.test(box.querySelector('.fields-map-tip').textContent), 'the tooltip has the pH here');
+        canvas.dispatchEvent(ev('pointerdown'));
+        canvas.dispatchEvent(ev('pointerup'));
+        assert.strictEqual(document.getElementById('field-modal').style.display, 'flex');
+        assert.strictEqual(String(getCurrentFarm().fields[fieldModalIdx].number), '1');
+
+        // The view starts on the main group of fields, not one far off.
+        const saved = { data: fmap.data, plan: fmap.plan, view: fmap.view };
+        const sq = (id, x, z, a) => ({ id, rings: [[[x, z], [x + a, z], [x + a, z + a], [x, z + a]]] });
+        const fields = [sq('1', -950, -950, 60), sq('2', 300, 300, 200), sq('3', 520, 300, 200), sq('4', 300, 520, 200)];
+        fmap.data = { ok: true, mapSize: 2048, owned: [], fields, info: fmT.fieldGridInfo({ side: 1024, data: fmT.idGridFromFields(fields, 2048, 1024) }, 2048) };
+        fmap.plan = { 1: [], 2: [], 3: [], 4: [] };
+        fieldMapFitView();
+        const view = fmap.view;
+        Object.assign(fmap, saved);
+        assert.ok(view.cx > 300 && view.cx < 720 && view.cz > 300 && view.cz < 720, JSON.stringify(view));
+        assert.ok(view.zoom > 2, 'zoomed in on the group');
+    } finally {
+        document.querySelectorAll('.modal').forEach(m => { m.style.display = 'none'; });
+        setSetting('fieldsView', 'table');
+        setSetting('fieldMapLayer', 'crop');
+        fieldsViewMode = null;
+        renderSeasonView();
+    }
+});

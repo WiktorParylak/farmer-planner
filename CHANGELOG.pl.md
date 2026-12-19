@@ -5,6 +5,7 @@ Polska wersja listy zmian, pokazywana w aplikacji w oknie „Co nowego”. Wersj
 ## 0.12.3 — unreleased
 
 **Nowe**
+- **Plan na mapie**: plan ma trzeci widok obok tabeli i osi czasu — Twoje pola na mapie z gry, tym samym obrazie co w PDA, odczytanym z moda mapy (albo z mapy gry podstawowej w folderze gry). Pola można pokolorować według uprawy, następnej uprawy z planu albo własności (własne, dzierżawione, w planie, ale nie Twoje), albo piksel po pikselu według warstw Precision Farming z zapisu: pH gleby, wapno (ile każdemu miejscu brakuje do optimum jego gleby), azot, rodzaj gleby i mapa plonu ze zbiorów, w kolorach z gry. Pola mają kształt uprawionej ziemi z zapisu, tak jak rysuje je PDA: zaorany pas między dwoma polami je łączy, a zaorany róg za granicą powiększa pole. Miejsca bez próbki gleby są przygaszone. Po najechaniu na pole widać wartość w tym miejscu i średnią pola, kliknięcie otwiera pole; kółko przybliża, przeciąganie przesuwa. Obraz mapy powstaje raz na mapę i zostaje zapamiętany. Map DLC nie da się odczytać (ich pliki są zaszyfrowane).
 - **Planer paszy: wybór receptury mieszalnika**: świnie karmione z mieszalnika z kilkoma recepturami mają pod paszą rząd receptur do wyboru, a ta włączona w grze jest oznaczona *w grze*. Zapotrzebowanie na surowce liczy się według wybranej receptury, więc można zaplanować inną niż w grze — albo wskazać ją, gdy w grze żadna nie jest włączona (wcześniej po cichu przyjmowana była pierwsza). Wybranie receptury z gry sprawia, że plan znów idzie za grą.
 
 **Zmiany**

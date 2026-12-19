@@ -695,4 +695,63 @@ const DEV_MAP_CROPS = [{
     }
 }];
 
-module.exports = { DEV_FARM_ID, DEV_MAP_CROPS, buildDevFarm };
+// The plan's map view (field-map.js) for the test farm: a 1 km map of its own
+// in place of a save's — 24 fields in rows (1-17 the plan's, 7 and 8 leased,
+// 18-24 a neighbour's), a drawn picture, and Precision Farming layers on a
+// 4 m grid: soil bands with samples on most of the farm, pH low on 13, yield
+// only where it was harvested (1, 2, 6, 14, 15).
+function devFieldMap() {
+    const mapSize = 1024, half = mapSize / 2;
+    const noise = (x, y) => { const n = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453; return n - Math.floor(n); };
+    const fields = [];
+    for (let r = 0; r < 4; r++) {
+        for (let c = 0; c < 6; c++) {
+            const id = r * 6 + c + 1, x0 = -450 + c * 150, z0 = -400 + r * 200, lean = (id % 3 - 1) * 8;
+            const pts = id === 9 ? [[x0, z0 + 170], [x0 + 130, z0 + 170], [x0 + 65, z0 + 40]]
+                : [[x0 + lean, z0], [x0 + 130 + lean, z0], [x0 + 130, z0 + 170], [x0, z0 + 170]];
+            fields.push({ id: String(id), rings: [pts] });
+        }
+    }
+    const owned = ['1', '2', '3', '4', '5', '6', '9', '10', '11', '12', '13', '14', '15', '16', '17'];
+    const { idGridFromFields } = require('./field-map-core');
+
+    const res = 256, grid = idGridFromFields(fields, mapSize, res);
+    const layer = () => ({ w: res, h: res, data: new Uint8Array(res * res) });
+    const soil = layer(), ph = layer(), nitrogen = layer(), yieldMap = layer();
+    const unsampled = new Set([7, 8, 9, 15, 16, 17]), harvested = new Set([1, 2, 6, 14, 15]);
+    for (let y = 0; y < res; y++) {
+        for (let x = 0; x < res; x++) {
+            const i = y * res + x, u = x / res, id = grid[i];
+            const nz = noise(x, y);
+            const band = Math.min(3, Math.floor(u * 4 + (nz - 0.5) * 0.5 + Math.sin(y / 18) * 0.3));
+            soil.data[i] = Math.max(0, band) | (id && id <= 17 && !unsampled.has(id) ? 4 : 0);
+            const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, Math.round(v)));
+            ph.data[i] = id === 13 ? clamp(7 + nz * 3, 1, 31) : clamp(12 + (id % 5) * 2 + (u - 0.5) * 6 + nz * 2, 1, 31);
+            nitrogen.data[i] = clamp(9 + (id * 7) % 25 + (y / res) * 10 + nz * 4, 1, 45);
+            yieldMap.data[i] = harvested.has(id) ? clamp(14 + (id % 4) * 3 + u * 8 + nz * 5, 1, 31) : 0;
+        }
+    }
+
+    // The picture: meadow, fields in stripes, the gaps between them as tracks, a stream.
+    const side = 512, px = new Uint8ClampedArray(side * side * 4), pgrid = idGridFromFields(fields, mapSize, side);
+    for (let y = 0; y < side; y++) {
+        for (let x = 0; x < side; x++) {
+            const i = y * side + x, o = i * 4, nz = noise(x * 0.37, y * 0.41) * 18;
+            const wx = x / side * mapSize - half, wz = y / side * mapSize - half;
+            let c;
+            if (pgrid[i]) c = (x + y) % 6 < 3 ? [176, 150, 102] : [163, 138, 92];
+            else if (Math.abs(wz - (-215 + Math.sin(wx / 60) * 12)) < 8) c = [92, 140, 170];
+            else if ((wx > -470 && wx < 460 && ((wx + 470) % 150) > 128) || (((wz + 410) % 200) > 175 && wz > -410)) c = [150, 146, 132];
+            else c = [112, 138, 84];
+            px[o] = c[0] + nz - 9; px[o + 1] = c[1] + nz - 9; px[o + 2] = c[2] + nz - 9; px[o + 3] = 255;
+        }
+    }
+    return {
+        ok: true, mapTitle: 'Green Valley', modName: 'dev-farm', mapSize, fields, owned, shapes: 'outlines',
+        idGrid: { side, data: pgrid },
+        layers: { soil, ph, nitrogen, yield: yieldMap },
+        overviewRgba: { w: side, h: side, data: px }
+    };
+}
+
+module.exports = { DEV_FARM_ID, DEV_MAP_CROPS, buildDevFarm, devFieldMap };

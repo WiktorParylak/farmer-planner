@@ -216,6 +216,7 @@
                             <div id="fields-view-switch" class="fields-view-switch" role="group" data-i18n-aria-label="fieldsViewLabel" aria-label="Plan view">
                                 <button type="button" data-view="table" aria-pressed="true"><i class="fa-solid fa-table-list" aria-hidden="true"></i> <span data-i18n="fieldsViewTable">Table</span></button>
                                 <button type="button" data-view="timeline" aria-pressed="false"><i class="fa-solid fa-bars-progress" aria-hidden="true"></i> <span data-i18n="fieldsViewTimeline">Timeline</span></button>
+                                <button type="button" data-view="map" aria-pressed="false"><i class="fa-solid fa-map-location-dot" aria-hidden="true"></i> <span data-i18n="fieldsViewMap">Map</span></button>
                             </div>
                             <div id="timeline-ahead-switch" class="fields-view-switch" role="group" data-i18n-aria-label="timelineAheadLabel" data-i18n-title="timelineAheadLabel" aria-label="Seasons ahead" title="Seasons ahead" hidden>
                                 <button type="button" data-ahead="1" aria-pressed="false">+1</button>
@@ -247,6 +248,7 @@
                             </table>
                         </div>
                         <div id="fields-timeline" class="table-container fields-timeline" hidden></div>
+                        <div id="fields-map" class="table-container fields-map" hidden></div>
                         <div class="table-footer-controls">
                             <div id="treatments-legend" class="treatments-legend" hidden>
                                 <span class="treatments-legend-item"><span class="treatments-legend-key" data-i18n="limeLetter">L</span> <span data-i18n="legendLime">Lime</span></span>
@@ -821,6 +823,7 @@
     <script src="fields-timeline-edit.js"></script>
     <script src="field-log.js"></script>
     <script src="rotation.js"></script>
+    <script src="field-map.js"></script>
     <script src="crop-generator-core.js"></script>
     <script src="crop-generator.js"></script>
     <script src="today.js"></script>

@@ -1893,6 +1893,7 @@ function renderFieldsTable(fields) {
     if (!isPastSeason && !isEditMode && !(fields && fields.length)) htmlString = fieldsEmptyStateHtml(farm, 4);
     fieldsBody.innerHTML = htmlString;
     renderFieldsTimeline(fields);
+    if (typeof renderFieldsMap === 'function') renderFieldsMap(fields);
     renderBulkBar();
     const countEl = document.getElementById('fields-search-count');
     if (countEl) {
