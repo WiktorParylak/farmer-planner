@@ -117,6 +117,9 @@ function modsDirsForSave(saveGamePath) {
     add(path.join(gameDir, 'mods'), 'default');
     modAssistantFolders().forEach(p => add(p, 'modAssistant'));
     libraryDirs.forEach(p => add(p, 'library'));
+    // A player who joins a multiplayer game gets the server's mods (the map,
+    // Precision Farming…) downloaded here by the game, not into mods.
+    add(path.join(gameDir, 'modsDownloads'), 'downloads');
 
     const mods = activeModsOfSave(saveGamePath);
     dirs.forEach((d, i) => { d.order = i; d.score = mods.filter(m => hasMod(d.dir, m)).length; });

@@ -2,6 +2,18 @@
 
 Polska wersja listy zmian, pokazywana w aplikacji w oknie „Co nowego”. Wersje, których tu nie ma, aplikacja pokazuje po angielsku z `CHANGELOG.md`.
 
+## 0.12.2 — 2026-12-19
+
+**Nowe**
+- **Planer hodowli: licz przy pełnej wydajności**: przełącznik pod polami planu liczy mleko, jaja i wełnę jak w budynku z pełną paszą, wodą i słomą (100%), zamiast produktywności budynku z zapisu. Budynek, który w zapisie ma 0% (zwierzęta dopiero wstawione, zanim gra przeliczyła godzinę), nie dawał mleka wcale, nawet przy porodach; teraz plan to mówi i wskazuje przełącznik. W „Skąd te liczby” widać, jaką produktywność przyjęto.
+
+**Poprawki**
+- **Ikony mapy z moda na niektórych farmach**: mapa, której folderu ikon Windows nie pozwalał aplikacji wyczyścić (został po wcześniejszym uruchomieniu), nigdy nie dostawała swoich ikon. Teraz folder zostaje, a podmieniane są tylko pliki w nim.
+- **Kilka farm w jednym zapisie (gra wieloosobowa)**: wybór farmy pokazywał niektóre farmy dwa razy, raz jako bezimienną *Farma* (gra zapisuje też, które farmy mogą wykonywać prace kontraktowe dla danej farmy), a farma #1 pokazywała pieniądze całego zapisu zamiast swoich. Teraz każda farma jest na liście raz, a jej pieniądze, kredyt i finanse dnia są jej własne.
+- **Gracze, którzy dołączyli do pokoju albo wspólnego folderu**, nie widzieli w planie gleb, pH ani wapnowania, widział je tylko host. Gra pobiera mody serwera gry wieloosobowej (mapę, Precision Farming) do folderu modsDownloads, a aplikacja nie szukała tam mapy.
+- **Okno „Dodaj nową farmę”**: etykiety stoją tuż nad swoimi polami zamiast wyśrodkowane między nimi, dołączanie do gry ma własną sekcję *Gra wieloosobowa*, a przy długiej liście zapisów przewija się tylko treść okna — *Anuluj* i *Dodaj* zostają widoczne na dole.
+- **Logo i ikona aplikacji**: opony traktora są w pełni okrągłe (miały płaskie miejsca) i mają bieżnik, więc widać, że się kręcą, a w animacji startowej i scenie świątecznej kręcą się tylko opony, bez błotników nad nimi.
+
 ## 0.12.1 — 2026-12-12
 
 **Nowe**

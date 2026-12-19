@@ -146,6 +146,11 @@ test('holiday scene: the tractor is the logo\'s with a tree, snow piles up and s
     const svg = holidayTractorSvg();
     assert.ok(svg && svg.includes('holiday-run-tree') && svg.includes('holiday-run-wheel'), 'tractor, wheels, tree');
     assert.ok(/fill="#c97a2b"/i.test(svg), 'the logo\'s colours, inline');
+    // Only the tractor's tyres turn: each wheel group's fender stays with the tractor.
+    const turning = [...new DOMParser().parseFromString(`<svg xmlns="http://www.w3.org/2000/svg">${svg}</svg>`, 'image/svg+xml')
+        .querySelectorAll('.holiday-run-wheel.cls-1, .cls-1 .holiday-run-wheel, .holiday-run-wheel .cls-1')];
+    assert.strictEqual(turning.length, 2, 'two turning tyres on the tractor');
+    turning.forEach(w => assert.ok(w.matches('path.holiday-run-wheel'), 'a tyre, not the group with its fender'));
 
     const s = holidaySnow, d = holidayDrift;
     const saved = { w: s.w, h: s.h, ground: d.ground, cap: d.cap, card: d.card, cardAt: d.cardAt };

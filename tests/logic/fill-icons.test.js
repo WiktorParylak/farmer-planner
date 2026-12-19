@@ -85,3 +85,46 @@ test('fill icons: a map mod\'s own icons come from its fillTypes, .png path read
     }
     assert.strictEqual(fillIconSrc('Rye'), null, 'the map\'s icons go with its farm');
 });
+
+test('fill icons: a cache folder Windows won\'t remove still gets the map\'s icons', async () => {
+    const tmp = fs.mkdtempSync(path.join(require('os').tmpdir(), 'fp-fillicons-'));
+    const farm = await freshFarm();
+    const outDir = path.join(MAP_FILL_ICON_DIR, 'FS25_LockedMap');
+    const rmSync = fs.rmSync;
+    try {
+        const game = path.join(tmp, 'FarmingSimulator2025'), map = path.join(game, 'mods', 'FS25_LockedMap');
+        const put = (rel, data) => { fs.mkdirSync(path.dirname(path.join(map, rel)), { recursive: true }); fs.writeFileSync(path.join(map, rel), data); };
+        put('modDesc.xml', '<modDesc><maps><map id="LockedMap" configFilename="maps/map.xml"/></maps></modDesc>');
+        put('maps/map.xml', '<map><fillTypes filename="maps/fillTypes.xml"/></map>');
+        put('maps/fillTypes.xml', '<map><fillTypes><fillType name="RYE"><image hud="maps/huds/hud_fill_rye.png"/></fillType></fillTypes></map>');
+        const dds = Buffer.alloc(128 + 64);
+        dds.writeUInt32LE(0x20534444, 0); dds.writeUInt32LE(124, 4);
+        dds.writeUInt32LE(4, 12); dds.writeUInt32LE(4, 16);
+        dds.writeUInt32LE(0x41, 80); dds.writeUInt32LE(32, 88);
+        dds.writeUInt32LE(0xff0000, 92); dds.writeUInt32LE(0xff00, 96); dds.writeUInt32LE(0xff, 100); dds.writeUInt32LE(0xff000000, 104);
+        put('maps/huds/hud_fill_rye.dds', dds);
+        fs.mkdirSync(path.join(game, 'savegame1'), { recursive: true });
+        const save = path.join(game, 'savegame1', 'careerSavegame.xml');
+        fs.writeFileSync(save, '<careerSavegame><settings><mapId>FS25_LockedMap.LockedMap</mapId></settings></careerSavegame>');
+
+        // Left behind by an earlier run: the folder, no index, an icon the map no longer has.
+        fs.mkdirSync(outDir, { recursive: true });
+        fs.writeFileSync(path.join(outDir, 'oldcrop.png'), 'x');
+        fs.rmSync = function (p, ...rest) {
+            if (path.resolve(String(p)) === path.resolve(outDir)) { const e = new Error('EPERM, Permission denied'); e.code = 'EPERM'; throw e; }
+            return rmSync.call(this, p, ...rest);
+        };
+        loadFarmConfigs({ ...farm, saveGamePath: save });
+        fs.rmSync = rmSync;
+        const rye = fillIconSrc('Rye');
+        assert.ok(rye && rye.startsWith('file:'), String(rye));
+        assert.ok(fs.existsSync(require('url').fileURLToPath(rye)));
+        assert.ok(!fs.existsSync(path.join(outDir, 'oldcrop.png')), 'stale icon removed');
+        assert.ok(fs.existsSync(path.join(outDir, 'index.json')));
+    } finally {
+        fs.rmSync = rmSync;
+        loadFarmConfigs(farm);
+        fs.rmSync(tmp, { recursive: true, force: true });
+        fs.rmSync(outDir, { recursive: true, force: true });
+    }
+});

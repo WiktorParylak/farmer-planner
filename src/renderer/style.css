@@ -8948,6 +8948,19 @@ button.table-chip-toggle:hover {
   font-weight: 600;
   cursor: pointer;
 }
+/* "Count at full productivity" under the plan's inputs, its hint wrapping below. */
+.breed-plan-full-prod {
+  flex-wrap: wrap;
+  margin: 4px 0 12px;
+  max-width: 760px;
+}
+.breed-plan-full-prod small {
+  flex-basis: 100%;
+  padding-left: 26px;
+  font-weight: 400;
+  font-size: var(--fs-sm);
+  color: var(--color-ink-soft);
+}
 
 .breed-plan-verdict-warn {
   grid-column: 1 / -1;
@@ -14545,9 +14558,39 @@ button.mm-badge {
 .mp-pass-toggle:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 1px; }
 .mp-room-privacy { margin-top: 14px; }
 
-.new-farm-join { display: flex; flex-direction: column; align-items: stretch; gap: 6px; margin-top: 8px; }
+/* Add farm window: a left-aligned form; labels sit right above their fields
+   and only the window body scrolls when the save list is long. */
+.new-farm-content {
+  width: 100%;
+  max-width: 520px;
+  max-height: 90vh;
+  overflow-y: auto;
+  align-items: stretch;
+  justify-content: flex-start;
+  text-align: left;
+  gap: 14px;
+}
+.new-farm-content h3 { text-align: left; }
+/* Cancel / Add stay visible at the bottom while the form scrolls under them. */
+.new-farm-content > .modal-buttons {
+  position: sticky;
+  bottom: -34px;
+  margin-bottom: -34px;
+  padding: 14px 0 34px;
+  background: var(--color-surface);
+  border-top: 1px solid var(--color-border);
+  z-index: 1;
+}
+.new-farm-field { display: flex; flex-direction: column; gap: 4px; }
+.new-farm-field .modal-field-label { margin-top: 0; font-weight: 600; color: var(--color-ink); }
+.new-farm-field input { margin: 0; }
+.new-farm-field .new-farm-saves { margin: 0; }
+.new-farm-field .settings-hint { margin: 0; }
+.new-farm-join { display: flex; flex-direction: column; align-items: stretch; gap: 6px; }
+.new-farm-join .hub-panel-subtitle { margin-top: 0; }
 .new-farm-join-btn { width: 100%; }
 .new-farm-join-btn.is-selected { border-color: var(--color-primary); background: var(--color-primary-soft); }
+#new-farm-share-info { margin: 0; text-align: left; font-size: var(--fs-sm); }
 .new-farm-guide-link { align-self: flex-start; }
 
 .mp-conflict-list { margin: 6px 0 10px; padding-left: 20px; }

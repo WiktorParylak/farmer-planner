@@ -2,6 +2,18 @@
 
 All notable changes to Farmer Planner. Installers for every version are on the [Releases](https://github.com/WiktorParylak/farmer-planner/releases) page.
 
+## 0.12.2 — 2026-12-19
+
+**New**
+- **Breeding planner: count at full productivity**: a switch under the plan's inputs counts milk, eggs and wool as in a barn with full feed, water and straw (100%), instead of the barn's productivity from the save. A barn the save has at 0% — animals just put in, before the game counted an hour — gave no milk at all even with calves; the plan now says so and points to the switch. Where the numbers come from shows which productivity was used.
+
+**Fixed**
+- **A mod map's icons on some farms**: a map whose icon folder Windows wouldn't let the app clear (left behind by an earlier run) never got its own icons. The folder now stays and only its files are replaced.
+- **Several farms in one save (multiplayer)**: the farm picker listed some farms twice, once as a nameless *Farm* (the game also files which farms may do contract work for each farm), and farm #1 showed the money of the whole save instead of its own. Each farm now appears once, and its money, loan and daily finances are its own.
+- **Players who joined a room or a shared folder** saw no soil, pH or lime in the plan, only the host did. The game downloads a multiplayer server's mods (the map, Precision Farming) into the modsDownloads folder, and the app didn't look there for the map.
+- **Add farm window**: labels sit right above their fields instead of floating centred between them, the join options have their own *Multiplayer* section, and with a long save list only the window body scrolls — *Cancel* and *Add* stay visible at the bottom.
+- **Logo and app icon**: the tractor's tyres are fully round (they had flat spots) with tread on them, so you can see them turn, and in the start-up animation and the holiday scene only the tyres turn, not the fenders over them.
+
 ## 0.12.1 — 2026-12-12
 
 **New**

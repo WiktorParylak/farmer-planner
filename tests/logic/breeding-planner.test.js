@@ -234,6 +234,34 @@ test('breeding planner: the switch for levelled prices turns off again (settings
     }
 });
 
+test('breeding planner: full productivity counts milk in a barn the save has at 0%', async () => {
+    const farm = await freshFarm();
+    const saved = getSetting('breedPlanFullProductivity');
+    const barn = farm.animalBuildings.find(b => b.id === 'dev-cowbarn');
+    const prod = barn.productivity;
+    try {
+        barn.productivity = 0;
+        setSetting('breedPlanFullProductivity', false);
+        const zero = breedPlanContext(farm, 'COW_HOLSTEIN', 'barn:dev-cowbarn');
+        assert.strictEqual(zero.productivity, 0);
+        const w0 = breedPlanEvaluate(zero, 0, 90);
+        assert.ok(w0.births > 0, 'the cow calves');
+        assert.strictEqual(w0.productValue, 0, 'no milk at 0%');
+        assert.ok(breedPlanWarnings(zero, { heads: 1, purpose: 'product' }, w0).some(n => n.includes('0%') || n.includes('0 %')), 'the plan says why');
+        setSetting('breedPlanFullProductivity', true);
+        const full = breedPlanContext(farm, 'COW_HOLSTEIN', 'barn:dev-cowbarn');
+        assert.strictEqual(full.productivity, 1);
+        assert.strictEqual(full.barnProductivity, 0, 'the barn\'s own figure is kept for the note');
+        const w1 = breedPlanEvaluate(full, 0, 90);
+        assert.ok(w1.productValue > 0 && w1.product.MILK > 0, 'milk at 100%');
+        assert.ok(Math.abs(w1.manureValue - w0.manureValue) < 1e-6, 'manure never followed productivity');
+        assert.ok(!breedPlanWarnings(full, { heads: 1, purpose: 'product' }, w1).some(n => n.includes('0%')));
+    } finally {
+        barn.productivity = prod;
+        setSetting('breedPlanFullProductivity', saved === 'true');
+    }
+});
+
 test('breeding planner: an empty barn from the save is offered, its species from the file or Link', () => {
     const dir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'fp-save-'));
     fs.writeFileSync(path.join(dir, 'careerSavegame.xml'), '<careerSavegame><settings><mapId>MapUS</mapId></settings></careerSavegame>');
