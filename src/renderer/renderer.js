@@ -854,17 +854,17 @@ function readSaveFinanceDays(saveFolder, currentDay) {
     const p = path.join(saveFolder, 'farms.xml');
     if (!fs.existsSync(p)) return out;
     try {
-        const text = fs.readFileSync(p, 'utf-8');
-        const farm = [...text.matchAll(/<farm\s[^>]*farmId="(\d+)"[^>]*>([\s\S]*?)<\/farm>/g)].find(m => m[1] === SAVE_FARM_ID);
-        const fin = farm && (farm[2].match(/<finances>([\s\S]*?)<\/finances>/) || [])[1];
+        const farm = saveFarmElements(fs.readFileSync(p, 'utf-8')).find(el => el.getAttribute('farmId') === SAVE_FARM_ID);
+        const fin = farm && Array.from(farm.children).find(el => el.nodeName === 'finances');
         if (!fin) return out;
-        for (const m of fin.matchAll(/<stats\s+day="(\d+)">([\s\S]*?)<\/stats>/g)) {
-            const day = currentDay - parseInt(m[1], 10);
-            if (day < 1) continue;
+        for (const stats of Array.from(fin.children).filter(el => el.nodeName === 'stats')) {
+            const day = currentDay - parseInt(stats.getAttribute('day'), 10);
+            if (!(day >= 1)) continue;
             const cats = {};
-            for (const c of m[2].matchAll(/<([A-Za-z0-9_]+)>\s*(-?[\d.]+(?:e[+-]?\d+)?)\s*<\/\1>/g)) {
-                const v = parseFloat(c[2]);
-                if (isFinite(v) && Math.abs(v) >= 0.5) cats[c[1]] = Math.round(v);
+            for (const c of Array.from(stats.children)) {
+                if (c.children.length || !/^\s*-?[\d.]+(?:e[+-]?\d+)?\s*$/.test(c.textContent)) continue;
+                const v = parseFloat(c.textContent);
+                if (isFinite(v) && Math.abs(v) >= 0.5) cats[c.nodeName] = Math.round(v);
             }
             out[day] = cats;
         }
@@ -5079,18 +5079,22 @@ function useSaveFarm(farm) {
     SAVE_RECIPE_BOOK = (farm && farm.productionRecipes) || {};
 }
 
+// The farms of a farms.xml text: only <farms>'s own <farm> children. In a
+// multiplayer save each farm also lists the farms it lets do contract work,
+// as <contracting><farm farmId="2"/>, and those aren't farms of their own.
+function saveFarmElements(xml) {
+    const root = new DOMParser().parseFromString(xml, 'text/xml').documentElement;
+    if (!root || root.nodeName !== 'farms') return [];
+    return Array.from(root.children).filter(el => el.nodeName === 'farm');
+}
+
 // Farms in a savegame's farms.xml: [{ id, name, money }]. [] if unreadable.
 function listSaveFarms(pathToFile) {
     try {
         const xml = fs.readFileSync(path.join(path.dirname(pathToFile), 'farms.xml'), 'utf-8');
-        const out = [];
-        for (const m of xml.matchAll(/<farm\s[^>]*>/g)) {
-            const attr = name => (m[0].match(new RegExp('\\s' + name + '="([^"]*)"')) || [])[1];
-            const id = attr('farmId');
-            if (!id || id === '0') continue;   // 0 = spectator / nobody
-            out.push({ id, name: attr('name') || '', money: parseFloat(attr('money')) });
-        }
-        return out;
+        return saveFarmElements(xml)
+            .map(el => ({ id: el.getAttribute('farmId') || '', name: el.getAttribute('name') || '', money: parseFloat(el.getAttribute('money')) }))
+            .filter(f => f.id && f.id !== '0');   // 0 = spectator / nobody
     } catch (e) {
         return [];
     }
@@ -5169,11 +5173,13 @@ function readGameSave(pathToFile) {
             envText = fs.readFileSync(envPath, 'utf-8');
         }
 
-        // careerSavegame's <money> is farm 1's; any other farm reads its own
-        // money from farms.xml.
-        let moneyVal = SAVE_FARM_ID === '1' ? findValueInRawText(careerText, 'money') : null;
+        // A save with one farm: careerSavegame's <money> (exact). With several
+        // farms (multiplayer) each reads its own money from farms.xml, farm 1
+        // included — careerSavegame doesn't keep it apart from the others.
+        const saveFarms = listSaveFarms(pathToFile);
+        let moneyVal = SAVE_FARM_ID === '1' && saveFarms.length < 2 ? findValueInRawText(careerText, 'money') : null;
         if (moneyVal === null) {
-            const own = listSaveFarms(pathToFile).find(f => f.id === SAVE_FARM_ID);
+            const own = saveFarms.find(f => f.id === SAVE_FARM_ID);
             if (own && !isNaN(own.money)) moneyVal = own.money;
         }
         if (moneyVal !== null && moneyVal !== '' && !isNaN(parseInt(moneyVal))) result.balance = parseInt(moneyVal);
@@ -5209,9 +5215,8 @@ function readGameSave(pathToFile) {
         if (loanVal === null) {
             const farmsPath = path.join(saveFolder, 'farms.xml');
             if (fs.existsSync(farmsPath)) {
-                const farmsXml = fs.readFileSync(farmsPath, 'utf-8');
-                const farmsDoc = new DOMParser().parseFromString(farmsXml, "text/xml");
-                const farmEl = farmsDoc.querySelector(`farm[farmId="${SAVE_FARM_ID}"]`) || (SAVE_FARM_ID === '1' ? farmsDoc.querySelector('farm') : null);
+                const farmEls = saveFarmElements(fs.readFileSync(farmsPath, 'utf-8'));
+                const farmEl = farmEls.find(el => el.getAttribute('farmId') === SAVE_FARM_ID) || (SAVE_FARM_ID === '1' ? farmEls[0] : null);
                 if (farmEl) loanVal = farmEl.getAttribute('loan');
             }
             if (!loanVal) loanVal = findValueInRawText(careerText, 'loan');
