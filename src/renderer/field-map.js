@@ -498,15 +498,24 @@ function fieldMapAlignGrabAt(px, py) {
 }
 
 // Drags what was grabbed (from: the picture when the press began) by the
-// pointer's move since the press; the picture keeps a tenth of the map's size.
+// pointer's move since the press. An edge scales the whole picture, keeping
+// its proportions: the opposite edge stays, the other way grows from the
+// middle. The picture keeps a tenth of the map's size.
 function fieldMapAlignDrag(grab, from, dxPx, dyPx) {
     const s = fieldMapScale(), dx = dxPx / s, dz = dyPx / s, min = fmap.data.mapSize / 10;
-    const p = { ...from };
-    if (grab === 'move') { p.x0 += dx; p.x1 += dx; p.z0 += dz; p.z1 += dz; }
-    if (grab === 'l') p.x0 = Math.min(from.x1 - min, from.x0 + dx);
-    if (grab === 'r') p.x1 = Math.max(from.x0 + min, from.x1 + dx);
-    if (grab === 't') p.z0 = Math.min(from.z1 - min, from.z0 + dz);
-    if (grab === 'b') p.z1 = Math.max(from.z0 + min, from.z1 + dz);
+    const w = from.x1 - from.x0, h = from.z1 - from.z0;
+    let p = { ...from };
+    if (grab === 'move') p = { x0: from.x0 + dx, x1: from.x1 + dx, z0: from.z0 + dz, z1: from.z1 + dz };
+    else {
+        const grow = { l: -dx, r: dx, t: -dz, b: dz }[grab];
+        const across = grab === 'l' || grab === 'r' ? w : h;
+        const k = Math.max(min / Math.min(w, h), (across + grow) / across);
+        const nw = w * k, nh = h * k, mx = (from.x0 + from.x1) / 2, mz = (from.z0 + from.z1) / 2;
+        if (grab === 'l') p = { x1: from.x1, x0: from.x1 - nw, z0: mz - nh / 2, z1: mz + nh / 2 };
+        if (grab === 'r') p = { x0: from.x0, x1: from.x0 + nw, z0: mz - nh / 2, z1: mz + nh / 2 };
+        if (grab === 't') p = { z1: from.z1, z0: from.z1 - nh, x0: mx - nw / 2, x1: mx + nw / 2 };
+        if (grab === 'b') p = { z0: from.z0, z1: from.z0 + nh, x0: mx - nw / 2, x1: mx + nw / 2 };
+    }
     fmap.picEdit = p;
     fieldMapAlignBar();
     fieldMapDraw();

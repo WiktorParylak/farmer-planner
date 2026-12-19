@@ -594,7 +594,7 @@ const UI = {
     fieldMapZoomOut: "Herauszoomen",
     fieldMapFit: "An deine Felder anpassen",
     fieldMapAlign: "Bild an den Feldern ausrichten",
-    fieldMapAlignHint: "Ziehe das Bild, bis die Felder darauf passen; an den Rändern streckst du es. Pfeiltasten verschieben um 1 m, mit Umschalt um 10 m. Ziehen außerhalb verschiebt die Ansicht, das Mausrad zoomt.",
+    fieldMapAlignHint: "Ziehe das Bild, bis die Felder darauf passen; an einem Rand vergrößerst oder verkleinerst du es. Pfeiltasten verschieben um 1 m, mit Umschalt um 10 m. Ziehen außerhalb verschiebt die Ansicht, das Mausrad zoomt.",
     fieldMapAlignWhere: "Mitte x {x} m, z {z} m · Größe {w} × {h} m (Karte {map} m)",
     fieldMapAlignSave: "Speichern",
     fieldMapAlignReset: "Zurücksetzen",

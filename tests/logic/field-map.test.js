@@ -287,12 +287,14 @@ test('field map: the picture can be lined up with the fields, kept per map, and 
         canvas.dispatchEvent(ev2('pointermove', re.x1 + 20));
         canvas.dispatchEvent(ev2('pointerup', re.x1 + 20));
         assert.ok(fmap.picEdit.x1 - fmap.picEdit.x0 > 2 * half + 1, 'wider');
+        assert.ok(Math.abs((fmap.picEdit.x1 - fmap.picEdit.x0) - (fmap.picEdit.z1 - fmap.picEdit.z0)) < 0.001, 'and as much taller: the proportions stay');
         assert.ok(/m/.test(box.querySelector('.fields-map-crop-sides').textContent));
 
+        const placed = { ...fmap.picEdit };
         box.querySelector('[data-align="save"]').click();
         assert.strictEqual(fmap.picEdit, null);
         const saved = JSON.parse(getSetting('fieldMapPictures'))[fmap.data.modName];
-        assert.ok(Math.abs(saved.x0 - (-half + moved)) < 0.02 && saved.z0 === -half + 10, JSON.stringify(saved));
+        ['x0', 'z0', 'x1', 'z1'].forEach(k => assert.ok(Math.abs(saved[k] - placed[k]) < 0.01, k + ' ' + JSON.stringify(saved)));
         assert.deepStrictEqual(fieldMapPicRect(), saved, 'the picture is drawn there');
 
         // Cancel keeps it; Reset puts the picture back on the whole map.
