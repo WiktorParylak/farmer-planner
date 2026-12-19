@@ -8,6 +8,7 @@ Polska wersja listy zmian, pokazywana w aplikacji w oknie „Co nowego”. Wersj
 - **Planer paszy: wybór receptury mieszalnika**: świnie karmione z mieszalnika z kilkoma recepturami mają pod paszą rząd receptur do wyboru, a ta włączona w grze jest oznaczona *w grze*. Zapotrzebowanie na surowce liczy się według wybranej receptury, więc można zaplanować inną niż w grze — albo wskazać ją, gdy w grze żadna nie jest włączona (wcześniej po cichu przyjmowana była pierwsza). Wybranie receptury z gry sprawia, że plan znów idzie za grą.
 
 **Zmiany**
+- **Plan: czytelniejsza tabela pól**: cztery kolumny zamiast siedmiu — *Pole · ha*, *Uprawa · siew*, *Teraz → dalej*, *Zabiegi* — w każdej najważniejsze pogrubione, a szczegóły drobniej pod spodem. Przy uprawie widać spodziewany zbiór z pola (≈ litry; litry na hektar w dymku), przy zabiegach pH pola z Precision Farming (bez niego poziom wapna, na czerwono, gdy trzeba wapnować), a przy następnej pracy kreski: ile prac z listy pola jest już zrobionych. Sortowanie po *Pole* albo *ha*, *Uprawa* albo *siew* w nagłówkach.
 - **Planer paszy: czytelniejsze kafelki składników**: każdy kafelek zaczyna się od *Wystarczy* albo *Brakuje* z nadwyżką lub brakiem w litrach obok, a pod nim jest krótka lista: ta obora, wszystkie obory, zapas (z tym, co leży w zagrodach), zbiór — liczby wyrównane do prawej. Kafelek liczony dla wszystkich obór mówi o tym raz, pod paskiem, a *Zaplanuj w generatorze* jest na dole kafelka z brakiem.
 
 ## 0.12.2 — 2026-12-19

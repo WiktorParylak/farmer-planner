@@ -189,10 +189,14 @@ function sortFieldsForDisplay(fields, currentFarmMonth) {
     });
 }
 
+// A header cell holds one or two sort buttons (Field · ha, Crop · sowing): the
+// active button shows the arrow, its cell carries aria-sort.
 function updateFieldsSortHeaders() {
-    document.querySelectorAll('#fields-table thead [data-sort]').forEach(th => {
-        const active = fieldsSort.key === th.dataset.sort;
-        th.setAttribute('aria-sort', active ? (fieldsSort.dir > 0 ? 'ascending' : 'descending') : 'none');
+    document.querySelectorAll('#fields-table thead th').forEach(th => th.setAttribute('aria-sort', 'none'));
+    document.querySelectorAll('#fields-table thead [data-sort]').forEach(btn => {
+        const dir = fieldsSort.key === btn.dataset.sort ? (fieldsSort.dir > 0 ? 'ascending' : 'descending') : '';
+        btn.dataset.sortDir = dir;
+        if (dir) btn.closest('th').setAttribute('aria-sort', dir);
     });
 }
 
@@ -220,9 +224,16 @@ function fieldViewSoilImportHtml(farm) {
     return `<div class="field-view-soil-import-row"><button type="button" class="settings-btn field-view-soil-import" title="${escapeHtml(why)}" ${pfOn ? '' : 'disabled'}><i class="fa-solid fa-download" aria-hidden="true"></i> ${t('fieldViewSoilImport')}</button>${pfOn ? '' : `<span class="settings-hint">${escapeHtml(why)}</span>`}<button type="button" class="settings-btn field-view-soil-all">${t('fieldSoilOpen')}</button></div>${msg ? `<p class="settings-hint field-view-soil-msg">${msg}</p>` : ''}`;
 }
 
+// A month inside a caption, as written in a sentence: "September" in English
+// and German, "wrzesień" in Polish (the dictionary has them in capitals).
+function monthCaption(month) {
+    const m = (translateMonth(month) || '').toLocaleLowerCase(currentLang);
+    return currentLang === 'pl' ? m : m.charAt(0).toLocaleUpperCase(currentLang) + m.slice(1);
+}
+
 function catchCropCaption(field) {
     if (!field.catchCrop) return '';
-    const month = field.catchSowingMonth ? ` · ${translateMonth(field.catchSowingMonth)}` : '';
+    const month = field.catchSowingMonth ? ` · ${monthCaption(field.catchSowingMonth)}` : '';
     return `<span class="ha-caption catch-crop-caption">+ ${t('catchCropShort')}: ${translateCropName(field.catchCrop)}${month}</span>`;
 }
 
@@ -964,7 +975,10 @@ function workNextChipHtml(field, idx, farm) {
     if (!field.crop || isCutCrop(field.crop)) return '';
     const { next, done, total } = nextWorkStep(field, idx, farm);
     if (!next) return '';
-    const count = done ? ` <span class="work-count">${done}/${total}</span>` : '';
+    // How far along the list is: one segment per job, the done ones filled.
+    const count = total > 1
+        ? ` <span class="work-progress" role="img" aria-label="${done}/${total}">${Array.from({ length: total }, (_, i) => `<span class="work-progress-seg${i < done ? ' is-done' : ''}"></span>`).join('')}</span>`
+        : '';
     const due = fieldJobDue(field, next.step, getFarmCurrentMonth(farm), next.part);
     const hint = t('workBadgeHint') + (due ? '' : ' ' + t('workLaterHint'));
     return `<button type="button" class="work-open work-open--badge" data-idx="${idx}" title="${escapeHtml(hint)}"><span class="badge badge--job${due ? '' : ' badge--job-later'}">${escapeHtml(workStepLabel(field, next))}${count}</span></button>`;
@@ -1693,7 +1707,7 @@ function carriedOverRowsHtml(farm, month) {
     const archive = loadSeasonArchive(farm, viewedSeason);
     if (!archive) return '';
     const next = viewedSeason + 1;
-    const head = text => `<tr class="fields-carried-head"><td colspan="7">${escapeHtml(text)}</td></tr>`;
+    const head = text => `<tr class="fields-carried-head"><td colspan="4">${escapeHtml(text)}</td></tr>`;
     if (!Array.isArray(archive.carriedOver)) return head(t('seasonCarriedOld').replace('{n}', next));
     const rows = sortFieldsForDisplay(archive.carriedOver, month).filter(f => fieldMatchesSearch(f, farm));
     if (!rows.length) return '';
@@ -1702,11 +1716,9 @@ function carriedOverRowsHtml(farm, month) {
         const chips = (parts.length ? parts : [field.number || '–']).map(n => `<span class="field-number-chip">${escapeHtml(String(n))}</span>`).join('<span class="field-number-sep">–</span>');
         const name = fieldNameOf(farm, (field.number || '').toString().trim());
         return `<tr class="field-carried-row">
-            <td class="field-number-cell"><span class="field-number-chips">${chips}</span>${name ? `<span class="field-name">${escapeHtml(name)}</span>` : ''}</td>
-            <td>${parseFloat(field.area || 0).toFixed(2)} ha</td>
-            <td class="crop-cell"><span class="fill-label">${fillIconHtml(field.crop)}${escapeHtml(translateCropName(field.crop))}</span></td>
-            <td>${field.sowingMonth ? translateMonth(field.sowingMonth) : '-'}</td>
-            <td colspan="3"><span class="field-carried-note">${escapeHtml(t('seasonCarriedTo').replace('{n}', next))}</span></td>
+            <td class="field-number-cell"><span class="field-number-chips">${chips}</span>${name ? `<span class="field-name">${escapeHtml(name)}</span>` : ''}<span class="cell-sub field-area">${parseFloat(field.area || 0).toFixed(2)} ha</span></td>
+            <td class="crop-cell"><span class="cell-main"><span class="fill-label">${fillIconHtml(field.crop)}${escapeHtml(translateCropName(field.crop))}</span></span>${field.sowingMonth ? `<span class="cell-sub">${escapeHtml(t('fieldsSowShort').replace('{m}', monthCaption(field.sowingMonth)))}</span>` : ''}</td>
+            <td colspan="2"><span class="field-carried-note">${escapeHtml(t('seasonCarriedTo').replace('{n}', next))}</span></td>
         </tr>`;
     }).join('');
 }
@@ -1821,18 +1833,32 @@ function renderFieldsTable(fields) {
                 : `<span class="field-number-chip">${field.number || '–'}</span>`;
             const numberCellTitle = numberParts.length > 1 ? ` title="${field.number}"` : '';
 
+            // Crop caption: when it's sown and, this season, the harvest to expect.
+            const cropSub = [];
+            if (field.sowingMonth) cropSub.push(escapeHtml(t('fieldsSowShort').replace('{m}', monthCaption(field.sowingMonth))));
+            if (!isPastSeason && field.crop && !isCutCrop(field.crop)) {
+                const y = fieldExpectedYield(field, origIdx, field.crop, getSupplyRates(), farm);
+                if (y.perHa !== null && y.litres > 0) {
+                    const hint = t('harvestExpected').replace('{l}', Math.round(y.perHa).toLocaleString(FIN_LOCALE()));
+                    cropSub.push(`<span class="fields-yield" title="${escapeHtml(hint)}">${escapeHtml(t('fieldsYieldShort').replace('{l}', Math.round(y.litres).toLocaleString(FIN_LOCALE())))}</span>`);
+                }
+            }
+            // Soil caption: the game's pH with Precision Farming, else the lime level.
+            const limeCaption = limePf
+                ? t('fieldsPh').replace('{ph}', limePf.avg.toLocaleString(FIN_LOCALE(), { minimumFractionDigits: 1, maximumFractionDigits: 1 }))
+                : (limePh == null ? t('fieldsLimeNone') : t('fieldsLimePct').replace('{pct}', Math.round(limePh * 100)));
+            const limeWarn = limeStatus === 'warning';
+            const nowNext = isPastSeason || !farm ? '' : `${workNextChipHtml(field, origIdx, farm)}${fieldPlanBadgeHtml(fieldPlanStatus(farm, field), true)}`;
+
             const calloutHere = showOpenCallout && !openCalloutShown;
             if (calloutHere) openCalloutShown = true;
             htmlString += `
                 <tr class="${isSplit ? 'field-split-row' : ''}${field.lease ? ' field-lease-row' : ''}">
                     <td class="field-number-cell"${numberCellTitle}>${isPastSeason
                         ? `<span class="field-number-chips">${numberChipsHtml}</span>${fieldName ? `<span class="field-name">${escapeHtml(fieldName)}</span>` : ''}`
-                        : `<button type="button" class="field-open${calloutHere ? ' has-callout' : ''}" data-idx="${origIdx}" title="${t('fieldViewOpenHint')}"><span class="field-number-chips">${numberChipsHtml}<i class="fa-solid fa-up-right-from-square field-open-icon" aria-hidden="true"></i></span>${fieldName ? `<span class="field-name">${escapeHtml(fieldName)}</span>` : ''}</button>${calloutHere ? fieldOpenCalloutHtml() : ''}`}${leaseBadgeHtml(field, viewedSeason)}</td>
-                    <td>${areaCell}</td>
-                    <td class="crop-cell">${field.crop ? `<span class="fill-label">${fillIconHtml(field.crop)}${translateCropName(field.crop)}</span>` : '-'}${grassAge ? '' : rotationBadge}${grassAge ? grassAgeCaption(grassAge, rotationBadge) : ''}${catchCropCaption(field)}${isPastSeason ? '' : rotationCaptionHtml(farm, field, seasonHistory)}</td>
-                    <td>${field.sowingMonth ? translateMonth(field.sowingMonth) : '-'}</td>
-                    <td>${!isPastSeason && field.crop && !isCutCrop(field.crop) ? workCellHtml(field, origIdx, farm, stateBadge, stateLabel) : stateCellHtml(field, origIdx, isPastSeason, stateDisplay, farm ? getFarmCurrentMonth(farm) : null, farm)}</td>
-                    <td class="plan-next-cell">${isPastSeason || !farm ? '' : `<div class="state-pills">${workNextChipHtml(field, origIdx, farm)}${fieldPlanBadgeHtml(fieldPlanStatus(farm, field), true)}</div>`}</td>
+                        : `<button type="button" class="field-open${calloutHere ? ' has-callout' : ''}" data-idx="${origIdx}" title="${t('fieldViewOpenHint')}"><span class="field-number-chips">${numberChipsHtml}<i class="fa-solid fa-up-right-from-square field-open-icon" aria-hidden="true"></i></span>${fieldName ? `<span class="field-name">${escapeHtml(fieldName)}</span>` : ''}</button>${calloutHere ? fieldOpenCalloutHtml() : ''}`}<span class="cell-sub field-area">${areaCell}</span>${leaseBadgeHtml(field, viewedSeason)}</td>
+                    <td class="crop-cell"><span class="cell-main">${field.crop ? `<span class="fill-label">${fillIconHtml(field.crop)}${translateCropName(field.crop)}</span>` : '–'}${grassAge ? '' : rotationBadge}</span>${grassAge ? grassAgeCaption(grassAge, rotationBadge) : ''}${cropSub.length ? `<span class="cell-sub">${cropSub.join(' · ')}</span>` : ''}${catchCropCaption(field)}${isPastSeason ? '' : rotationCaptionHtml(farm, field, seasonHistory)}</td>
+                    <td class="plan-next-cell">${!isPastSeason && field.crop && !isCutCrop(field.crop) ? workCellHtml(field, origIdx, farm, stateBadge, stateLabel) : stateCellHtml(field, origIdx, isPastSeason, stateDisplay, farm ? getFarmCurrentMonth(farm) : null, farm)}${nowNext ? `<div class="state-pills now-next">${nowNext}</div>` : ''}</td>
                     <td class="treatments-cell">
                         ${(() => {
                             // Current season: chips are buttons (lime asks first, rolling toggles).
@@ -1845,6 +1871,7 @@ function renderFieldsTable(fields) {
                             const rollingHtml = rollingChipHtml(field, origIdx, isPastSeason);
                             return limeHtml + fertChipHtml(field, origIdx, isPastSeason) + rollingHtml + weedsChipHtml(field, origIdx, isPastSeason);
                         })()}
+                        <span class="cell-sub fields-ph${limeWarn ? ' is-warn' : ''}" title="${escapeHtml(limeHint)}">${escapeHtml(limeCaption)}</span>
                     </td>
                 </tr>
             `;
@@ -1853,9 +1880,9 @@ function renderFieldsTable(fields) {
     if (isPastSeason) htmlString += carriedOverRowsHtml(farm, currentFarmMonth);
     const searching = !!fieldSearchQuery() && fields && fields.length > 0;
     if (searching && !shownCount) {
-        htmlString = `<tr class="fields-search-empty"><td colspan="7">${escapeHtml(t('fieldsSearchNone'))}</td></tr>`;
+        htmlString = `<tr class="fields-search-empty"><td colspan="4">${escapeHtml(t('fieldsSearchNone'))}</td></tr>`;
     }
-    if (!isPastSeason && !isEditMode && !(fields && fields.length)) htmlString = fieldsEmptyStateHtml(farm, 7);
+    if (!isPastSeason && !isEditMode && !(fields && fields.length)) htmlString = fieldsEmptyStateHtml(farm, 4);
     fieldsBody.innerHTML = htmlString;
     renderFieldsTimeline(fields);
     renderBulkBar();
@@ -2035,7 +2062,7 @@ function buildFieldEditCard(field, opts) {
 
     return `
         <tr class="field-edit-tr${isSplit ? ' field-split-row' : ''}${field.lease ? ' field-lease-row' : ''}" data-extra="${escapeHtml(JSON.stringify(fieldExtras(field)))}" data-manure="${field.manure ? '1' : '0'}" data-fertilizer="${field.fertilizer ? '1' : '0'}"            data-state="${field.state === 'Planted' ? 'Planted' : 'To Plant'}" data-tillage="${field.tillage === 'plowed' || field.tillage === 'noTill' ? field.tillage : ''}" data-lime-season="${limeSeason}" data-lime-ph="${limePh != null ? limePh : ''}">
-            <td colspan="7">
+            <td colspan="4">
                 <div class="field-card">
                     <label class="field-card-select" title="${t('bulkSelectCard')}"><input type="checkbox" class="edit-bulk-check fp-check" aria-label="${t('bulkSelectCard')}"></label>
                     <button type="button" class="delete-row-btn field-card-delete" data-click="field-delete" title="${t('delete')}" aria-label="${t('delete')}"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
@@ -2118,7 +2145,7 @@ function renderEditTableWithDropdowns(fields) {
 
     htmlString += `
         <tr class="add-field-tr">
-            <td colspan="7" class="add-row-trigger" data-click="field-add-row" title="${t('addRowSplitHint')}">
+            <td colspan="4" class="add-row-trigger" data-click="field-add-row" title="${t('addRowSplitHint')}">
                 ${t('addNewField')}
             </td>
         </tr>

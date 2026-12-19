@@ -99,8 +99,8 @@ function tutDemoItem() {
 // Read-only fields table row by its displayed field number ("1", "5–6").
 function tutFieldRow(number) {
     return tqa('#fields-body tr').find(tr => {
-        const cell = tr.querySelector('.field-number-cell');
-        return cell && cell.textContent.replace(/\s/g, '') === number;
+        const chips = tr.querySelector('.field-number-cell .field-number-chips');
+        return chips && chips.textContent.replace(/\s/g, '') === number;
     }) || null;
 }
 

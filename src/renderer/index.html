@@ -236,13 +236,10 @@
                             <table id="fields-table">
                                 <thead>
                                     <tr>
-                                        <th class="is-sortable" data-sort="number" data-i18n="thFieldNo">Field No.</th>
-                                        <th class="is-sortable" data-sort="ha" data-i18n="thFieldHa">Field Ha</th>
-                                        <th class="is-sortable" data-sort="crop" data-i18n="thCrop">Crop</th>
-                                        <th class="is-sortable" data-sort="sow" data-i18n="thSowingMth">Sowing Mth</th>
-                                        <th class="is-sortable" data-sort="state" data-i18n="thState">State</th>
-                                                                                <th data-i18n="thPlanNext">Next</th>
-                                        <th data-i18n="thSoil">Soil</th>
+                                        <th class="fields-th-field"><button type="button" class="th-sort" data-sort="number" data-i18n="thField">Field</button><span class="th-sort-sep" aria-hidden="true">·</span><button type="button" class="th-sort th-sort--sub" data-sort="ha">ha</button></th>
+                                        <th class="fields-th-crop"><button type="button" class="th-sort" data-sort="crop" data-i18n="thCrop">Crop</button><span class="th-sort-sep" aria-hidden="true">·</span><button type="button" class="th-sort th-sort--sub" data-sort="sow" data-i18n="thSowShort">sowing</button></th>
+                                        <th class="fields-th-now"><button type="button" class="th-sort" data-sort="state" data-i18n="thNowNext">Now → next</button></th>
+                                        <th class="fields-th-soil" data-i18n="thSoil">Soil</th>
                                     </tr>
                                 </thead>
                                 <tbody id="fields-body">

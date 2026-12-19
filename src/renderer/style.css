@@ -3995,6 +3995,152 @@ th.is-sortable[aria-sort="descending"]::after {
   color: var(--color-ink-soft);
 }
 
+/* --- Plan table: four columns, each cell a main line and a small caption --- */
+#fields-table:not(.is-edit-cards) tbody td {
+  padding: 10px 14px;
+  vertical-align: top;
+}
+
+#fields-table:not(.is-edit-cards) thead th {
+  padding: 12px 14px;
+}
+
+/* Field and Soil take only what they need; Crop and Now share the rest. */
+#fields-table .fields-th-field,
+#fields-table .fields-th-soil {
+  width: 1%;
+  white-space: nowrap;
+}
+
+#fields-table .fields-th-crop {
+  width: 40%;
+}
+
+#fields-table .cell-main {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: var(--fs-lg);
+  font-weight: 600;
+}
+
+#fields-table .cell-sub {
+  display: block;
+  margin-top: 3px;
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  line-height: 1.35;
+  color: var(--color-ink-soft);
+}
+
+/* The field's area under its number, the plot and split notes smaller below. */
+#fields-table .field-area {
+  margin-top: 6px;
+  font-weight: 600;
+  color: var(--color-ink);
+}
+
+.fields-yield {
+  font-weight: 600;
+  color: var(--color-primary-dark);
+  cursor: help;
+}
+
+/* pH (or the lime level) under the treatment chips; rust when lime is due. */
+#fields-table .fields-ph {
+  margin-top: 5px;
+  font-variant-numeric: tabular-nums;
+  cursor: help;
+}
+
+#fields-table .fields-ph.is-warn {
+  color: var(--color-rust);
+  font-weight: 700;
+}
+
+/* Now → next: the state on top, the next job and the plan badge in a row below. */
+.plan-next-cell .state-pills.now-next {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.plan-next-cell .now-next > button,
+.plan-next-cell .now-next .badge {
+  width: auto;
+}
+
+/* Jobs of the field's list done so far, one segment each. */
+.work-progress {
+  display: inline-flex;
+  gap: 2px;
+  margin-left: 6px;
+  vertical-align: middle;
+}
+
+.work-progress-seg {
+  width: 7px;
+  height: 4px;
+  border-radius: var(--radius-pill);
+  background-color: var(--color-border-strong);
+}
+
+.work-progress-seg.is-done {
+  background-color: var(--color-primary);
+}
+
+/* Header: one or two sort buttons per column ("Field · ha"). */
+.th-sort {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  color: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.th-sort:hover {
+  color: var(--color-primary-dark);
+}
+
+.th-sort:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+  border-radius: var(--radius-small);
+}
+
+.th-sort--sub {
+  font-weight: 600;
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.th-sort-sep {
+  margin: 0 6px;
+  color: var(--color-ink-faint);
+}
+
+.th-sort[data-sort-dir="ascending"],
+.th-sort[data-sort-dir="descending"] {
+  color: var(--color-ink);
+}
+
+.th-sort[data-sort-dir="ascending"]::after,
+.th-sort[data-sort-dir="descending"]::after {
+  margin-left: 4px;
+  font-size: 0.85em;
+}
+
+.th-sort[data-sort-dir="ascending"]::after { content: "\25B2"; }
+.th-sort[data-sort-dir="descending"]::after { content: "\25BC"; }
+
 /* Search box between the season title and its buttons. */
 .fields-search {
   display: flex;
@@ -5373,7 +5519,7 @@ select:focus-visible,
   }
 
   #fields-table:not(.is-edit-cards) {
-    min-width: 900px;
+    min-width: 760px;
   }
 
   .main-table-header-btns button,
@@ -9451,16 +9597,6 @@ button.tillage-switch-option {
   color: var(--color-ink-faint);
   font-weight: 500;
   box-shadow: inset 0 0 0 1px var(--color-border);
-}
-
-.badge--job .work-count {
-  margin-left: 4px;
-}
-
-.work-count {
-  font-family: var(--font-mono);
-  font-weight: 600;
-  opacity: 0.75;
 }
 
 .work-modal .modal-content.work-content {
