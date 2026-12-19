@@ -15,7 +15,6 @@ const FIELD_MAP_LAYERS = [
     { id: 'next', icon: 'fa-forward', label: 'fieldMapLayerNext' },
     { id: 'owned', icon: 'fa-house-flag', label: 'fieldMapLayerOwned' },
     { id: 'ph', icon: 'fa-vial', label: 'fieldMapLayerPh', raster: true },
-    { id: 'lime', icon: 'fa-mountain', label: 'fieldMapLayerLime', raster: true },
     { id: 'nitrogen', icon: 'fa-leaf', label: 'fieldMapLayerNitrogen', raster: true },
     { id: 'soil', icon: 'fa-layer-group', label: 'fieldMapLayerSoil', raster: true },
     { id: 'yield', icon: 'fa-wheat-awn', label: 'fieldMapLayerYield', raster: true }
@@ -174,7 +173,42 @@ function fieldMapGrid(side) {
 
 function fieldMapBaseLayer(kind) {
     const L = (fmap.data && fmap.data.layers) || {};
+    if (kind === 'crop') return L.fruits;
     return kind === 'lime' ? L.ph : L[kind];
+}
+
+// Drawn pixel by pixel: the PF layers, and the crop now when the save's
+// crops could be read (else each field in its plan crop's colour).
+function fieldMapIsRaster(layer) {
+    const def = FIELD_MAP_LAYERS.find(l => l.id === layer);
+    return !!(def && def.raster) || (layer === 'crop' && !!fieldMapBaseLayer('crop'));
+}
+
+// The game's name of the crop growing at a cell of the crop layer ('' = none).
+function fieldMapFruitAt(i) {
+    const fr = fieldMapBaseLayer('crop');
+    const v = fr && fr.data[i];
+    return v ? formatCropName(fr.names[v] || '') : '';
+}
+
+// The crop layer: every field's ground in the colour of what grows there.
+function fieldMapCropRgba(fr) {
+    const grid = fieldMapGrid(fr.w), px = new Uint8ClampedArray(fr.w * fr.h * 4);
+    const probe = document.createElement('canvas').getContext('2d');
+    const rgb = {};
+    Object.entries(fr.names).forEach(([v, name]) => {
+        probe.fillStyle = '#000';
+        probe.fillStyle = rotationCropColor(formatCropName(name));
+        const hex = String(probe.fillStyle);
+        rgb[v] = /^#[0-9a-f]{6}$/i.test(hex) ? [1, 3, 5].map(k => parseInt(hex.slice(k, k + 2), 16)) : null;
+    });
+    for (let i = 0; i < fr.data.length; i++) {
+        const c = grid[i] && rgb[fr.data[i]];
+        if (!c) continue;
+        const o = i * 4;
+        px[o] = c[0]; px[o + 1] = c[1]; px[o + 2] = c[2]; px[o + 3] = 200;
+    }
+    return { w: fr.w, h: fr.h, data: px };
 }
 
 function fieldMapRaster(kind) {
@@ -185,7 +219,7 @@ function fieldMapRaster(kind) {
         const grid = fieldMapGrid(base.w), interest = fieldMapInterest();
         const mask = new Uint8Array(grid.length);
         for (let i = 0; i < grid.length; i++) mask[i] = grid[i] && (!interest.size || interest.has(String(grid[i]))) ? 1 : 0;
-        const rgba = fieldMapCore.buildLayerRgba(kind, fmap.data, mask);
+        const rgba = kind === 'crop' ? fieldMapCropRgba(base) : fieldMapCore.buildLayerRgba(kind, fmap.data, mask);
         if (rgba) {
             const c = document.createElement('canvas');
             c.width = rgba.w; c.height = rgba.h;
@@ -353,7 +387,7 @@ function fieldMapDraw() {
     if (!fmap.view) fieldMapFitView();
     const M = d.mapSize, s = fieldMapScale();
     const [ox, oy] = fieldMapToScreen(-M / 2, -M / 2);
-    const layer = fieldMapLayer(), def = FIELD_MAP_LAYERS.find(l => l.id === layer);
+    const layer = fieldMapLayer(), raster = fieldMapIsRaster(layer);
     // Everything inside the shown part of the map only.
     const fr = fieldMapFrame(), [fx0, fy0] = fieldMapToScreen(fr.x0, fr.z0);
     ctx.save();
@@ -376,7 +410,7 @@ function fieldMapDraw() {
         r.forEach(([x, z], i) => { const [px, py] = fieldMapToScreen(x, z); if (i) ctx.lineTo(px, py); else ctx.moveTo(px, py); });
         ctx.closePath();
     }));
-    ctx.fillStyle = def.raster ? 'rgba(12, 18, 14, 0.3)' : 'rgba(12, 18, 14, 0.12)';
+    ctx.fillStyle = raster ? 'rgba(12, 18, 14, 0.3)' : 'rgba(12, 18, 14, 0.12)';
     ctx.fillRect(ox, oy, M * s, M * s);
     if (ownIds.size) {
         ctx.beginPath();
@@ -386,7 +420,7 @@ function fieldMapDraw() {
         ctx.fill('evenodd');
     }
 
-    if (def.raster) {
+    if (raster) {
         const r = fieldMapRaster(layer);
         if (r) {
             ctx.imageSmoothingEnabled = false;
@@ -403,7 +437,7 @@ function fieldMapDraw() {
     fieldsInOrder.forEach(f => {
         const id = String(f.id), inPlan = !!fmap.plan[id], own = ownIds.has(id);
         tracePath(f);
-        if (!def.raster && matches(id)) {
+        if (!raster && matches(id)) {
             const color = layer === 'owned' ? fieldMapHoldColor(fieldMapHoldOf(id)) : (inPlan ? rotationCropColor(fieldMapCropOf(id, layer)) : '');
             if (color && color !== 'transparent') {
                 ctx.globalAlpha = 0.62;
@@ -612,6 +646,18 @@ function fieldMapLegendHtml() {
     if (!d || !d.ok) return '';
     const layer = fieldMapLayer();
     const swatch = (color, label) => `<span class="fields-map-key"><span class="fields-map-swatch" style="background:${escapeHtml(color)}"></span>${label}</span>`;
+    if (layer === 'crop' && fieldMapBaseLayer('crop')) {
+        const fr = fieldMapBaseLayer('crop'), grid = fieldMapGrid(fr.w), interest = fieldMapInterest(), count = {};
+        for (let i = 0; i < fr.data.length; i++) {
+            if (!grid[i] || !fr.data[i] || (interest.size && !interest.has(String(grid[i])))) continue;
+            const name = fieldMapFruitAt(i);
+            if (name) count[name] = (count[name] || 0) + 1;
+        }
+        const crops = Object.keys(count).sort((a, b) => translateCropName(a).localeCompare(translateCropName(b)));
+        const source = `<span class="fields-map-source"><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i> ${escapeHtml(t('fieldMapFromSave'))}</span>`;
+        if (!crops.length) return `<p class="fields-map-note">${escapeHtml(t('fieldMapNoCrops'))}</p><div class="fields-map-notes">${source}</div>`;
+        return `<div class="fields-map-keys">${crops.map(c => swatch(rotationCropColor(c), `${fillIconHtml(c, 'fields-map-key-icon')}${escapeHtml(translateCropName(c))}`)).join('')}</div><div class="fields-map-notes">${source}</div>`;
+    }
     if (layer === 'crop' || layer === 'next') {
         const crops = [...new Set(Object.keys(fmap.plan).map(id => fieldMapCropOf(id, layer)).filter(Boolean))]
             .sort((a, b) => translateCropName(a).localeCompare(translateCropName(b)));
@@ -624,7 +670,7 @@ function fieldMapLegendHtml() {
     const base = fieldMapBaseLayer(layer);
     if (!base) return `<p class="fields-map-note">${escapeHtml(t(layer === 'yield' ? 'fieldMapNoYield' : 'fieldMapNoPf'))}</p>`;
     const source = `<span class="fields-map-source"><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i> ${escapeHtml(t('fieldMapFromSave'))}</span>`;
-    const faded = layer === 'ph' || layer === 'lime' || layer === 'nitrogen'
+    const faded = layer === 'ph' || layer === 'nitrogen'
         ? `<span class="fields-map-source"><span class="fields-map-swatch is-faded" aria-hidden="true"></span>${escapeHtml(t('fieldMapUnsampled'))}</span>` : '';
     if (layer === 'soil') {
         const keys = fieldMapCore.FIELD_MAP_SOIL_COLORS.map((c, i) => swatch(c, escapeHtml(soilLabel(FIELD_MAP_SOIL_IDS[i])))).join('');
@@ -633,17 +679,17 @@ function fieldMapLegendHtml() {
     // A colour bar from the game's own scale, with its ends and middle.
     const r = fieldMapCore.FIELD_MAP_RASTERS[layer];
     const lut = fieldMapCore.scaleLut(d.scales[layer]);
-    const states = layer === 'lime' ? [0, 1, 2, 3, 4, 5, 6, 7] : layer === 'nitrogen' ? [1, 9, 17, 25, 33, 41, 45] : [1, 5, 9, 13, 17, 21, 25, 29, 31];
+    const states = layer === 'nitrogen' ? [1, 9, 17, 25, 33, 41, 45] : [1, 5, 9, 13, 17, 21, 25, 29, 31];
     const grad = states.map(v => `rgb(${lut[v].join(',')})`).join(', ');
     const mid = (r.min + r.max) / 2;
-    const ends = [r.min, mid, r.max].map(v => `<span>${escapeHtml(layer === 'lime' ? (v ? `−${fieldMapFmt(v, 2)}` : t('fieldMapLimeOk')) : fieldMapValueText(layer, v))}</span>`).join('');
+    const ends = [r.min, mid, r.max].map(v => `<span>${escapeHtml(fieldMapValueText(layer, v))}</span>`).join('');
     return `<div class="fields-map-scale"><span class="fields-map-bar-gradient" style="background:linear-gradient(90deg, ${grad})"></span><span class="fields-map-scale-ends">${ends}</span></div>`
         + `<div class="fields-map-notes">${source}${faded}</div>`;
 }
 
 function fieldMapTipHtml(hit) {
     const id = hit.id, entries = fmap.plan[id] || [];
-    const layer = fieldMapLayer(), def = FIELD_MAP_LAYERS.find(l => l.id === layer);
+    const layer = fieldMapLayer();
     const name = entries.length ? fieldNameOf(fmap.farm, String(entries[0].field.number || '').trim()) : '';
     let html = `<strong>${escapeHtml(t('fieldMapField').replace('{n}', id))}${name ? ' · ' + escapeHtml(name) : ''}</strong>`;
     if (!entries.length) html += `<span>${escapeHtml(t(fieldMapHoldOf(id) === 'owned' ? 'fieldMapOwnedNotPlanned' : 'fieldMapNotInPlan'))}</span>`;
@@ -657,7 +703,10 @@ function fieldMapTipHtml(hit) {
         }
     }
     if (layer === 'owned') html += `<span>${escapeHtml(t('fieldMapHold_' + (fieldMapHoldOf(id) || 'none')))}</span>`;
-    if (def.raster && fieldMapBaseLayer(layer)) {
+    if (layer === 'crop' && fieldMapBaseLayer('crop')) {
+        const here = fieldMapFruitAt(hit.cell(fieldMapBaseLayer('crop').w));
+        html += `<span>${escapeHtml(t('fieldMapInGame'))}: ${here ? `${fillIconHtml(here, 'fields-map-key-icon')}${escapeHtml(translateCropName(here))}` : escapeHtml(t('fieldMapNoCrop'))}</span>`;
+    } else if (fieldMapIsRaster(layer) && fieldMapBaseLayer(layer)) {
         const base = fieldMapBaseLayer(layer);
         const here = fieldMapCore.layerValueAt(layer, fmap.data, hit.cell(base.w));
         const st = fieldMapStats(layer)[id];
@@ -670,6 +719,12 @@ function fieldMapTipHtml(hit) {
                 avg = soilMixLabel(mix);
             } else avg = fieldMapValueText(layer, st.avg);
             html += `<span>${escapeHtml(t('fieldMapFieldAvg'))}: ${escapeHtml(avg)}</span>`;
+            if (layer === 'ph') {
+                // How much lime the spot and the field need: pH short of the soil's optimum.
+                const short = fieldMapCore.layerValueAt('lime', fmap.data, hit.cell(base.w)), lime = fieldMapStats('lime')[id];
+                html += `<span>${escapeHtml(t('fieldMapLimeLabel'))}: ${escapeHtml(fieldMapValueText('lime', short))}</span>`;
+                if (lime && lime.avg != null) html += `<span>${escapeHtml(t('fieldMapFieldAvg'))}: ${escapeHtml(fieldMapValueText('lime', lime.avg))}</span>`;
+            }
             if (layer !== 'yield' && st.sampled < 0.999) html += `<span class="fields-map-tip-faint">${escapeHtml(t('fieldMapSampledShare').replace('{p}', Math.round(st.sampled * 100)))}</span>`;
         }
     }

@@ -448,9 +448,58 @@ function buildOverview(job) {
     }
 }
 
+// --- Crops in the ground -------------------------------------------------------------
+// densityMap_fruits: per pixel the crop's number in the game's list (low 6
+// bits; 0 = none) and its growth state (high 6). The save doesn't say which
+// number is which crop, but fields.xml names the crop on every field: the
+// number covering most of a field is that crop. -> { idx: 'MAIZE' }
+function fruitNamesFromFields(fruits, ids, fieldsXml) {
+    const crop = {};
+    for (const m of String(fieldsXml || '').matchAll(/<field\b[^>]*\bid="(\d+)"[^>]*\bfruitType="([A-Za-z0-9_]+)"/g)) {
+        if (m[2] !== 'UNKNOWN') crop[m[1]] = m[2];
+    }
+    const per = {};
+    for (let i = 0; i < ids.length; i++) {
+        const id = ids[i], v = fruits[i];
+        if (!id || !v || !crop[id]) continue;
+        const c = per[id] || (per[id] = {});
+        c[v] = (c[v] || 0) + 1;
+    }
+    const votes = {};
+    Object.entries(per).forEach(([id, c]) => {
+        const top = Object.entries(c).sort((a, b) => b[1] - a[1])[0];
+        const v = votes[top[0]] || (votes[top[0]] = {});
+        v[crop[id]] = (v[crop[id]] || 0) + 1;
+    });
+    const names = {};
+    Object.entries(votes).forEach(([idx, v]) => { names[idx] = Object.entries(v).sort((a, b) => b[1] - a[1])[0][0]; });
+    return names;
+}
+
+// The save's crops on a side² grid (the middle pixel of each cell):
+// { w, h, data (crop number), state (growth state), names } or null.
+function readFruitLayer(saveDir, idGrid) {
+    const p = path.join(saveDir, 'densityMap_fruits.gdm');
+    if (!fs.existsSync(p)) return null;
+    const g = require('./tramlines-core').gdmDecode(fs.readFileSync(p));
+    const side = idGrid.side, step = g.dim / side, off = Math.floor(step / 2);
+    const data = new Uint8Array(side * side), state = new Uint8Array(side * side);
+    for (let y = 0; y < side; y++) {
+        const row = (Math.floor(y * step) + off) * g.dim;
+        for (let x = 0; x < side; x++) {
+            const v = g.values[row + Math.floor(x * step) + off];
+            data[y * side + x] = v & 63;
+            state[y * side + x] = (v >> 6) & 63;
+        }
+    }
+    let fieldsXml = '';
+    try { fieldsXml = fs.readFileSync(path.join(saveDir, 'fields.xml'), 'utf-8'); } catch { /* no names */ }
+    return { w: side, h: side, data, state, names: fruitNamesFromFields(data, idGrid.data, fieldsXml) };
+}
+
 // --- Main entry ---------------------------------------------------------------------
 // { ok:true, mapTitle, modName, mapSize, fields: [{ id, pts }], owned: [ids],
-//   layers: { soil, ph, nitrogen, yield } ({ w, h, data } or absent), scales,
+//   layers: { soil, ph, nitrogen, yield, fruits } ({ w, h, data } or absent), scales,
 //   overview: { png, ready, job } | null }
 // or { ok:false, reason } (reasons as readFieldSoilFromSave).
 function readFieldMap(careerSavegamePath, farmId, cacheDir) {
@@ -495,6 +544,7 @@ function readFieldMap(careerSavegamePath, farmId, cacheDir) {
             const p = path.join(saveDir, FIELD_MAP_RASTERS[kind].file);
             try { if (fs.existsSync(p)) layers[kind] = soilIo.decodeGrle(fs.readFileSync(p)); } catch { /* a layer we can't read stays off */ }
         });
+        try { const fr = readFruitLayer(saveDir, idGrid); if (fr) layers.fruits = fr; } catch { /* no crops then */ }
         return {
             ok: true, mapTitle, modName: map.modName, mapSize: map.mapSize, fields, idGrid, shapes,
             info: fieldGridInfo(idGrid, map.mapSize),
@@ -511,7 +561,7 @@ function readFieldMap(careerSavegamePath, farmId, cacheDir) {
 
 module.exports = {
     FIELD_MAP_RASTERS, FIELD_MAP_VALUE, FIELD_MAP_SOIL_COLORS, FIELD_MAP_OVERVIEW_SIZE,
-    readFieldMap, buildOverview, overviewJob, parsePfScales, scaleLut, pfColor, linearToSrgb,
+    readFieldMap, readFruitLayer, fruitNamesFromFields, buildOverview, overviewJob, parsePfScales, scaleLut, pfColor, linearToSrgb,
     overviewFrame, buildLayerRgba, layerValueAt, sampledAt, limeShortfall, fieldLayerStats,
     groundFieldLabels, fieldsFromLabels, fieldsFromPolygons, idGridFromFields, idGridAt, ringArea, fieldGridInfo
 };

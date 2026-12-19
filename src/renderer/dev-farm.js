@@ -746,10 +746,21 @@ function devFieldMap() {
             px[o] = c[0] + nz - 9; px[o + 1] = c[1] + nz - 9; px[o + 2] = c[2] + nz - 9; px[o + 3] = 255;
         }
     }
+    // What grows in the ground: a crop per field, numbered like the game's
+    // list (the numbers mean nothing here); a strip of field 4 in barley.
+    const fruitNames = { 8: 'WHEAT', 9: 'CANOLA', 10: 'BARLEY', 11: 'MAIZE', 7: 'GRASS', 12: 'POTATO' };
+    const fruitOf = [8, 9, 10, 11, 7, 12];
+    const fruits = { w: side, h: side, data: new Uint8Array(side * side), state: new Uint8Array(side * side), names: fruitNames };
+    for (let i = 0; i < pgrid.length; i++) {
+        const id = pgrid[i];
+        if (!id || id === 6 || id > 17) continue;
+        fruits.data[i] = id === 4 && (i % side) % 40 < 8 ? 10 : fruitOf[id % 6];
+        fruits.state[i] = 3;
+    }
     return {
         ok: true, mapTitle: 'Green Valley', modName: 'dev-farm', mapSize, fields, owned, shapes: 'outlines',
         idGrid: { side, data: pgrid },
-        layers: { soil, ph, nitrogen, yield: yieldMap },
+        layers: { soil, ph, nitrogen, yield: yieldMap, fruits },
         overviewRgba: { w: side, h: side, data: px }
     };
 }

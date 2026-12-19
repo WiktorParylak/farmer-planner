@@ -173,6 +173,14 @@ test('field map: the dark frame of the picture is found, like the game cuts it',
     assert.deepStrictEqual(fmT.overviewFrame(px, n, n), { l: 0, r: 0, t: 0, b: 0 });
 });
 
+test('field map: the crop numbers of the save get their names from the fields', () => {
+    // Two fields of maize (number 11), one of canola (9) with a strip of 11; an unknown field.
+    const ids = new Uint16Array([1, 1, 1, 2, 2, 3, 3, 3, 4, 4]);
+    const fruits = new Uint8Array([11, 11, 0, 11, 11, 9, 9, 11, 5, 5]);
+    const xml = '<fields><field id="1" fruitType="MAIZE"/><field id="2" fruitType="MAIZE"/><field id="3" plannedFruit="X" fruitType="CANOLA"/><field id="4" fruitType="UNKNOWN"/></fields>';
+    assert.deepStrictEqual(fmT.fruitNamesFromFields(fruits, ids, xml), { 11: 'MAIZE', 9: 'CANOLA' });
+});
+
 test('field map: DLC maps say why there\'s no map', () => {
     const { tmp, save, cacheDir } = fmMapSave('pdlc_highlandsFishingPack.HighlandsMap');
     try {
@@ -209,9 +217,10 @@ test('field map: the view shows the test farm, switches layers and opens a field
         const box = document.getElementById('fields-map');
         assert.ok(!box.hidden && document.getElementById('fields-table-wrap').hidden);
         await waitFor(() => fmap.data && fmap.data.ok && fmap.view, 'the map');
-        assert.strictEqual(box.querySelectorAll('.fields-map-layer').length, 8);
+        assert.strictEqual(box.querySelectorAll('.fields-map-layer').length, 7);
         const legend = () => box.querySelector('.fields-map-legend');
-        assert.ok(legend().querySelectorAll('.fields-map-key').length >= 5, 'a key per crop on the plan');
+        assert.ok(legend().querySelectorAll('.fields-map-key').length >= 5, 'a key per crop growing on the farm');
+        assert.ok(fieldMapIsRaster('crop') && fieldMapRaster('crop'), 'the crops pixel by pixel');
 
         box.querySelector('.fields-map-layer[data-layer="ph"]').click();
         assert.strictEqual(getSetting('fieldMapLayer'), 'ph');
