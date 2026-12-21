@@ -39,3 +39,6 @@ build-cache/
 ~*
 promo-*.png
 Assets/*.vectorcraft
+
+# Game scripts unpacked for reference (not ours to publish)
+chujki/
