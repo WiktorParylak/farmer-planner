@@ -4058,6 +4058,12 @@ th.is-sortable[aria-sort="descending"]::after {
   cursor: help;
 }
 
+/* Nitrogen under it: in the soil / the crop's target. */
+#fields-table .fields-n {
+  font-variant-numeric: tabular-nums;
+  cursor: help;
+}
+
 #fields-table .fields-ph.is-warn {
   color: var(--color-rust);
   font-weight: 700;

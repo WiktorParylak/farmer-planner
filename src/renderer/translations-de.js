@@ -178,6 +178,8 @@ const UI = {
     thNowNext: "Jetzt → als Nächstes",
     fieldsSowShort: "Aussaat: {m}",
     fieldsYieldShort: "≈ {l} l",
+    fieldsN: "N {n}/{opt} kg/ha",
+    fieldsNHint: "Stickstoff im Boden {n} kg/ha · Ziel für diese Feldfrucht auf diesem Boden {opt} kg/ha",
     fieldsPh: "pH {ph}",
     fieldsLimePct: "Kalk {pct}%",
     fieldsLimeNone: "nie gekalkt",

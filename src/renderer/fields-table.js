@@ -1856,6 +1856,17 @@ function renderFieldsTable(fields) {
                 ? t('fieldsPh').replace('{ph}', limePf.avg.toLocaleString(FIN_LOCALE(), { minimumFractionDigits: 1, maximumFractionDigits: 1 }))
                 : (limePh == null ? t('fieldsLimeNone') : t('fieldsLimePct').replace('{pct}', Math.round(limePh * 100)));
             const limeWarn = limeStatus === 'warning';
+            // Nitrogen under it: what's in the soil (Precision Farming, else typed in the
+            // field's fertilization plan) / the crop's target on this field's soil.
+            let nCaption = '', nHint = '';
+            if (!isPastSeason && field.crop && area > 0) {
+                const d = computeFieldFertPlan(fertPlanKey(field, origIdx), fertPlanSoilKey(field, origIdx), field.crop, area, getSupplyRates());
+                if (d.existingFromGame || d.existingRate > 0) {
+                    const kg = v => Math.round(v).toLocaleString(FIN_LOCALE());
+                    nCaption = t('fieldsN').replace('{n}', kg(d.existingRate)).replace('{opt}', kg(d.targetRate));
+                    nHint = t('fieldsNHint').replace('{n}', kg(d.existingRate)).replace('{opt}', kg(d.targetRate));
+                }
+            }
             const nowNext = isPastSeason || !farm ? '' : `${workNextChipHtml(field, origIdx, farm)}${fieldPlanBadgeHtml(fieldPlanStatus(farm, field), true)}`;
 
             const calloutHere = showOpenCallout && !openCalloutShown;
@@ -1880,6 +1891,7 @@ function renderFieldsTable(fields) {
                             return limeHtml + fertChipHtml(field, origIdx, isPastSeason) + rollingHtml + weedsChipHtml(field, origIdx, isPastSeason);
                         })()}
                         <span class="cell-sub fields-ph${limeWarn ? ' is-warn' : ''}" title="${escapeHtml(limeHint)}">${escapeHtml(limeCaption)}</span>
+                        ${nCaption ? `<span class="cell-sub fields-n" title="${escapeHtml(nHint)}">${escapeHtml(nCaption)}</span>` : ''}
                     </td>
                 </tr>
             `;
