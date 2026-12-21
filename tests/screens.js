@@ -36,6 +36,8 @@ const VIEWS = {
     'field-crop-rotation-mod': `(() => { openFieldModal(getCurrentFarm().fields.findIndex(f => f.number === '3-4'), 'crop'); [...document.querySelectorAll('#field-modal-body h4')].find(h => h.textContent === t('rcrTitle')).scrollIntoView({ block: 'start' }); })()`,
     'field-soil-legume-n': `(() => { openFieldModal(getCurrentFarm().fields.findIndex(f => f.number === '2'), 'soil'); document.querySelector('#field-modal-body .fertplan-legume').scrollIntoView({ block: 'center' }); })()`,
     'field-history': `openFieldModal(0, 'history')`,
+    'field-narrow': `(() => { openFieldModal(0, 'crop'); document.querySelector('#field-modal .field-modal-content').style.width = '880px'; })()`,
+    'field-no-map': `(() => { fieldMapSetData('nosave', { ok: false, reason: 'nolink' }); const ensure = fieldMapEnsureData; fieldMapEnsureData = () => {}; openFieldModal(0, 'crop'); fieldMapEnsureData = ensure; })()`,
     'field-shared-leased': `openFieldModal(getCurrentFarm().fields.findIndex(f => f.lease), 'crop')`,
     'field-work-catch': `openFieldModal(getCurrentFarm().fields.findIndex(f => f.catchCrop), 'work')`,
     'work-window-catch': `openWorkModal(getCurrentFarm().fields.findIndex(f => f.catchCrop))`,

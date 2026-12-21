@@ -329,3 +329,51 @@ test('field map: the picture can be lined up with the fields, kept per map, and 
         renderSeasonView();
     }
 });
+
+test('field map: the field window shows its field in the middle, and another field opens in its place', async () => {
+    await freshFarm();
+    const farm = getCurrentFarm();
+    const idx = farm.fields.findIndex(f => String(f.number) === '1');
+    try {
+        openFieldModal(idx);
+        const box = document.getElementById('field-modal-map');
+        const scene = fmapScenes.field;
+        await waitFor(() => fmap.data && fmap.data.ok && scene.view && box.querySelector('.fields-map-canvas').clientWidth > 0, 'the field map');
+        assert.deepStrictEqual(scene.focus, ['1']);
+        const b = fmap.data.info['1'];
+        assert.ok(Math.abs(scene.view.cx - (b.x0 + b.x1) / 2) < 1 && Math.abs(scene.view.cz - (b.z0 + b.z1) / 2) < 1, 'centred on field 1');
+        assert.ok(scene.view !== fmapScenes.plan.view, 'its own view');
+        assert.ok(box.querySelectorAll('.fields-map-layer').length === 7, 'the same layers');
+        assert.ok(box.querySelector('[data-zoom="align"]').hidden, 'lining up the picture stays in the Map view');
+        assert.ok(box.querySelector('.fields-map-values .fields-map-value'), 'the field\'s numbers under the map');
+        // Field 2 on this map: clicked, the window shows it.
+        const canvas = box.querySelector('.fields-map-canvas'), r = canvas.getBoundingClientRect();
+        const [px, py] = fieldMapInScene(scene, () => fieldMapToScreen(fmap.data.info['2'].x, fmap.data.info['2'].z));
+        assert.ok(px > 0 && px < r.width && py > 0 && py < r.height, 'field 2 is in view');
+        const ev = type => new PointerEvent(type, { bubbles: true, clientX: r.left + px, clientY: r.top + py, button: 0, pointerId: 11 });
+        canvas.dispatchEvent(ev('pointerdown'));
+        canvas.dispatchEvent(ev('pointerup'));
+        assert.strictEqual(String(farm.fields[fieldModalIdx].number), '2');
+        await waitFor(() => scene.focus && scene.focus[0] === '2' && scene.view, 'field 2 in the middle');
+        const b2 = fmap.data.info['2'];
+        assert.ok(Math.abs(scene.view.cx - (b2.x0 + b2.x1) / 2) < 1, 'centred on field 2');
+    } finally {
+        document.getElementById('field-modal-close').click();
+    }
+});
+
+test('field map: without a map the field window says why', async () => {
+    await freshFarm();
+    const was = { key: fmap.key, data: fmap.data };
+    try {
+        fieldMapSetData('nosave', { ok: false, reason: 'nolink' });
+        const realEnsure = fieldMapEnsureData;
+        fieldMapEnsureData = () => {};
+        try { openFieldModal(0); } finally { fieldMapEnsureData = realEnsure; }
+        const status = document.querySelector('#field-modal-map .fields-map-status');
+        assert.ok(!status.hidden && status.textContent === t('fieldMapNoSave'), status.textContent);
+    } finally {
+        document.getElementById('field-modal-close').click();
+        fieldMapSetData(was.key, was.data);
+    }
+});

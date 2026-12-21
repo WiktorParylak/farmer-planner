@@ -5,6 +5,8 @@
 // The reading (field-map-core.js) runs in field-map-worker.js; the PDA picture
 // is made there once per map and kept in Documents\Farmer Planner\cache.
 // Wheel = zoom, drag = move, a click on a field of the plan opens it.
+// The field window (fields-table.js) shows the same map around its field: two
+// scenes (fmapScenes) share the data and the picture, each with its own view.
 
 const fieldMapCore = require('./field-map-core');
 const { locatorState: fieldMapLocatorState } = require('./mod-locator');
@@ -32,13 +34,48 @@ const fmap = {
     grids: {},           // grid side -> field ids on it (idGridAt)
     rasters: {},         // layer -> { canvas } in colour, cut to the farm's fields
     stats: {},           // layer -> per field id
-    view: null,          // { cx, cz, zoom }: world centre, zoom 1 = the whole map
     viewMap: null,       // the map the view is for
-    fields: [], farm: null, isPast: false, plan: {}, interestKey: '',
-    hover: null,         // { id, i, w } under the pointer
-    drag: null,
     worker: null, calls: {}, callId: 0, idleTimer: null
 };
+
+// Where the map is drawn: the plan's Map view and the field window. Each keeps
+// what it shows and how: the plan it colours (fields, farm, isPast, plan,
+// interestKey), its view ({ cx, cz, zoom }: world centre, zoom 1 = the whole
+// map), the field under the pointer (hover), a drag, and in the field window
+// the field in the middle (focus: its game field ids).
+const FIELD_MAP_SCENE_KEYS = ['view', 'hover', 'drag', 'fields', 'farm', 'isPast', 'plan', 'interestKey'];
+const fmapScenes = {};
+['plan', 'field'].forEach(id => {
+    fmapScenes[id] = { id, boxId: id === 'plan' ? 'fields-map' : 'field-modal-map', view: null, hover: null, drag: null,
+        fields: [], farm: null, isPast: false, plan: {}, interestKey: '', focus: null, focusKey: '' };
+});
+let fmapScene = fmapScenes.plan;
+// fmap.view and the rest read and write the scene being drawn or handled.
+FIELD_MAP_SCENE_KEYS.forEach(k => Object.defineProperty(fmap, k, {
+    get: () => fmapScene[k], set: v => { fmapScene[k] = v; }, enumerable: true
+}));
+
+// Runs fn with `scene` as the one drawn and handled.
+function fieldMapInScene(scene, fn) {
+    const was = fmapScene;
+    fmapScene = scene;
+    try { return fn(); } finally { fmapScene = was; }
+}
+
+function fieldMapBox() { return document.getElementById(fmapScene.boxId); }
+
+// A scene's box is on screen: the Map view shown, the field window open.
+function fieldMapSceneShown(scene) {
+    const box = document.getElementById(scene.boxId);
+    if (!box || box.hidden || !box.firstElementChild) return false;
+    if (scene.id === 'field') { const m = document.getElementById('field-modal'); return !!m && m.style.display === 'flex'; }
+    return true;
+}
+
+// After new data: every scene on screen.
+function fieldMapRefreshAll() {
+    Object.values(fmapScenes).forEach(sc => { if (fieldMapSceneShown(sc)) fieldMapInScene(sc, fieldMapRefresh); });
+}
 
 function fieldMapLayer() {
     const id = String(getSetting('fieldMapLayer') || 'crop');
@@ -104,7 +141,7 @@ function fieldMapEnsureData(farm) {
             if (fmap.loadingKey !== key) return;
             fmap.loadingKey = null;
             fieldMapSetData(key, res);
-            fieldMapRefresh();
+            fieldMapRefreshAll();
         });
 }
 
@@ -115,8 +152,8 @@ function fieldMapSetData(key, data) {
     fmap.grids = {};
     fmap.rasters = {};
     fmap.stats = {};
-    fmap.hover = null;
-    if (!sameMap) { fmap.view = null; fmap.img = null; fmap.picture = 'none'; fmap.autoCut = 0; fmap.picEdit = null; }
+    Object.values(fmapScenes).forEach(sc => { sc.hover = null; if (!sameMap) sc.view = null; });
+    if (!sameMap) { fmap.img = null; fmap.picture = 'none'; fmap.autoCut = 0; fmap.picEdit = null; }
     if (!data || !data.ok) return;
     if (!data.info) data.info = fieldMapCore.fieldGridInfo(data.idGrid, data.mapSize);
     if (data.overviewRgba) {
@@ -130,17 +167,17 @@ function fieldMapSetData(key, data) {
     } else if (data.overview && !(sameMap && fmap.picture !== 'none')) {
         const ov = data.overview;
         const load = png => {
-            if (!png || fmap.data !== data) { if (fmap.data === data) { fmap.picture = 'none'; fieldMapRefresh(); } return; }
+            if (!png || fmap.data !== data) { if (fmap.data === data) { fmap.picture = 'none'; fieldMapRefreshAll(); } return; }
             const img = new Image();
             img.onload = () => {
                 if (fmap.data !== data) return;
                 fmap.img = img;
                 fmap.autoCut = fieldMapFrameCut(img);
                 fmap.picture = 'ready';
-                fmap.view = null;
-                fieldMapRefresh();
+                Object.values(fmapScenes).forEach(sc => { sc.view = null; });
+                fieldMapRefreshAll();
             };
-            img.onerror = () => { if (fmap.data === data) { fmap.picture = 'none'; fieldMapRefresh(); } };
+            img.onerror = () => { if (fmap.data === data) { fmap.picture = 'none'; fieldMapRefreshAll(); } };
             img.src = require('url').pathToFileURL(png).href + '?v=' + encodeURIComponent(ov.job.stamp);
         };
         fmap.picture = 'making';
@@ -213,8 +250,10 @@ function fieldMapCropRgba(fr) {
     return { w: fr.w, h: fr.h, data: px };
 }
 
+// Cached per kind and the scene's fields of interest (the scenes may colour different plans).
 function fieldMapRaster(kind) {
-    if (fmap.rasters[kind] !== undefined) return fmap.rasters[kind];
+    const key = fmap.interestKey + '|' + kind;
+    if (fmap.rasters[key] !== undefined) return fmap.rasters[key];
     const base = fieldMapBaseLayer(kind);
     let out = null;
     if (base) {
@@ -229,7 +268,7 @@ function fieldMapRaster(kind) {
             out = { canvas: c };
         }
     }
-    fmap.rasters[kind] = out;
+    fmap.rasters[key] = out;
     return out;
 }
 
@@ -271,7 +310,7 @@ function fieldMapHoldColor(hold) {
 }
 
 // --- Drawing ------------------------------------------------------------------------
-function fieldMapCanvas() { return document.querySelector('#fields-map .fields-map-canvas'); }
+function fieldMapCanvas() { const box = fieldMapBox(); return box ? box.querySelector('.fields-map-canvas') : null; }
 
 function fieldMapSize() {
     const c = fieldMapCanvas();
@@ -340,6 +379,7 @@ function fieldMapOwnIds() {
 function fieldMapFitView() {
     const d = fmap.data;
     if (!d || !d.ok) return;
+    if (fmapScene.focus) { fieldMapFitFocus(); return; }
     const ids = fieldMapOwnIds();
     const own = [...ids].map(id => d.info[id]).filter(Boolean)
         .map(i => ({ ...i, x: (i.x0 + i.x1) / 2, z: (i.z0 + i.z1) / 2 }));
@@ -363,6 +403,23 @@ function fieldMapFitView() {
     fieldMapClampView();
 }
 
+// The field window: its field in the middle with the land around it (the
+// fields next to it in view), like the PDA zoomed in on it.
+function fieldMapFitFocus() {
+    const d = fmap.data, boxes = fmapScene.focus.map(id => d.info[id]).filter(Boolean);
+    if (!boxes.length) { fmapScene.focus = null; fieldMapFitView(); return; }
+    let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
+    boxes.forEach(b => { x0 = Math.min(x0, b.x0); x1 = Math.max(x1, b.x1); z0 = Math.min(z0, b.z0); z1 = Math.max(z1, b.z1); });
+    // At least 250 m across, so a small field still shows where it lies.
+    const pad = v => Math.max(250, v) / 2;
+    const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, hw = pad(x1 - x0), hz = pad(z1 - z0);
+    const { w, h } = fieldMapSize(), cw = w || 800, ch = h || 600;
+    const scale = Math.min(cw / (2 * hw), ch / (2 * hz)) / 1.8;
+    const zoom = scale / (Math.min(cw, ch) / fieldMapFrame().span);
+    fmap.view = { cx, cz, zoom: Math.max(1, Math.min(FIELD_MAP_MAX_ZOOM, zoom)) };
+    fieldMapClampView();
+}
+
 function fieldMapScale() {
     const { w, h } = fieldMapSize();
     return Math.min(w, h) / fieldMapFrame().span * fmap.view.zoom;
@@ -380,7 +437,7 @@ function fieldMapToWorld(px, py) {
 
 function fieldMapDraw() {
     const c = fieldMapCanvas();
-    const box = document.getElementById('fields-map');
+    const box = fieldMapBox();
     if (!c || !box || box.hidden) return;
     const { w, h } = fieldMapSize();
     if (!w || !h) return;
@@ -468,6 +525,24 @@ function fieldMapDraw() {
         }
         ctx.stroke();
     });
+    // The field window: the other fields and land dimmed, its field outlined.
+    const focus = fmapScene.focus ? d.fields.filter(f => fmapScene.focus.includes(String(f.id))) : [];
+    if (focus.length) {
+        ctx.beginPath();
+        ctx.rect(fx0, fy0, fw, fh);
+        tracePolys(focus);
+        ctx.fillStyle = 'rgba(12, 18, 14, 0.42)';
+        ctx.fill('evenodd');
+        focus.forEach(f => {
+            tracePath(f);
+            ctx.lineWidth = 6;
+            ctx.strokeStyle = 'rgba(12, 18, 14, 0.6)';
+            ctx.stroke();
+            ctx.lineWidth = 3;
+            ctx.strokeStyle = '#ffffff';
+            ctx.stroke();
+        });
+    }
     if (fmap.hover) {
         ctx.lineWidth = 3;
         ctx.strokeStyle = fieldMapCss('--color-accent', '#C97A2B');
@@ -596,7 +671,7 @@ function fieldMapAlignEnd(how) {
 
 // The bar under the map while aligning: what to do, where the picture is, the buttons.
 function fieldMapAlignBar() {
-    const el = document.querySelector('#fields-map .fields-map-crop');
+    const box = fieldMapBox(), el = box && box.querySelector('.fields-map-crop');
     if (!el) return;
     el.hidden = !fmap.picEdit;
     if (!fmap.picEdit) { el.innerHTML = ''; delete el.dataset.ready; return; }
@@ -739,7 +814,8 @@ function fieldMapTipHtml(hit) {
 }
 
 // --- View -----------------------------------------------------------------------------
-function fieldMapStageHtml() {
+// The field window adds, under the legend, the field's own numbers (fieldMapValuesHtml).
+function fieldMapStageHtml(scene) {
     return `<div class="fields-map-bar"></div>
         <div class="fields-map-stage">
             <canvas class="fields-map-canvas" tabindex="0"></canvas>
@@ -753,7 +829,39 @@ function fieldMapStageHtml() {
             <div class="fields-map-tip" hidden></div>
         </div>
         <div class="fields-map-crop" hidden></div>
-        <div class="fields-map-legend"></div>`;
+        <div class="fields-map-legend"></div>${scene && scene.id === 'field' ? '<div class="fields-map-values"></div>' : ''}`;
+}
+
+// The field window, under the map: the field's averages from the save's layers
+// (area-weighted over a field made of several game fields).
+function fieldMapValuesHtml() {
+    const d = fmap.data, ids = fmapScene.focus || [];
+    if (!d || !d.ok || !ids.length) return '';
+    const area = id => (d.info[id] && d.info[id].area) || 1;
+    const avg = kind => {
+        const st = fieldMapStats(kind);
+        const list = ids.map(id => [st[id], area(id)]).filter(([x]) => x && x.avg != null);
+        const total = list.reduce((sum, [, a]) => sum + a, 0);
+        return total ? list.reduce((sum, [x, a]) => sum + x.avg * a, 0) / total : null;
+    };
+    const tiles = [];
+    const tile = (label, value, hint) => tiles.push(`<div class="fields-map-value"${hint ? ` title="${escapeHtml(hint)}"` : ''}><span class="fields-map-value-label">${escapeHtml(label)}</span><span class="fields-map-value-num">${escapeHtml(value)}</span></div>`);
+    const has = kind => !!fieldMapBaseLayer(kind);
+    if (has('ph')) {
+        const ph = avg('ph'), lime = avg('lime');
+        tile(t('fieldMapLayerPh'), fieldMapValueText('ph', ph), lime != null ? `${t('fieldMapLimeLabel')}: ${fieldMapValueText('lime', lime)}` : '');
+    }
+    if (has('nitrogen')) tile(t('fieldMapLayerNitrogen'), fieldMapValueText('nitrogen', avg('nitrogen')));
+    if (has('soil')) {
+        const st = fieldMapStats('soil'), mix = {};
+        ids.forEach(id => { const x = st[id]; if (x) x.shares.forEach((p, i) => { if (p > 0) mix[FIELD_MAP_SOIL_IDS[i]] = (mix[FIELD_MAP_SOIL_IDS[i]] || 0) + p * area(id); }); });
+        if (Object.keys(mix).length) tile(t('fieldMapLayerSoil'), soilMixLabel(mix));
+        const sampled = ids.map(id => [st[id], area(id)]).filter(([x]) => x);
+        const total = sampled.reduce((sum, [, a]) => sum + a, 0);
+        if (total) tile(t('fieldMapSamplesLabel'), `${Math.round(sampled.reduce((sum, [x, a]) => sum + x.sampled * a, 0) / total * 100)} %`);
+    }
+    if (has('yield') && avg('yield') != null) tile(t('fieldMapLayerYield'), fieldMapValueText('yield', avg('yield')));
+    return tiles.length ? `<div class="fields-map-values-grid">${tiles.join('')}</div>` : '';
 }
 
 function fieldMapBarHtml() {
@@ -768,7 +876,7 @@ function fieldMapBarHtml() {
 
 // Everything but the canvas, then the canvas.
 function fieldMapRefresh() {
-    const box = document.getElementById('fields-map');
+    const box = fieldMapBox();
     if (!box || box.hidden || !box.firstElementChild) return;
     box.querySelector('.fields-map-bar').innerHTML = fieldMapBarHtml();
     box.querySelector('.fields-map-legend').innerHTML = fieldMapLegendHtml();
@@ -777,6 +885,8 @@ function fieldMapRefresh() {
     status.textContent = text;
     const canvas = box.querySelector('.fields-map-canvas');
     canvas.setAttribute('aria-label', t('fieldMapCanvasLabel'));
+    // No map: nothing left of one drawn before (drawing waits for a size).
+    if (!(fmap.data && fmap.data.ok)) canvas.getContext('2d').clearRect(0, 0, canvas.width, canvas.height);
     // The tooltip follows the pointer: with it elsewhere, it goes; under it, it's redone.
     const tip = box.querySelector('.fields-map-tip');
     if (!canvas.matches(':hover') || !fmap.hover || !(fmap.data && fmap.data.ok)) { fmap.hover = null; tip.hidden = true; }
@@ -789,28 +899,56 @@ function fieldMapRefresh() {
     box.querySelector('.fields-map-zoom').hidden = !(fmap.data && fmap.data.ok);
     const alignBtn = box.querySelector('[data-zoom="align"]');
     alignBtn.setAttribute('aria-pressed', String(!!fmap.picEdit));
-    alignBtn.hidden = !fmap.img;
-    fieldMapAlignBar();
+    // Lining up the picture is the Map view's (the field window shows where it lies).
+    alignBtn.hidden = !fmap.img || fmapScene.id !== 'plan';
+    const values = box.querySelector('.fields-map-values');
+    if (values) values.innerHTML = fieldMapValuesHtml();
+    if (fmapScene.id === 'plan') fieldMapAlignBar();
     box.querySelector('.fields-map-legend').hidden = !!fmap.picEdit;
     fieldMapDraw();
 }
 
 // From renderFieldsTable, like the timeline: `fields` are the viewed season's.
 function renderFieldsMap(fields) {
+    fieldMapInScene(fmapScenes.plan, () => renderFieldsMapScene(fields));
+}
+
+// The field window's map: `field` in the middle, the farm's current plan coloured.
+function renderFieldWindowMap(farm, field) {
+    const scene = fmapScenes.field, box = document.getElementById(scene.boxId);
+    if (!box || !farm || !field) return;
+    fieldMapInScene(scene, () => {
+        if (!box.firstElementChild) {
+            box.innerHTML = fieldMapStageHtml(scene);
+            fieldMapWire(box, scene);
+        }
+        const ids = gameFieldIds(field);
+        if (ids.join(',') !== scene.focusKey) { scene.focusKey = ids.join(','); scene.view = null; scene.hover = null; }
+        scene.focus = ids.length ? ids : null;
+        fmap.farm = farm;
+        fmap.fields = farm.fields || [];
+        fmap.isPast = false;
+        fmap.plan = fieldMapPlanOf(fmap.fields);
+        fmap.interestKey = [...fieldMapInterest()].sort().join(',');
+        fieldMapEnsureData(farm);
+        fieldMapRefresh();
+    });
+}
+
+function renderFieldsMapScene(fields) {
     const box = document.getElementById('fields-map');
     // Leaving the map leaves aligning its picture.
     if (!box || fieldsViewShown() !== 'map') { if (fmap.picEdit) fmap.picEdit = null; return; }
     if (!box.firstElementChild) {
-        box.innerHTML = fieldMapStageHtml();
-        fieldMapWire(box);
+        box.innerHTML = fieldMapStageHtml(fmapScenes.plan);
+        fieldMapWire(box, fmapScenes.plan);
     }
     const farm = getCurrentFarm();
     fmap.farm = farm;
     fmap.fields = fields || [];
     fmap.isPast = !!farm && viewedSeason < (farm.currentSeason || 1);
     fmap.plan = fieldMapPlanOf(fmap.fields);
-    const interestKey = [...fieldMapInterest()].sort().join(',');
-    if (interestKey !== fmap.interestKey) { fmap.interestKey = interestKey; fmap.rasters = {}; }
+    fmap.interestKey = [...fieldMapInterest()].sort().join(',');
     fieldMapEnsureData(farm);
     fieldMapRefresh();
 }
@@ -850,7 +988,7 @@ function fieldMapClampView() {
 }
 
 function fieldMapShowTip(hit, px, py) {
-    const tip = document.querySelector('#fields-map .fields-map-tip');
+    const box = fieldMapBox(), tip = box && box.querySelector('.fields-map-tip');
     if (!tip) return;
     if (!hit) { tip.hidden = true; return; }
     tip.innerHTML = fieldMapTipHtml(hit);
@@ -861,29 +999,33 @@ function fieldMapShowTip(hit, px, py) {
     tip.style.top = `${py + 14 + th > h ? Math.max(6, py - th - 10) : py + 14}px`;
 }
 
+// In the field window, another field of the plan opens in its place.
 function fieldMapOpen(id) {
     const entries = fmap.plan[id];
     if (!entries || fmap.isPast) return;
+    if (fmapScene.focus && fmapScene.focus.includes(String(id))) return;
     openFieldModal(entries[0].idx);
 }
 
-function fieldMapWire(box) {
+function fieldMapWire(box, scene) {
     const canvas = box.querySelector('.fields-map-canvas');
+    // Every handler acts on its own scene.
+    const on = (el, type, fn, opts) => el.addEventListener(type, e => fieldMapInScene(scene, () => fn(e)), opts);
     const local = e => { const r = canvas.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
-    canvas.addEventListener('wheel', e => {
+    on(canvas, 'wheel', e => {
         if (!e.deltaY) return;
         e.preventDefault();
         const [px, py] = local(e);
         fieldMapZoomAt(px, py, e.deltaY < 0 ? 1.25 : 0.8);
     }, { passive: false });
-    canvas.addEventListener('pointerdown', e => {
+    on(canvas, 'pointerdown', e => {
         if (e.button !== 0 && e.button !== 1) return;
         const [px, py] = local(e);
         const grab = fmap.picEdit && e.button === 0 ? fieldMapAlignGrabAt(px, py) : null;
         fmap.drag = { x: px, y: py, moved: false, grab, pic: fmap.picEdit && { ...fmap.picEdit }, view: fmap.view ? { ...fmap.view } : null };
         try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* a pointer the browser doesn't track */ }
     });
-    canvas.addEventListener('pointermove', e => {
+    on(canvas, 'pointermove', e => {
         const [px, py] = local(e);
         const drag = fmap.drag;
         if (drag && drag.grab) { drag.moved = true; fieldMapAlignDrag(drag.grab, drag.pic, px - drag.x, py - drag.y); return; }
@@ -909,7 +1051,7 @@ function fieldMapWire(box) {
         fieldMapShowTip(hit, px, py);
         if (changed) fieldMapDraw();
     });
-    canvas.addEventListener('pointerup', e => {
+    on(canvas, 'pointerup', e => {
         const drag = fmap.drag;
         fmap.drag = null;
         canvas.classList.remove('is-dragging');
@@ -917,13 +1059,13 @@ function fieldMapWire(box) {
         const hit = fieldMapHitAt(...local(e));
         if (hit) fieldMapOpen(hit.id);
     });
-    canvas.addEventListener('pointerleave', () => {
+    on(canvas, 'pointerleave', () => {
         if (fmap.drag) return;
         fmap.hover = null;
         fieldMapShowTip(null);
         fieldMapDraw();
     });
-    canvas.addEventListener('keydown', e => {
+    on(canvas, 'keydown', e => {
         if (!fmap.view) return;
         const { w, h } = fieldMapSize(), step = 60 / fieldMapScale();
         const moves = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] };
@@ -943,7 +1085,7 @@ function fieldMapWire(box) {
         else return;
         e.preventDefault();
     });
-    box.addEventListener('click', e => {
+    on(box, 'click', e => {
         const chip = e.target.closest('.fields-map-layer');
         if (chip) {
             if (chip.dataset.layer === fieldMapLayer()) return;
@@ -965,7 +1107,7 @@ function fieldMapWire(box) {
         }
         else fieldMapZoomAt(w / 2, h / 2, zoom.dataset.zoom === 'in' ? 1.5 : 1 / 1.5);
     });
-    if (typeof ResizeObserver === 'function') new ResizeObserver(() => fieldMapDraw()).observe(box.querySelector('.fields-map-stage'));
+    if (typeof ResizeObserver === 'function') new ResizeObserver(() => fieldMapInScene(scene, fieldMapDraw)).observe(box.querySelector('.fields-map-stage'));
 }
 
 // --- The test farm's map ---------------------------------------------------------------

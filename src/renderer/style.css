@@ -9908,24 +9908,223 @@ button.field-open.has-callout .field-number-chip {
   button.field-open .field-number-chip { animation: none; }
 }
 
+/* The field window: nearly the whole window — the field's map on the left
+   (2/3 of its height, the legend and the field's numbers under it), the tiles
+   on the right with the chips that jump between their groups. */
+/* Below the titlebar (38 px and its 3 px stripe), which sits over the dialogs. */
+.modal.field-modal {
+  padding-top: 41px;
+  box-sizing: border-box;
+}
+
 .field-modal .modal-content.field-modal-content {
-  max-width: 620px;
-  max-height: 90vh;
-  overflow-y: auto;
+  width: calc(100vw - 48px);
+  max-width: none;
+  height: calc(100vh - 41px - 40px);
+  max-height: none;
+  padding: 18px 22px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
   align-items: stretch;
   justify-content: flex-start;
   text-align: left;
   gap: 12px;
+  container-type: inline-size;
+}
+
+.field-modal-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex: 0 0 auto;
+}
+
+.field-modal-head-text {
+  min-width: 0;
 }
 
 .field-modal-content h3 {
-  text-align: center;
+  text-align: left;
+  margin: 0;
+  overflow-wrap: anywhere;
 }
 
-.field-modal-body {
+.field-modal-head .modal-intro {
+  margin: 4px 0 0;
+  text-align: left;
+}
+
+.field-modal-close {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.field-modal-layout {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(380px, 2fr);
+  gap: 16px;
+}
+
+.field-modal-map {
+  min-height: 0;
+  overflow-y: auto;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-medium);
+  background-color: var(--color-surface);
+}
+
+.field-modal-map .fields-map-stage {
+  flex: 0 0 66%;
+  min-height: 240px;
+}
+
+.fields-map-values-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 8px;
+}
+
+.fields-map-value {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: var(--radius-small);
+  background-color: var(--color-surface-alt);
+  min-width: 0;
+}
+
+.fields-map-value[title] {
+  cursor: help;
+}
+
+.fields-map-value-label {
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-ink-soft);
+}
+
+.fields-map-value-num {
+  font-family: var(--font-mono);
+  font-weight: 600;
+  font-size: var(--fs-md);
+  color: var(--color-ink);
+  overflow-wrap: anywhere;
+}
+
+.field-modal-side {
+  min-height: 0;
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+
+.field-view-jump {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.field-view-jump .field-view-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.field-view-jump .field-view-tab:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.field-view-tab-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: var(--radius-pill);
+  background-color: var(--color-primary);
+  color: var(--color-surface);
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+}
+
+.field-view-tab-badge.is-warn {
+  background-color: var(--color-rust);
+}
+
+.field-modal-body {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.field-view-group {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.field-view-group:last-child {
+  padding-bottom: 12px;
+}
+
+/* The chips name the groups; the title stays for screen readers. */
+.field-view-group-title {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  margin: 0;
+}
+
+.field-view-group + .field-view-group {
+  padding-top: 18px;
+  border-top: 1px solid var(--color-border);
+}
+
+.field-view-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 10px;
+  align-items: start;
+}
+
+.field-view-tiles > .field-view-identity {
+  grid-column: 1 / -1;
+}
+
+/* A narrow window: the map on top, the tiles under it. */
+@container (max-width: 1000px) {
+  .field-modal-layout {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 42%) minmax(0, 1fr);
+  }
+  .field-modal-map .fields-map-stage {
+    flex: 1 0 200px;
+  }
+  .field-view-tiles {
+    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  }
 }
 
 .field-view-section p {
@@ -9990,14 +10189,6 @@ button.field-open.has-callout .field-number-chip {
 
 .field-view-lease-row .settings-field {
   flex: 1 1 120px;
-}
-
-.field-view-tabs {
-  justify-content: flex-start;
-}
-
-.field-view-pane:not([hidden]) {
-  display: contents;
 }
 
 .field-view-crop-grid {

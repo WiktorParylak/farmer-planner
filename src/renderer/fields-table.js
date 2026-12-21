@@ -265,7 +265,7 @@ function refreshOpenFieldModal() {
         if (idx < 0) { closeModal(modal); fieldModalIdx = null; return; }
         fieldModalIdx = idx;
     }
-    rerenderKeepingFocus(renderFieldModal, modal.querySelector('.modal-content'));
+    rerenderKeepingFocus(renderFieldModal, fieldViewScroller());
 }
 // One-shot status line under the soil section after "Load from the game".
 let fieldViewSoilMsg = '';
@@ -314,7 +314,47 @@ function fieldLivePfHtml(farm, field, soilKey) {
     return `<p class="field-view-pf-live">${values.join(' · ')}</p><p class="settings-hint">${t(hint)}</p>`;
 }
 
-let fieldViewTab = 'crop';
+// The field window: the map on the left (field-map.js), the tiles on the right in
+// four groups; the chips above the tiles jump to a group and show the one in view.
+let fieldViewTab = 'crop';     // the group last shown, opened there next time
+const FIELD_VIEW_GROUPS = [['crop', 'fieldViewTabCrop'], ['work', 'fieldViewTabWork'], ['soil', 'fieldViewTabSoil'], ['history', 'fieldViewTabHistory']];
+
+function fieldViewScroller() { return document.getElementById('field-modal-body'); }
+
+// Scrolls the tiles to a group (smoothly unless motion is reduced) and marks its chip.
+function fieldViewShowGroup(id, smooth = false) {
+    const body = fieldViewScroller(), group = body && body.querySelector(`.field-view-group[data-group="${id}"]`);
+    if (!group) return;
+    fieldViewTab = id;
+    const top = id === FIELD_VIEW_GROUPS[0][0] ? 0 : group.offsetTop + 10;
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    // While it gets there, the chip clicked stays marked (not each group passed,
+    // nor the last group when the tiles end before this one reaches the top).
+    const glide = smooth && !reduce;
+    body._jumpUntil = Date.now() + (glide ? 900 : 150);
+    body.scrollTo({ top, behavior: glide ? 'smooth' : 'auto' });
+    fieldViewMarkGroup(id);
+}
+
+function fieldViewMarkGroup(id) {
+    document.querySelectorAll('#field-modal-jump .field-view-tab').forEach(b => {
+        const on = b.dataset.group === id;
+        b.classList.toggle('is-active', on);
+        if (on) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current');
+    });
+}
+
+// The group in view: the last one whose title has scrolled up to the top (the
+// last group when scrolled to the bottom).
+function fieldViewGroupInView() {
+    const body = fieldViewScroller();
+    const groups = body ? [...body.querySelectorAll('.field-view-group')] : [];
+    if (!groups.length) return null;
+    if (body.scrollTop + body.clientHeight >= body.scrollHeight - 2) return groups[groups.length - 1].dataset.group;
+    let id = groups[0].dataset.group;
+    groups.forEach(g => { if (g.offsetTop - body.scrollTop <= 48) id = g.dataset.group; });
+    return id;
+}
 
 function renderFieldModal() {
     const farm = getCurrentFarm();
@@ -445,12 +485,14 @@ function renderFieldModal() {
 
     // Cuts / work / treatments.
     const work = [];
+    let workLeft = 0;
     if (isCutCrop(field.crop)) {
         work.push(`<p>${escapeHtml(grassSummaryText(farm, field))}</p>
             <button type="button" class="settings-btn field-view-cuts">${t('grassOpenHint')}</button>`);
     } else if (field.crop) {
         // The work list itself, ticked off right here; reorder / add / remove in the work window.
         const list = withSowFromState(field, fieldWork(field) || suggestedWork(field, idx, farm));
+        workLeft = list.filter(w => !w.done).length;
         work.push((list.length
             ? `<ul class="field-view-work-list">${workListItemsHtml(field, list, (w, i) => `<li class="${w.done ? 'is-done' : ''}"><label><input type="checkbox" class="field-view-work-check fp-check" data-i="${i}" ${w.done ? 'checked' : ''}> ${escapeHtml(workStepLabel(field, w))}${workStepTagHtml(field, w)}</label></li>`)}</ul>`
             : `<p class="settings-hint">${t('workEmpty')}</p>`)
@@ -472,10 +514,22 @@ function renderFieldModal() {
     }).filter(Boolean);
     tabs.history += section(t('fieldViewHistory'), past.length ? `<ul class="field-view-history">${past.join('')}</ul>` : `<p class="settings-hint">${t('fieldViewNoHistory')}</p>`);
 
-    const tabBtn = (id, label) => `<button type="button" class="settings-tab field-view-tab${fieldViewTab === id ? ' is-active' : ''}" role="tab" aria-selected="${fieldViewTab === id}" data-tab="${id}">${t(label)}</button>`;
-    body.innerHTML = identity
-        + `<div class="settings-tabs field-view-tabs" role="tablist">${tabBtn('crop', 'fieldViewTabCrop')}${tabBtn('work', 'fieldViewTabWork')}${tabBtn('soil', 'fieldViewTabSoil')}${tabBtn('history', 'fieldViewTabHistory')}</div>`
-        + Object.keys(tabs).map(id => `<div class="field-view-pane" data-pane="${id}" role="tabpanel"${fieldViewTab === id ? '' : ' hidden'}>${tabs[id]}</div>`).join('');
+    // The chips: a count of the work left, a mark when lime is due.
+    const limeDue = getLimeStatus(field, idx, season, rates).status === 'warning';
+    const badge = {
+        work: workLeft ? `<span class="field-view-tab-badge" aria-label="${escapeHtml(t('fieldViewJumpWorkLeft').replace('{n}', workLeft))}">${workLeft}</span>` : '',
+        soil: limeDue ? `<span class="field-view-tab-badge is-warn" title="${escapeHtml(t('fieldViewJumpLime'))}" aria-label="${escapeHtml(t('fieldViewJumpLime'))}"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i></span>` : ''
+    };
+    const jump = document.getElementById('field-modal-jump');
+    if (jump) jump.innerHTML = FIELD_VIEW_GROUPS.map(([id, label]) =>
+        `<button type="button" class="settings-tab field-view-tab" data-group="${id}">${t(label)}${badge[id] || ''}</button>`).join('');
+    tabs.crop = identity + tabs.crop;
+    body.innerHTML = FIELD_VIEW_GROUPS.map(([id, label]) => `<section class="field-view-group" data-group="${id}" aria-labelledby="field-view-group-${id}">
+            <h4 class="hub-panel-subtitle field-view-group-title" id="field-view-group-${id}">${t(label)}</h4>
+            <div class="field-view-tiles">${tabs[id]}</div>
+        </section>`).join('');
+    fieldViewMarkGroup(fieldViewGroupInView() || fieldViewTab);
+    if (typeof renderFieldWindowMap === 'function') renderFieldWindowMap(farm, field);
 }
 
 // Realistic Crop Rotation: what the mod knows about the field in the game — its
@@ -527,7 +581,7 @@ function fieldViewIdentityHtml(farm, field, num, name) {
 // A new number moves the field's soil, plan and name with it, as Edit does. A
 // number another row has makes both one field shared by two crops, so ask.
 async function changeFieldNumberFromView(idx, value) {
-    const refresh = () => rerenderKeepingFocus(renderFieldModal, document.querySelector('#field-modal .modal-content'));
+    const refresh = () => rerenderKeepingFocus(renderFieldModal, fieldViewScroller());
     const to = (value || '').trim();
     const farm = getCurrentFarm();
     const field = farm && (farm.fields || [])[idx];
@@ -565,8 +619,7 @@ window.openFieldModal = function (idx, tab) {
     const modal = document.getElementById('field-modal');
     if (modal) {
         openModal(modal);
-        const content = modal.querySelector('.modal-content');
-        if (content) content.scrollTop = 0;
+        fieldViewShowGroup(fieldViewTab);
     }
 };
 
@@ -574,7 +627,24 @@ window.openFieldModal = function (idx, tab) {
     const modal = document.getElementById('field-modal');
     const body = document.getElementById('field-modal-body');
     if (!modal || !body) return;
-    const close = () => { closeModal(modal); fieldModalIdx = null; renderSeasonView(); renderRotationModal(); };
+    const close = () => {
+        closeModal(modal);
+        fieldModalIdx = null;
+        // Opened again, the map starts on the field anew.
+        if (typeof fmapScenes !== 'undefined') { fmapScenes.field.focusKey = ''; fmapScenes.field.hover = null; }
+        renderSeasonView();
+        renderRotationModal();
+    };
+    // The chips jump to their group; scrolling marks the group in view.
+    document.getElementById('field-modal-jump').addEventListener('click', e => {
+        const chip = e.target.closest('.field-view-tab');
+        if (chip) fieldViewShowGroup(chip.dataset.group, true);
+    });
+    body.addEventListener('scroll', () => {
+        if (Date.now() < (body._jumpUntil || 0)) return;
+        const id = fieldViewGroupInView();
+        if (id) { fieldViewTab = id; fieldViewMarkGroup(id); }
+    }, { passive: true });
     document.getElementById('field-modal-close').addEventListener('click', close);
     modal.addEventListener('click', e => { if (e.target === modal) close(); });
     document.addEventListener('keydown', e => { if (e.key === 'Escape' && modal.style.display === 'flex') close(); });
@@ -586,7 +656,7 @@ window.openFieldModal = function (idx, tab) {
         const rotated = await handleRotationFieldViewChange(el, farm, field);
         if (rotated) {
             saveFarmData(rotated);
-            rerenderKeepingFocus(renderFieldModal, modal.querySelector('.modal-content'));
+            rerenderKeepingFocus(renderFieldModal, fieldViewScroller());
         } else if (el.classList.contains('field-view-number')) {
             changeFieldNumberFromView(fieldModalIdx, el.value);
         } else if (el.classList.contains('field-view-area')) {
@@ -597,7 +667,7 @@ window.openFieldModal = function (idx, tab) {
                 field.areaSource = 'manual';
                 saveFarmData(farm);
             }
-            rerenderKeepingFocus(renderFieldModal, modal.querySelector('.modal-content'));
+            rerenderKeepingFocus(renderFieldModal, fieldViewScroller());
         } else if (el.classList.contains('field-view-size')) {
             const key = (field.number || '').toString().trim();
             const n = parseDecimal(el.value);
@@ -605,7 +675,7 @@ window.openFieldModal = function (idx, tab) {
             if (!el.value.trim()) delete farm.fieldSizes[key];
             else if (!isNaN(n) && n > 0) farm.fieldSizes[key] = n;
             saveFarmData(farm);
-            rerenderKeepingFocus(renderFieldModal, modal.querySelector('.modal-content'));
+            rerenderKeepingFocus(renderFieldModal, fieldViewScroller());
         } else if (el.matches('.field-view-lease, .field-view-lease-seasons, .field-view-lease-then')) {
             const wrap = el.closest('.field-view-lease-row');
             const on = wrap.querySelector('.field-view-lease').checked;
@@ -613,11 +683,11 @@ window.openFieldModal = function (idx, tab) {
             const then = wrap.querySelector('.field-view-lease-then');
             field.lease = on ? leaseFromValues(field.lease, farm, seasons ? seasons.value : '', then ? then.value : 'return') : null;
             saveFarmData(farm);
-            rerenderKeepingFocus(renderFieldModal, modal.querySelector('.modal-content'));
+            rerenderKeepingFocus(renderFieldModal, fieldViewScroller());
         } else if (el.classList.contains('field-view-name')) {
             setFieldName(farm, field.number, el.value);
             saveFarmData(farm);
-            rerenderKeepingFocus(renderFieldModal, modal.querySelector('.modal-content'));
+            rerenderKeepingFocus(renderFieldModal, fieldViewScroller());
         } else if (el.matches('.field-view-crop, .field-view-sow, .field-view-catch, .field-view-catch-sow')) {
             const before = JSON.parse(JSON.stringify(farm.fields));
             if (el.classList.contains('field-view-crop')) {
@@ -635,7 +705,7 @@ window.openFieldModal = function (idx, tab) {
             // Fertilization plan, feed use and straw are keyed by number + crop.
             migrateFieldKeys(farm, before, farm.fields);
             saveFarmData(farm);
-            rerenderKeepingFocus(renderFieldModal, modal.querySelector('.modal-content'));
+            rerenderKeepingFocus(renderFieldModal, fieldViewScroller());
         } else if (el.classList.contains('field-view-soil')) {
             const r = getSupplyRates();
             const k = fertPlanSoilKey(field, fieldModalIdx);
@@ -646,19 +716,19 @@ window.openFieldModal = function (idx, tab) {
             else r.fieldSoil[k][el.dataset.soil] = n;
             if (Object.keys(r.fieldSoil[k]).length === 0) delete r.fieldSoil[k];
             saveSupplyRates(r);
-            rerenderKeepingFocus(renderFieldModal, modal.querySelector('.modal-content'));
+            rerenderKeepingFocus(renderFieldModal, fieldViewScroller());
         } else if (el.classList.contains('field-view-fert')) {
             setFertPlanValue(fertPlanKey(field, fieldModalIdx), el.dataset.key, el.value);
-            rerenderKeepingFocus(renderFieldModal, modal.querySelector('.modal-content'));
+            rerenderKeepingFocus(renderFieldModal, fieldViewScroller());
         } else if (el.classList.contains('field-view-work-check')) {
             const i = +el.dataset.i;
             changeFieldWork(farm, field, fieldModalIdx, (work, f, fm) => setWorkStepDone(work, i, el.checked, f, fm));
             saveFarmData(farm);
-            rerenderKeepingFocus(renderFieldModal, modal.querySelector('.modal-content'));
+            rerenderKeepingFocus(renderFieldModal, fieldViewScroller());
         } else if (el.classList.contains('field-view-fert-done')) {
             field[el.dataset.prop] = el.checked;
             saveFarmData(farm);
-            rerenderKeepingFocus(renderFieldModal, modal.querySelector('.modal-content'));
+            rerenderKeepingFocus(renderFieldModal, fieldViewScroller());
         } else if (el.classList.contains('field-view-use')) {
             const plan = getFeedPlan(farm);
             plan.fieldUse[el.dataset.key] = el.value;
@@ -667,13 +737,6 @@ window.openFieldModal = function (idx, tab) {
         }
     });
     body.addEventListener('click', e => {
-        const tabBtn = e.target.closest('.field-view-tab');
-        if (tabBtn) {
-            fieldViewTab = tabBtn.dataset.tab;
-            renderFieldModal();
-            modal.querySelector('.modal-content').scrollTop = 0;
-            return;
-        }
         const farm = getCurrentFarm();
         const idx = fieldModalIdx;
         const field = farm && (farm.fields || [])[idx];
@@ -684,7 +747,7 @@ window.openFieldModal = function (idx, tab) {
             field.crop = pick.dataset.crop;
             migrateFieldKeys(farm, before, farm.fields);
             saveFarmData(farm);
-            rerenderKeepingFocus(renderFieldModal, modal.querySelector('.modal-content'));
+            rerenderKeepingFocus(renderFieldModal, fieldViewScroller());
             return;
         }
         const stateBtn = e.target.closest('.field-view-state');
@@ -692,7 +755,7 @@ window.openFieldModal = function (idx, tab) {
             field.state = stateBtn.dataset.value;
             syncSowStep(field);
             saveFarmData(farm);
-            rerenderKeepingFocus(renderFieldModal, modal.querySelector('.modal-content'));
+            rerenderKeepingFocus(renderFieldModal, fieldViewScroller());
             return;
         }
         // Clicking the active choice clears it, as in Edit.
@@ -700,7 +763,7 @@ window.openFieldModal = function (idx, tab) {
         if (tillageBtn) {
             field.tillage = field.tillage === tillageBtn.dataset.value ? null : tillageBtn.dataset.value;
             saveFarmData(farm);
-            rerenderKeepingFocus(renderFieldModal, modal.querySelector('.modal-content'));
+            rerenderKeepingFocus(renderFieldModal, fieldViewScroller());
             return;
         }
         const finishBtn = e.target.closest('.field-view-finish, .field-view-finish-undo');
@@ -714,12 +777,12 @@ window.openFieldModal = function (idx, tab) {
             }
             saveFarmData(farm);
             renderSeasonView();
-            rerenderKeepingFocus(renderFieldModal, modal.querySelector('.modal-content'));
+            rerenderKeepingFocus(renderFieldModal, fieldViewScroller());
             return;
         }
         if (handleRotationFieldViewClick(e.target, farm, field)) {
             saveFarmData(farm);
-            rerenderKeepingFocus(renderFieldModal, modal.querySelector('.modal-content'));
+            rerenderKeepingFocus(renderFieldModal, fieldViewScroller());
             return;
         }
         if (e.target.closest('.field-view-soil-all')) {
@@ -729,7 +792,7 @@ window.openFieldModal = function (idx, tab) {
         }
         if (e.target.closest('.field-view-soil-import')) {
             fieldViewSoilMsg = importFieldSoilFromGame(farm, fertPlanSoilKey(field, idx));
-            rerenderKeepingFocus(renderFieldModal, modal.querySelector('.modal-content'));
+            rerenderKeepingFocus(renderFieldModal, fieldViewScroller());
             return;
         }
         if (e.target.closest('.field-view-cuts')) {

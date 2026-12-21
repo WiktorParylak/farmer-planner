@@ -150,6 +150,10 @@ window.FT = (() => {
             await afcEdClose();
         }
         document.querySelectorAll('.modal').forEach(m => { m.style.display = 'none'; });
+        // The field window as screens left it: its width and a map swapped out.
+        const fieldWin = document.querySelector('#field-modal .field-modal-content');
+        if (fieldWin) fieldWin.style.width = '';
+        if (typeof fmap !== 'undefined' && fmap.key === 'nosave') fmap.key = null;
         if (HOLIDAY.preview) holidaySetPreview(false);
         if (holidayTractor.el) holidayTractor.el.style.animationDelay = '';
         fireworksStop();

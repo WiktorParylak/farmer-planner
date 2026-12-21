@@ -198,16 +198,28 @@ test('editing: opening panels is not a change', async () => {
     assert.strictEqual(farmUndoStack.length, 0);
 });
 
-test('editing: the field window keeps its tab after a change and opens where asked', async () => {
+test('editing: the field window keeps its group after a change and opens where asked', async () => {
     await freshFarm();
     openFieldModal(0, 'soil');
-    const active = () => document.querySelector('.field-view-tab.is-active').dataset.tab;
+    await wait(50);
+    const active = () => document.querySelector('#field-modal-jump .field-view-tab[aria-current="true"]').dataset.group;
+    const body = fieldViewScroller();
     assert.strictEqual(active(), 'soil');
+    assert.ok(body.scrollTop > 0, 'scrolled to the soil tiles');
+    // Every group's tiles are there at once; the chips jump between them.
+    ['crop', 'work', 'soil', 'history'].forEach(g => assert.ok(body.querySelector(`.field-view-group[data-group="${g}"] .field-view-section`), g));
+    const before = body.scrollTop;
     await setInput('.field-view-soil[data-soil="loam"]', '55');
+    await wait(50);
     assert.strictEqual(active(), 'soil');
-    assert.ok(document.querySelector('.field-view-pane[data-pane="crop"]').hidden);
+    assert.ok(Math.abs(body.scrollTop - before) < 2, 'the tiles stay where they were');
+    document.querySelector('#field-modal-jump .field-view-tab[data-group="history"]').click();
+    await waitFor(() => active() === 'history', 'history chip');
     openFieldModal(0);
+    await wait(50);
     assert.strictEqual(active(), 'crop');
+    assert.strictEqual(body.scrollTop, 0);
+    document.getElementById('field-modal-close').click();
 });
 
 
