@@ -292,8 +292,11 @@ function fieldMapFrameCut(img) {
 }
 
 // Where the picture lies under the fields, in world metres { x0, z0, x1, z1 }:
-// the whole map, unless the player moved or stretched it (Align the picture
-// with the fields), kept per map.
+// where the game puts it, unless the player moved or stretched it (Align the
+// picture with the fields), kept per map. The game's PDA (IngameMap,
+// mapExtensionScaleFactor 0.5, mapExtensionOffset 0.25) draws the map's world
+// in the middle half of the picture: the picture is twice the map across,
+// centred on it, the land around the map in the outer quarter on each side.
 function fieldMapPicSaved() {
     let all = {};
     try { all = JSON.parse(getSetting('fieldMapPictures') || '{}') || {}; } catch (e) { /* none */ }
@@ -303,19 +306,21 @@ function fieldMapPicSaved() {
 
 function fieldMapPicRect() {
     const half = fmap.data.mapSize / 2;
-    return fmap.picEdit || fieldMapPicSaved() || { x0: -half, z0: -half, x1: half, z1: half };
+    return fmap.picEdit || fieldMapPicSaved() || { x0: -2 * half, z0: -2 * half, x1: 2 * half, z1: 2 * half };
 }
 
-// The part of the map shown, in world metres: the picture less its dark frame,
-// within the map (while aligning: the map and as much again around it, at the
-// scale from before, so the view holds still). span = the longer side.
+// The part of the map shown, in world metres: the whole picture less its dark
+// frame, as the PDA lets you move over all of it (without a picture: the map;
+// while aligning: the picture's place and as much again around it, at the scale
+// from before, so the view holds still). span = the longer side.
 function fieldMapFrame() {
     const half = fmap.data.mapSize / 2, p = fieldMapPicRect();
     let f;
-    if (fmap.picEdit) return { x0: -2 * half, z0: -2 * half, x1: 2 * half, z1: 2 * half, span: fmap.picEditSpan || 2 * half };
+    if (fmap.picEdit) return { x0: -4 * half, z0: -4 * half, x1: 4 * half, z1: 4 * half, span: fmap.picEditSpan || 4 * half };
+    if (!fmap.img) f = { x0: -half, z0: -half, x1: half, z1: half };
     else {
-        const a = fmap.img ? (fmap.autoCut || 0) : 0, cw = (p.x1 - p.x0) * a, ch = (p.z1 - p.z0) * a;
-        f = { x0: Math.max(-half, p.x0 + cw), z0: Math.max(-half, p.z0 + ch), x1: Math.min(half, p.x1 - cw), z1: Math.min(half, p.z1 - ch) };
+        const a = fmap.autoCut || 0, cw = (p.x1 - p.x0) * a, ch = (p.z1 - p.z0) * a;
+        f = { x0: p.x0 + cw, z0: p.z0 + ch, x1: p.x1 - cw, z1: p.z1 - ch };
         if (!(f.x1 > f.x0 && f.z1 > f.z0)) f = { x0: -half, z0: -half, x1: half, z1: half };
     }
     f.span = Math.max(f.x1 - f.x0, f.z1 - f.z0);
@@ -412,11 +417,13 @@ function fieldMapDraw() {
         r.forEach(([x, z], i) => { const [px, py] = fieldMapToScreen(x, z); if (i) ctx.lineTo(px, py); else ctx.moveTo(px, py); });
         ctx.closePath();
     }));
+    // Over all that shows, the land around the map too (no seam at its edge).
+    const fw = (fr.x1 - fr.x0) * s, fh = (fr.z1 - fr.z0) * s;
     ctx.fillStyle = raster ? 'rgba(12, 18, 14, 0.3)' : 'rgba(12, 18, 14, 0.12)';
-    ctx.fillRect(ox, oy, M * s, M * s);
+    ctx.fillRect(fx0, fy0, fw, fh);
     if (ownIds.size) {
         ctx.beginPath();
-        ctx.rect(ox, oy, M * s, M * s);
+        ctx.rect(fx0, fy0, fw, fh);
         tracePolys(d.fields.filter(f => ownIds.has(String(f.id))));
         ctx.fillStyle = 'rgba(12, 18, 14, 0.38)';
         ctx.fill('evenodd');

@@ -733,13 +733,15 @@ function devFieldMap() {
     }
 
     // The picture: meadow, fields in stripes, the gaps between them as tracks, a stream.
-    const side = 512, px = new Uint8ClampedArray(side * side * 4), pgrid = idGridFromFields(fields, mapSize, side);
-    for (let y = 0; y < side; y++) {
-        for (let x = 0; x < side; x++) {
-            const i = y * side + x, o = i * 4, nz = noise(x * 0.37, y * 0.41) * 18;
-            const wx = x / side * mapSize - half, wz = y / side * mapSize - half;
+    // Like the game's: twice the map across, the map in its middle half (the land around it).
+    const side = 512, pic = 2 * side, px = new Uint8ClampedArray(pic * pic * 4), picGrid = idGridFromFields(fields, 2 * mapSize, pic);
+    const pgrid = idGridFromFields(fields, mapSize, side);
+    for (let y = 0; y < pic; y++) {
+        for (let x = 0; x < pic; x++) {
+            const i = y * pic + x, o = i * 4, nz = noise(x * 0.37, y * 0.41) * 18;
+            const wx = x / pic * 2 * mapSize - mapSize, wz = y / pic * 2 * mapSize - mapSize;
             let c;
-            if (pgrid[i]) c = (x + y) % 6 < 3 ? [176, 150, 102] : [163, 138, 92];
+            if (picGrid[i]) c = (x + y) % 6 < 3 ? [176, 150, 102] : [163, 138, 92];
             else if (Math.abs(wz - (-215 + Math.sin(wx / 60) * 12)) < 8) c = [92, 140, 170];
             else if ((wx > -470 && wx < 460 && ((wx + 470) % 150) > 128) || (((wz + 410) % 200) > 175 && wz > -410)) c = [150, 146, 132];
             else c = [112, 138, 84];
@@ -761,7 +763,7 @@ function devFieldMap() {
         ok: true, mapTitle: 'Green Valley', modName: 'dev-farm', mapSize, fields, owned, shapes: 'outlines',
         idGrid: { side, data: pgrid },
         layers: { soil, ph, nitrogen, yield: yieldMap, fruits },
-        overviewRgba: { w: side, h: side, data: px }
+        overviewRgba: { w: pic, h: pic, data: px }
     };
 }
 

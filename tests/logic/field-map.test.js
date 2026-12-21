@@ -284,17 +284,18 @@ test('field map: the picture can be lined up with the fields, kept per map, and 
         canvas.dispatchEvent(ev('pointermove', cx + 30));
         canvas.dispatchEvent(ev('pointerup', cx + 30));
         const moved = 30 / fieldMapScale();
-        assert.ok(Math.abs(fmap.picEdit.x0 - (-half + moved)) < 0.01 && fmap.picEdit.z0 === -half, JSON.stringify(fmap.picEdit));
+        // Where the game draws it: twice the map across, the map in its middle half.
+        assert.ok(Math.abs(fmap.picEdit.x0 - (-2 * half + moved)) < 0.01 && fmap.picEdit.z0 === -2 * half, JSON.stringify(fmap.picEdit));
         assert.ok(document.getElementById('field-modal').style.display !== 'flex', 'no field opened');
         // Shift + arrow: 10 m down; then stretch the right edge 20 px.
         canvas.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', shiftKey: true, bubbles: true }));
-        assert.strictEqual(fmap.picEdit.z0, -half + 10);
+        assert.strictEqual(fmap.picEdit.z0, -2 * half + 10);
         const re = fieldMapAlignRect(), before = { ...fmap.picEdit };
         const ev2 = (type, x) => new PointerEvent(type, { bubbles: true, clientX: r.left + x, clientY: r.top + (re.y0 + re.y1) / 2, button: 0, pointerId: 10 });
         canvas.dispatchEvent(ev2('pointerdown', re.x1));
         canvas.dispatchEvent(ev2('pointermove', re.x1 + 20));
         canvas.dispatchEvent(ev2('pointerup', re.x1 + 20));
-        assert.ok(fmap.picEdit.x1 - fmap.picEdit.x0 > 2 * half + 1, 'wider');
+        assert.ok(fmap.picEdit.x1 - fmap.picEdit.x0 > 4 * half + 1, 'wider');
         assert.ok(Math.abs((fmap.picEdit.x1 - fmap.picEdit.x0) - (fmap.picEdit.z1 - fmap.picEdit.z0)) < 0.001, 'and as much taller: the proportions stay');
         // The edges share the centre: the left edge moves out as far as the right one.
         const mid = q => [(q.x0 + q.x1) / 2, (q.z0 + q.z1) / 2];
@@ -321,7 +322,7 @@ test('field map: the picture can be lined up with the fields, kept per map, and 
         btn.click();
         box.querySelector('[data-align="reset"]').click();
         assert.ok(!(fmap.data.modName in JSON.parse(getSetting('fieldMapPictures'))));
-        assert.deepStrictEqual(fieldMapPicRect(), { x0: -half, z0: -half, x1: half, z1: half });
+        assert.deepStrictEqual(fieldMapPicRect(), { x0: -2 * half, z0: -2 * half, x1: 2 * half, z1: 2 * half });
     } finally {
         setSetting('fieldMapPictures', '{}');
         showPlannerView('plan');
