@@ -19,6 +19,8 @@ const VIEWS = {
     'plan-map-ph': `(() => { setSetting('fieldMapLayer', 'ph'); fieldsViewMode = 'map'; renderSeasonView(); })()`,
     'plan-map-soil': `(() => { setSetting('fieldMapLayer', 'soil'); fieldsViewMode = 'map'; renderSeasonView(); })()`,
     // The yield layer with the tooltip over field 1.
+    // Zoomed out past the whole map: room around it.
+    'plan-map-zoomed-out': `(() => { setSetting('fieldMapLayer', 'owned'); fieldsViewMode = 'map'; renderSeasonView(); setTimeout(() => { fmap.view = { cx: 0, cz: 0, zoom: FIELD_MAP_MIN_ZOOM }; fieldMapClampView(); fieldMapDraw(); }, 120); })()`,
     'plan-map-align': `(() => { setSetting('fieldMapLayer', 'owned'); fieldsViewMode = 'map'; renderSeasonView(); setTimeout(() => { fieldMapAlignStart(); fmap.picEdit = { x0: -500, z0: -530, x1: 530, z1: 512 }; fieldMapAlignBar(); fieldMapDraw(); }, 120); })()`,
     'plan-map-yield': `(() => { if (fmap.picEdit) fieldMapAlignEnd('cancel'); setSetting('fieldMapLayer', 'yield'); fieldsViewMode = 'map'; renderSeasonView(); setTimeout(() => { fieldMapDraw(); const c = fieldMapCanvas(), r = c.getBoundingClientRect(), f = fmap.data.info['1']; const [px, py] = fieldMapToScreen(f.x, f.z); c.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: r.left + px, clientY: r.top + py, pointerId: 4 })); }, 120); })()`,
     'plan-edit': `document.getElementById('edit-season-btn').click()`,

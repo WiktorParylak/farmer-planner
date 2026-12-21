@@ -290,14 +290,22 @@ test('field map: the picture can be lined up with the fields, kept per map, and 
         // Shift + arrow: 10 m down; then stretch the right edge 20 px.
         canvas.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', shiftKey: true, bubbles: true }));
         assert.strictEqual(fmap.picEdit.z0, -half + 10);
-        const re = fieldMapAlignRect();
+        const re = fieldMapAlignRect(), before = { ...fmap.picEdit };
         const ev2 = (type, x) => new PointerEvent(type, { bubbles: true, clientX: r.left + x, clientY: r.top + (re.y0 + re.y1) / 2, button: 0, pointerId: 10 });
         canvas.dispatchEvent(ev2('pointerdown', re.x1));
         canvas.dispatchEvent(ev2('pointermove', re.x1 + 20));
         canvas.dispatchEvent(ev2('pointerup', re.x1 + 20));
         assert.ok(fmap.picEdit.x1 - fmap.picEdit.x0 > 2 * half + 1, 'wider');
         assert.ok(Math.abs((fmap.picEdit.x1 - fmap.picEdit.x0) - (fmap.picEdit.z1 - fmap.picEdit.z0)) < 0.001, 'and as much taller: the proportions stay');
+        // The edges share the centre: the left edge moves out as far as the right one.
+        const mid = q => [(q.x0 + q.x1) / 2, (q.z0 + q.z1) / 2];
+        assert.ok(Math.abs(mid(fmap.picEdit)[0] - mid(before)[0]) < 0.01 && Math.abs(mid(fmap.picEdit)[1] - mid(before)[1]) < 0.01, 'the centre stays ' + JSON.stringify([before, fmap.picEdit]));
+        assert.ok(Math.abs((fmap.picEdit.x1 - fmap.picEdit.x0) - (before.x1 - before.x0) - 2 * 20 / fieldMapScale()) < 0.01, 'both edges move 20 px');
         assert.ok(/m/.test(box.querySelector('.fields-map-crop-sides').textContent));
+
+        // Zoom out past the whole map: the view goes below 1, with room around it.
+        for (let i = 0; i < 6; i++) box.querySelector('[data-zoom="out"]').click();
+        assert.ok(fmap.view.zoom < 1 && fmap.view.zoom >= FIELD_MAP_MIN_ZOOM, 'zoomed out further: ' + fmap.view.zoom);
 
         const placed = { ...fmap.picEdit };
         box.querySelector('[data-align="save"]').click();

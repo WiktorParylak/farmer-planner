@@ -20,6 +20,8 @@ const FIELD_MAP_LAYERS = [
     { id: 'yield', icon: 'fa-wheat-awn', label: 'fieldMapLayerYield', raster: true }
 ];
 const FIELD_MAP_MAX_ZOOM = 32;
+// Below 1 the whole map shows smaller than the view, with room around it.
+const FIELD_MAP_MIN_ZOOM = 0.4;
 
 const fmap = {
     key: null,           // farm + save + the save's time: what `data` is
@@ -532,9 +534,9 @@ function fieldMapAlignGrabAt(px, py) {
 }
 
 // Drags what was grabbed (from: the picture when the press began) by the
-// pointer's move since the press. An edge scales the whole picture, keeping
-// its proportions: the opposite edge stays, the other way grows from the
-// middle. The picture keeps a tenth of the map's size.
+// pointer's move since the press. An edge scales the whole picture about its
+// centre, keeping its proportions: the opposite edge moves out as far, so the
+// centre stays put. The picture keeps a tenth of the map's size.
 function fieldMapAlignDrag(grab, from, dxPx, dyPx) {
     const s = fieldMapScale(), dx = dxPx / s, dz = dyPx / s, min = fmap.data.mapSize / 10;
     const w = from.x1 - from.x0, h = from.z1 - from.z0;
@@ -543,12 +545,9 @@ function fieldMapAlignDrag(grab, from, dxPx, dyPx) {
     else {
         const grow = { l: -dx, r: dx, t: -dz, b: dz }[grab];
         const across = grab === 'l' || grab === 'r' ? w : h;
-        const k = Math.max(min / Math.min(w, h), (across + grow) / across);
+        const k = Math.max(min / Math.min(w, h), (across + 2 * grow) / across);
         const nw = w * k, nh = h * k, mx = (from.x0 + from.x1) / 2, mz = (from.z0 + from.z1) / 2;
-        if (grab === 'l') p = { x1: from.x1, x0: from.x1 - nw, z0: mz - nh / 2, z1: mz + nh / 2 };
-        if (grab === 'r') p = { x0: from.x0, x1: from.x0 + nw, z0: mz - nh / 2, z1: mz + nh / 2 };
-        if (grab === 't') p = { z1: from.z1, z0: from.z1 - nh, x0: mx - nw / 2, x1: mx + nw / 2 };
-        if (grab === 'b') p = { z0: from.z0, z1: from.z0 + nh, x0: mx - nw / 2, x1: mx + nw / 2 };
+        p = { x0: mx - nw / 2, x1: mx + nw / 2, z0: mz - nh / 2, z1: mz + nh / 2 };
     }
     fmap.picEdit = p;
     fieldMapAlignBar();
@@ -826,7 +825,7 @@ function fieldMapHitAt(px, py) {
 function fieldMapZoomAt(px, py, factor) {
     if (!fmap.view) return;
     const [wx, wz] = fieldMapToWorld(px, py);
-    fmap.view.zoom = Math.max(1, Math.min(FIELD_MAP_MAX_ZOOM, fmap.view.zoom * factor));
+    fmap.view.zoom = Math.max(FIELD_MAP_MIN_ZOOM, Math.min(FIELD_MAP_MAX_ZOOM, fmap.view.zoom * factor));
     const { w, h } = fieldMapSize(), s = fieldMapScale();
     fmap.view.cx = wx - (px - w / 2) / s;
     fmap.view.cz = wz - (py - h / 2) / s;
