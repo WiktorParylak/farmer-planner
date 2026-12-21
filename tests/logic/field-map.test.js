@@ -210,12 +210,15 @@ test('field map: the reading runs in its own process', async () => {
 test('field map: the view shows the test farm, switches layers and opens a field', async () => {
     await freshFarm();
     setSetting('fieldMapLayer', 'crop');
-    setSetting('fieldsView', 'map');
-    fieldsViewMode = null;
-    renderSeasonView();
+    showPlannerView('map');
     try {
         const box = document.getElementById('fields-map');
         assert.ok(!box.hidden && document.getElementById('fields-table-wrap').hidden);
+        // Its own item in the sidebar, right above Settings; the plan's switch has no map.
+        const item = document.querySelector('#planner-sidebar .sidebar-item[data-view="map"]');
+        assert.ok(item.classList.contains('is-active') && !document.querySelector('#planner-sidebar .sidebar-item[data-view="plan"]').classList.contains('is-active'));
+        assert.strictEqual(item.nextElementSibling.id, 'settings-btn');
+        assert.ok(document.getElementById('fields-view-switch').hidden && !document.querySelector('#fields-view-switch [data-view="map"]'));
         await waitFor(() => fmap.data && fmap.data.ok && fmap.view, 'the map');
         assert.strictEqual(box.querySelectorAll('.fields-map-layer').length, 7);
         const legend = () => box.querySelector('.fields-map-legend');
@@ -252,19 +255,15 @@ test('field map: the view shows the test farm, switches layers and opens a field
         assert.ok(view.zoom > 2, 'zoomed in on the group');
     } finally {
         document.querySelectorAll('.modal').forEach(m => { m.style.display = 'none'; });
-        setSetting('fieldsView', 'table');
         setSetting('fieldMapLayer', 'crop');
-        fieldsViewMode = null;
-        renderSeasonView();
+        showPlannerView('plan');
     }
 });
 
 test('field map: the picture can be lined up with the fields, kept per map, and reset', async () => {
     await freshFarm();
-    setSetting('fieldsView', 'map');
     setSetting('fieldMapPictures', '{}');
-    fieldsViewMode = null;
-    renderSeasonView();
+    showPlannerView('map');
     try {
         const box = document.getElementById('fields-map');
         await waitFor(() => fmap.data && fmap.data.ok && fmap.view && fmap.img, 'the map');
@@ -325,8 +324,7 @@ test('field map: the picture can be lined up with the fields, kept per map, and 
         assert.deepStrictEqual(fieldMapPicRect(), { x0: -half, z0: -half, x1: half, z1: half });
     } finally {
         setSetting('fieldMapPictures', '{}');
-        setSetting('fieldsView', 'table');
-        fieldsViewMode = null;
+        showPlannerView('plan');
         renderSeasonView();
     }
 });

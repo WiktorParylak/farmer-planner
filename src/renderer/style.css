@@ -2743,6 +2743,7 @@ th.is-sortable[aria-sort="descending"]::after {
 .sidebar-item--notes .sidebar-item-icon { background-color: var(--color-sky); }
 .sidebar-item--rotation .sidebar-item-icon { background-color: var(--color-accent-dark); }
 .sidebar-item--cropgenerator .sidebar-item-icon { background-color: var(--color-primary); }
+.sidebar-item--map .sidebar-item-icon { background-color: var(--color-sky); }
 
 /* Notes pinned to the current month: count badge on the Notes item. */
 .sidebar-item.has-month-notes {
