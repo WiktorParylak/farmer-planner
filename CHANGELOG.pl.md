@@ -12,6 +12,9 @@ Polska wersja listy zmian, pokazywana w aplikacji w oknie „Co nowego”. Wersj
 - **Plan: czytelniejsza tabela pól**: cztery kolumny zamiast siedmiu — *Pole · ha*, *Uprawa · siew*, *Teraz → dalej*, *Zabiegi* — w każdej najważniejsze pogrubione, a szczegóły drobniej pod spodem. Przy uprawie widać spodziewany zbiór z pola (≈ litry; litry na hektar w dymku), przy zabiegach pH pola z Precision Farming (bez niego poziom wapna, na czerwono, gdy trzeba wapnować), a przy następnej pracy kreski: ile prac z listy pola jest już zrobionych. Sortowanie po *Pole* albo *ha*, *Uprawa* albo *siew* w nagłówkach. Łąki mają zielony akcent, a obsiane uprawy w porze zbioru, jeszcze niezebrane — pomarańczowy.
 - **Planer paszy: czytelniejsze kafelki składników**: każdy kafelek zaczyna się od *Wystarczy* albo *Brakuje* z nadwyżką lub brakiem w litrach obok, a pod nim jest krótka lista: ta obora, wszystkie obory, zapas (z tym, co leży w zagrodach), zbiór — liczby wyrównane do prawej. Kafelek liczony dla wszystkich obór mówi o tym raz, pod paskiem, a *Zaplanuj w generatorze* jest na dole kafelka z brakiem.
 
+**Poprawki**
+- **Nagłówek planera z pokojem**: długa plakietka pokoju (pokój, gracze online, czyj zapis) nie ściska już salda, miesiąca i roku, aż łamały się na dwie linie — zamiast tego plakietka skraca się wielokropkiem, a pełny tekst jest w dymku.
+
 ## 0.12.2 — 2026-12-19
 
 **Nowe**

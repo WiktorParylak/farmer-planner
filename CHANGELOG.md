@@ -12,6 +12,9 @@ All notable changes to Farmer Planner. Installers for every version are on the [
 - **Plan: a clearer fields table**: four columns instead of seven — *Field · ha*, *Crop · sowing*, *Now → next*, *Treatments* — each with its main line in bold and the details in a small line under it. The crop now shows the harvest to expect from the field (≈ litres; the litres per hectare in its tooltip), the treatments the field's pH with Precision Farming (else its lime level, in rust when lime is due), and the next job small segments for how much of the field's work list is done. Sort from *Field* or *ha*, *Crop* or *sowing* in the headers. Meadows have a green accent, and a sown crop in its harvest window, not harvested yet, an amber one.
 - **Feed planner: clearer ingredient tiles**: each tile leads with *Enough* or *Missing* and the litres over or short beside it, then a short list — this barn, all barns, in storage (with what's in the barns), harvest — with the figures lined up on the right. A tile counted for all barns says so once under its bar, and *Plan in the generator* sits at the bottom of a tile that's short.
 
+**Fixed**
+- **Planner header with a room**: a long room badge (room, players online, whose save) no longer squeezes the balance, month and year until they break onto two lines — the badge shortens with an ellipsis instead, its full text in the tooltip.
+
 ## 0.12.2 — 2026-12-19
 
 **New**

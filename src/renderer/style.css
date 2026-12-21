@@ -1410,6 +1410,8 @@ body {
   flex-direction: row;
   align-items: center;
   gap: 14px;
+  flex-shrink: 0;
+  margin-left: 14px;
 }
 
 .balance,
@@ -1423,6 +1425,7 @@ body {
   border-radius: var(--radius-pill);
   padding: 8px 18px;
   border: 1px solid var(--color-border);
+  white-space: nowrap;
 }
 
 .balance-label,
@@ -14917,7 +14920,16 @@ button.mm-badge {
   text-transform: uppercase;
   white-space: nowrap;
   cursor: pointer;
+  /* Long room status (room, online, whose save) gives way before the balance,
+     month and year do, and before the header wraps (zero basis): it shortens
+     with an ellipsis, the full text is in the tip. */
+  flex: 1 1 0;
+  max-width: max-content;
+  min-width: 9em;
+  overflow: hidden;
 }
+.mp-badge > i { flex-shrink: 0; }
+.mp-badge-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .live-link-badge[hidden] + .mp-badge { margin-left: 16px; }
 .mp-badge[hidden] { display: none; }
 .mp-badge.is-warn {
