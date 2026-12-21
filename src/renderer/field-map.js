@@ -1,5 +1,5 @@
-// The plan on the game's map, the plan's third view next to the table and the
-// timeline: the map's PDA picture with the farm's fields on it, coloured by
+// The plan on the game's map, its own item in the sidebar (in the plan's place,
+// under the season header): the map's PDA picture with the farm's fields on it, coloured by
 // the crop on them, the plan's next crop or who holds them, or pixel by pixel
 // by the save's Precision Farming layers (pH, lime, nitrogen, soil, yield).
 // The reading (field-map-core.js) runs in field-map-worker.js; the PDA picture
