@@ -1621,36 +1621,41 @@ function renderFeedIngredientTile(categories, barnLitres, row, num) {
     const have = row ? row.stock + (row.buyOnly ? 0 : row.have) : 0;
     const diff = have - need;
     const pct = need > 0 ? Math.max(0, Math.min(100, have / need * 100)) : 100;
-    // Status on the left, the litres over or short on the right.
-    let state, status, amount = '';
+    // The tile reads as a sum: need per year, stock, what the fields will give,
+    // and under a line what's left over or missing — the one signed figure.
+    let state, status, resultLabel, result;
     if (row && row.buyOnly && diff < 0) {
         state = 'buy';
         status = `<i class="fa-solid fa-cart-shopping" aria-hidden="true"></i> ${t('feedBuy')}`;
-        amount = `−${num(-diff)} l`;
+        resultLabel = t('feedToBuy');
+        result = `${num(-diff)} l`;
     } else if (diff >= 0) {
         state = 'ok';
         status = `<i class="fa-solid fa-circle-check" aria-hidden="true"></i> ${t('feedEnough')}`;
-        if (diff > 0) amount = `+${num(diff)} l`;
+        resultLabel = t('feedSurplus');
+        result = diff > 0 ? `+${num(diff)} l` : '0 l';
     } else {
         state = 'short';
         status = `<i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> ${t('feedMissing')}`;
-        amount = `−${num(-diff)} l${row.perHa > 0 ? `<span class="feed-ing-amount-sub">≈ ${(-diff / row.perHa).toFixed(1)} ha</span>` : ''}`;
+        resultLabel = t('feedShortfall');
+        result = `−${num(-diff)} l`;
     }
-    const fact = (label, value, sub) => `<dt>${label}</dt><dd>${value}${sub ? `<span class="feed-ing-fact-sub">${sub}</span>` : ''}</dd>`;
+    const fact = (label, value, sub, cls) => `<dt${cls ? ` class="${cls}"` : ''}>${label}</dt><dd${cls ? ` class="${cls}"` : ''}>${value}${sub ? `<span class="feed-ing-fact-sub">${sub}</span>` : ''}</dd>`;
     const perYear = l => `${num(l)} l<span class="feed-ing-unit">${t('feedPerYearShort')}</span>`;
-    let facts = fact(t('feedThisBarn'), perYear(barnLitres));
-    if (farmWide) facts += fact(t('feedAllBarns'), perYear(need));
+    let facts = farmWide
+        ? fact(t('feedNeedAllBarns'), perYear(need), `${t('feedThisBarn')} ${num(barnLitres)} l`)
+        : fact(t('feedNeedYear'), perYear(need));
     facts += fact(t('feedStockLabel'), `${num(row ? row.stock : 0)} l`, row && row.barn > 0 ? `${t('feedInBarns')} ${num(row.barn)} l` : '');
-    if (row && !row.buyOnly && row.have > 0) facts += fact(t('feedHarvestLabel'), `${num(row.have)} l`);
+    if (!row || !row.buyOnly) facts += fact(t('feedFromFields'), `${num(row ? row.have : 0)} l`);
+    facts += fact(resultLabel, result, state === 'short' && row.perHa > 0 ? `≈ ${(-diff / row.perHa).toFixed(1)} ha` : '', 'feed-ing-result');
     return `<div class="feed-ing-tile feed-ing-tile--${state}">
         <div class="feed-ing-head">
             ${feedIngIconHtml(categories[0])}
             <span class="feed-ing-name">${categories.map(feedCategoryLabel).join(' + ')}</span>
         </div>
-        <div class="feed-ing-status"><span>${status}</span>${amount ? `<span class="feed-ing-amount">${amount}</span>` : ''}</div>
+        <div class="feed-ing-status"><span>${status}</span></div>
         <div class="feed-ing-bar"><div class="feed-ing-bar-fill" style="width:${pct}%"></div></div>
-        ${farmWide ? `<p class="feed-ing-scope">${t('feedBalanceAllBarns')}</p>` : ''}
-        <dl class="feed-ing-facts">${facts}</dl>
+        <dl class="feed-ing-facts"${farmWide ? ` title="${escapeHtml(t('feedBalanceAllBarns'))}"` : ''}>${facts}</dl>
         ${state === 'short' ? `<button type="button" class="gen-link-btn feed-to-generator">${t('genFeedLink')}</button>` : ''}
     </div>`;
 }

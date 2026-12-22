@@ -7361,6 +7361,23 @@ select:focus-visible,
   font-variant-numeric: tabular-nums;
 }
 
+/* The sum's last line: what's left over or missing, under a rule. */
+.feed-ing-facts .feed-ing-result {
+  padding-top: 6px;
+  border-top: 1px solid var(--color-border);
+  font-size: var(--fs-base);
+  font-weight: 700;
+  color: var(--color-primary);
+}
+
+.feed-ing-tile--short .feed-ing-facts .feed-ing-result {
+  color: var(--color-rust);
+}
+
+.feed-ing-tile--buy .feed-ing-facts .feed-ing-result {
+  color: var(--color-accent-dark);
+}
+
 .feed-ing-unit {
   font-weight: 400;
   color: var(--color-ink-soft);
