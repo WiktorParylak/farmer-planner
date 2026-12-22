@@ -523,11 +523,14 @@ document.getElementById('livestock-tabs')?.addEventListener('click', e => {
     if (btn && !btn.disabled) openLivestockTab(btn.dataset.tab);
 });
 
-function setActiveSidebarItem(view) {
+// map: the plan's place shows the map (its own sidebar item; currentPlannerView stays 'plan').
+function setActiveSidebarItem(view, map = false) {
     currentPlannerView = view;
+    if (typeof fieldsMapOpen !== 'undefined') fieldsMapOpen = view === 'plan' && map;
     if (LIVESTOCK_VIEWS.includes(view)) livestockLastView = view;
+    const shown = view === 'plan' && map ? 'map' : view;
     document.querySelectorAll('#planner-sidebar .sidebar-item[data-view]').forEach(el => {
-        el.classList.toggle('is-active', el.dataset.view === view || (el.dataset.view === 'livestock' && LIVESTOCK_VIEWS.includes(view)));
+        el.classList.toggle('is-active', el.dataset.view === shown || (el.dataset.view === 'livestock' && LIVESTOCK_VIEWS.includes(view)));
     });
 }
 
@@ -652,10 +655,11 @@ window.addEventListener('keydown', e => {
 });
 
 window.showPlannerView = function (view) {
-    if (!view || view === 'plan') {
-        const entering = currentPlannerView !== 'plan';
+    if (!view || view === 'plan' || view === 'map') {
+        const map = view === 'map';
+        const entering = currentPlannerView !== 'plan' || fieldsMapOpen !== map;
         if (entering) playViewEnter(plannerContentEl);
-        setActiveSidebarItem('plan');
+        setActiveSidebarItem('plan', map);
         if (hubView) hubView.hidden = true;
         if (plannerContentEl) plannerContentEl.style.display = '';
         // Hub panels can change what the table shows (soil import, feed use…)
@@ -8230,6 +8234,9 @@ const WHATS_NEW_SHOW = [
         setSetting('fieldsView', 'timeline');
         showPlannerView('plan');
         renderSeasonView();
+    } },
+    { title: /^(Plan on the map|Plan na mapie)$/, go: () => {
+        showPlannerView('map');
     } },
     { title: /^(Multiplayer through rooms|Or through a shared folder|Rented server over FTP|Taking turns|Gra wieloosobowa przez pokoje|Albo przez wspólny folder|Wynajęty serwer przez FTP|Gra na zmianę)$/, go: () => {
         settingsBtn.click();

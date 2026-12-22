@@ -189,10 +189,14 @@ function sortFieldsForDisplay(fields, currentFarmMonth) {
     });
 }
 
+// A header cell holds one or two sort buttons (Field · ha, Crop · sowing): the
+// active button shows the arrow, its cell carries aria-sort.
 function updateFieldsSortHeaders() {
-    document.querySelectorAll('#fields-table thead [data-sort]').forEach(th => {
-        const active = fieldsSort.key === th.dataset.sort;
-        th.setAttribute('aria-sort', active ? (fieldsSort.dir > 0 ? 'ascending' : 'descending') : 'none');
+    document.querySelectorAll('#fields-table thead th').forEach(th => th.setAttribute('aria-sort', 'none'));
+    document.querySelectorAll('#fields-table thead [data-sort]').forEach(btn => {
+        const dir = fieldsSort.key === btn.dataset.sort ? (fieldsSort.dir > 0 ? 'ascending' : 'descending') : '';
+        btn.dataset.sortDir = dir;
+        if (dir) btn.closest('th').setAttribute('aria-sort', dir);
     });
 }
 
@@ -220,9 +224,16 @@ function fieldViewSoilImportHtml(farm) {
     return `<div class="field-view-soil-import-row"><button type="button" class="settings-btn field-view-soil-import" title="${escapeHtml(why)}" ${pfOn ? '' : 'disabled'}><i class="fa-solid fa-download" aria-hidden="true"></i> ${t('fieldViewSoilImport')}</button>${pfOn ? '' : `<span class="settings-hint">${escapeHtml(why)}</span>`}<button type="button" class="settings-btn field-view-soil-all">${t('fieldSoilOpen')}</button></div>${msg ? `<p class="settings-hint field-view-soil-msg">${msg}</p>` : ''}`;
 }
 
+// A month inside a caption, as written in a sentence: "September" in English
+// and German, "wrzesień" in Polish (the dictionary has them in capitals).
+function monthCaption(month) {
+    const m = (translateMonth(month) || '').toLocaleLowerCase(currentLang);
+    return currentLang === 'pl' ? m : m.charAt(0).toLocaleUpperCase(currentLang) + m.slice(1);
+}
+
 function catchCropCaption(field) {
     if (!field.catchCrop) return '';
-    const month = field.catchSowingMonth ? ` · ${translateMonth(field.catchSowingMonth)}` : '';
+    const month = field.catchSowingMonth ? ` · ${monthCaption(field.catchSowingMonth)}` : '';
     return `<span class="ha-caption catch-crop-caption">+ ${t('catchCropShort')}: ${translateCropName(field.catchCrop)}${month}</span>`;
 }
 
@@ -254,7 +265,7 @@ function refreshOpenFieldModal() {
         if (idx < 0) { closeModal(modal); fieldModalIdx = null; return; }
         fieldModalIdx = idx;
     }
-    rerenderKeepingFocus(renderFieldModal, modal.querySelector('.modal-content'));
+    rerenderKeepingFocus(renderFieldModal, fieldViewScroller());
 }
 // One-shot status line under the soil section after "Load from the game".
 let fieldViewSoilMsg = '';
@@ -303,7 +314,47 @@ function fieldLivePfHtml(farm, field, soilKey) {
     return `<p class="field-view-pf-live">${values.join(' · ')}</p><p class="settings-hint">${t(hint)}</p>`;
 }
 
-let fieldViewTab = 'crop';
+// The field window: the map on the left (field-map.js), the tiles on the right in
+// four groups; the chips above the tiles jump to a group and show the one in view.
+let fieldViewTab = 'crop';     // the group last shown, opened there next time
+const FIELD_VIEW_GROUPS = [['crop', 'fieldViewTabCrop'], ['work', 'fieldViewTabWork'], ['soil', 'fieldViewTabSoil'], ['history', 'fieldViewTabHistory']];
+
+function fieldViewScroller() { return document.getElementById('field-modal-body'); }
+
+// Scrolls the tiles to a group (smoothly unless motion is reduced) and marks its chip.
+function fieldViewShowGroup(id, smooth = false) {
+    const body = fieldViewScroller(), group = body && body.querySelector(`.field-view-group[data-group="${id}"]`);
+    if (!group) return;
+    fieldViewTab = id;
+    const top = id === FIELD_VIEW_GROUPS[0][0] ? 0 : group.offsetTop + 10;
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    // While it gets there, the chip clicked stays marked (not each group passed,
+    // nor the last group when the tiles end before this one reaches the top).
+    const glide = smooth && !reduce;
+    body._jumpUntil = Date.now() + (glide ? 900 : 150);
+    body.scrollTo({ top, behavior: glide ? 'smooth' : 'auto' });
+    fieldViewMarkGroup(id);
+}
+
+function fieldViewMarkGroup(id) {
+    document.querySelectorAll('#field-modal-jump .field-view-tab').forEach(b => {
+        const on = b.dataset.group === id;
+        b.classList.toggle('is-active', on);
+        if (on) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current');
+    });
+}
+
+// The group in view: the last one whose title has scrolled up to the top (the
+// last group when scrolled to the bottom).
+function fieldViewGroupInView() {
+    const body = fieldViewScroller();
+    const groups = body ? [...body.querySelectorAll('.field-view-group')] : [];
+    if (!groups.length) return null;
+    if (body.scrollTop + body.clientHeight >= body.scrollHeight - 2) return groups[groups.length - 1].dataset.group;
+    let id = groups[0].dataset.group;
+    groups.forEach(g => { if (g.offsetTop - body.scrollTop <= 48) id = g.dataset.group; });
+    return id;
+}
 
 function renderFieldModal() {
     const farm = getCurrentFarm();
@@ -434,12 +485,14 @@ function renderFieldModal() {
 
     // Cuts / work / treatments.
     const work = [];
+    let workLeft = 0;
     if (isCutCrop(field.crop)) {
         work.push(`<p>${escapeHtml(grassSummaryText(farm, field))}</p>
             <button type="button" class="settings-btn field-view-cuts">${t('grassOpenHint')}</button>`);
     } else if (field.crop) {
         // The work list itself, ticked off right here; reorder / add / remove in the work window.
         const list = withSowFromState(field, fieldWork(field) || suggestedWork(field, idx, farm));
+        workLeft = list.filter(w => !w.done).length;
         work.push((list.length
             ? `<ul class="field-view-work-list">${workListItemsHtml(field, list, (w, i) => `<li class="${w.done ? 'is-done' : ''}"><label><input type="checkbox" class="field-view-work-check fp-check" data-i="${i}" ${w.done ? 'checked' : ''}> ${escapeHtml(workStepLabel(field, w))}${workStepTagHtml(field, w)}</label></li>`)}</ul>`
             : `<p class="settings-hint">${t('workEmpty')}</p>`)
@@ -461,10 +514,27 @@ function renderFieldModal() {
     }).filter(Boolean);
     tabs.history += section(t('fieldViewHistory'), past.length ? `<ul class="field-view-history">${past.join('')}</ul>` : `<p class="settings-hint">${t('fieldViewNoHistory')}</p>`);
 
-    const tabBtn = (id, label) => `<button type="button" class="settings-tab field-view-tab${fieldViewTab === id ? ' is-active' : ''}" role="tab" aria-selected="${fieldViewTab === id}" data-tab="${id}">${t(label)}</button>`;
-    body.innerHTML = identity
-        + `<div class="settings-tabs field-view-tabs" role="tablist">${tabBtn('crop', 'fieldViewTabCrop')}${tabBtn('work', 'fieldViewTabWork')}${tabBtn('soil', 'fieldViewTabSoil')}${tabBtn('history', 'fieldViewTabHistory')}</div>`
-        + Object.keys(tabs).map(id => `<div class="field-view-pane" data-pane="${id}" role="tabpanel"${fieldViewTab === id ? '' : ' hidden'}>${tabs[id]}</div>`).join('');
+    // The chips: a count of the work left, a mark when lime is due.
+    const limeDue = getLimeStatus(field, idx, season, rates).status === 'warning';
+    const badge = {
+        work: workLeft ? `<span class="field-view-tab-badge" aria-label="${escapeHtml(t('fieldViewJumpWorkLeft').replace('{n}', workLeft))}">${workLeft}</span>` : '',
+        soil: limeDue ? `<span class="field-view-tab-badge is-warn" title="${escapeHtml(t('fieldViewJumpLime'))}" aria-label="${escapeHtml(t('fieldViewJumpLime'))}"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i></span>` : ''
+    };
+    const jump = document.getElementById('field-modal-jump');
+    if (jump) jump.innerHTML = FIELD_VIEW_GROUPS.map(([id, label]) =>
+        `<button type="button" class="settings-tab field-view-tab" data-group="${id}">${t(label)}${badge[id] || ''}</button>`).join('');
+    tabs.crop = identity + tabs.crop;
+    body.innerHTML = FIELD_VIEW_GROUPS.map(([id, label]) => `<section class="field-view-group" data-group="${id}" aria-labelledby="field-view-group-${id}">
+            <h4 class="hub-panel-subtitle field-view-group-title" id="field-view-group-${id}">${t(label)}</h4>
+            <div class="field-view-tiles">${tabs[id]}</div>
+        </section>`).join('');
+    // A tile titled like its group (Work) doesn't say it twice.
+    body.querySelectorAll('.field-view-group').forEach(g => {
+        const name = g.querySelector('.field-view-group-title').textContent.trim().toLowerCase();
+        g.querySelectorAll('.field-view-tiles > * > h4:first-child').forEach(h => { if (h.textContent.trim().toLowerCase() === name) h.hidden = true; });
+    });
+    fieldViewMarkGroup(fieldViewGroupInView() || fieldViewTab);
+    if (typeof renderFieldWindowMap === 'function') renderFieldWindowMap(farm, field);
 }
 
 // Realistic Crop Rotation: what the mod knows about the field in the game — its
@@ -516,7 +586,7 @@ function fieldViewIdentityHtml(farm, field, num, name) {
 // A new number moves the field's soil, plan and name with it, as Edit does. A
 // number another row has makes both one field shared by two crops, so ask.
 async function changeFieldNumberFromView(idx, value) {
-    const refresh = () => rerenderKeepingFocus(renderFieldModal, document.querySelector('#field-modal .modal-content'));
+    const refresh = () => rerenderKeepingFocus(renderFieldModal, fieldViewScroller());
     const to = (value || '').trim();
     const farm = getCurrentFarm();
     const field = farm && (farm.fields || [])[idx];
@@ -554,8 +624,7 @@ window.openFieldModal = function (idx, tab) {
     const modal = document.getElementById('field-modal');
     if (modal) {
         openModal(modal);
-        const content = modal.querySelector('.modal-content');
-        if (content) content.scrollTop = 0;
+        fieldViewShowGroup(fieldViewTab);
     }
 };
 
@@ -563,7 +632,24 @@ window.openFieldModal = function (idx, tab) {
     const modal = document.getElementById('field-modal');
     const body = document.getElementById('field-modal-body');
     if (!modal || !body) return;
-    const close = () => { closeModal(modal); fieldModalIdx = null; renderSeasonView(); renderRotationModal(); };
+    const close = () => {
+        closeModal(modal);
+        fieldModalIdx = null;
+        // Opened again, the map starts on the field anew.
+        if (typeof fmapScenes !== 'undefined') { fmapScenes.field.focusKey = ''; fmapScenes.field.hover = null; }
+        renderSeasonView();
+        renderRotationModal();
+    };
+    // The chips jump to their group; scrolling marks the group in view.
+    document.getElementById('field-modal-jump').addEventListener('click', e => {
+        const chip = e.target.closest('.field-view-tab');
+        if (chip) fieldViewShowGroup(chip.dataset.group, true);
+    });
+    body.addEventListener('scroll', () => {
+        if (Date.now() < (body._jumpUntil || 0)) return;
+        const id = fieldViewGroupInView();
+        if (id) { fieldViewTab = id; fieldViewMarkGroup(id); }
+    }, { passive: true });
     document.getElementById('field-modal-close').addEventListener('click', close);
     modal.addEventListener('click', e => { if (e.target === modal) close(); });
     document.addEventListener('keydown', e => { if (e.key === 'Escape' && modal.style.display === 'flex') close(); });
@@ -575,7 +661,7 @@ window.openFieldModal = function (idx, tab) {
         const rotated = await handleRotationFieldViewChange(el, farm, field);
         if (rotated) {
             saveFarmData(rotated);
-            rerenderKeepingFocus(renderFieldModal, modal.querySelector('.modal-content'));
+            rerenderKeepingFocus(renderFieldModal, fieldViewScroller());
         } else if (el.classList.contains('field-view-number')) {
             changeFieldNumberFromView(fieldModalIdx, el.value);
         } else if (el.classList.contains('field-view-area')) {
@@ -586,7 +672,7 @@ window.openFieldModal = function (idx, tab) {
                 field.areaSource = 'manual';
                 saveFarmData(farm);
             }
-            rerenderKeepingFocus(renderFieldModal, modal.querySelector('.modal-content'));
+            rerenderKeepingFocus(renderFieldModal, fieldViewScroller());
         } else if (el.classList.contains('field-view-size')) {
             const key = (field.number || '').toString().trim();
             const n = parseDecimal(el.value);
@@ -594,7 +680,7 @@ window.openFieldModal = function (idx, tab) {
             if (!el.value.trim()) delete farm.fieldSizes[key];
             else if (!isNaN(n) && n > 0) farm.fieldSizes[key] = n;
             saveFarmData(farm);
-            rerenderKeepingFocus(renderFieldModal, modal.querySelector('.modal-content'));
+            rerenderKeepingFocus(renderFieldModal, fieldViewScroller());
         } else if (el.matches('.field-view-lease, .field-view-lease-seasons, .field-view-lease-then')) {
             const wrap = el.closest('.field-view-lease-row');
             const on = wrap.querySelector('.field-view-lease').checked;
@@ -602,11 +688,11 @@ window.openFieldModal = function (idx, tab) {
             const then = wrap.querySelector('.field-view-lease-then');
             field.lease = on ? leaseFromValues(field.lease, farm, seasons ? seasons.value : '', then ? then.value : 'return') : null;
             saveFarmData(farm);
-            rerenderKeepingFocus(renderFieldModal, modal.querySelector('.modal-content'));
+            rerenderKeepingFocus(renderFieldModal, fieldViewScroller());
         } else if (el.classList.contains('field-view-name')) {
             setFieldName(farm, field.number, el.value);
             saveFarmData(farm);
-            rerenderKeepingFocus(renderFieldModal, modal.querySelector('.modal-content'));
+            rerenderKeepingFocus(renderFieldModal, fieldViewScroller());
         } else if (el.matches('.field-view-crop, .field-view-sow, .field-view-catch, .field-view-catch-sow')) {
             const before = JSON.parse(JSON.stringify(farm.fields));
             if (el.classList.contains('field-view-crop')) {
@@ -624,7 +710,7 @@ window.openFieldModal = function (idx, tab) {
             // Fertilization plan, feed use and straw are keyed by number + crop.
             migrateFieldKeys(farm, before, farm.fields);
             saveFarmData(farm);
-            rerenderKeepingFocus(renderFieldModal, modal.querySelector('.modal-content'));
+            rerenderKeepingFocus(renderFieldModal, fieldViewScroller());
         } else if (el.classList.contains('field-view-soil')) {
             const r = getSupplyRates();
             const k = fertPlanSoilKey(field, fieldModalIdx);
@@ -635,19 +721,19 @@ window.openFieldModal = function (idx, tab) {
             else r.fieldSoil[k][el.dataset.soil] = n;
             if (Object.keys(r.fieldSoil[k]).length === 0) delete r.fieldSoil[k];
             saveSupplyRates(r);
-            rerenderKeepingFocus(renderFieldModal, modal.querySelector('.modal-content'));
+            rerenderKeepingFocus(renderFieldModal, fieldViewScroller());
         } else if (el.classList.contains('field-view-fert')) {
             setFertPlanValue(fertPlanKey(field, fieldModalIdx), el.dataset.key, el.value);
-            rerenderKeepingFocus(renderFieldModal, modal.querySelector('.modal-content'));
+            rerenderKeepingFocus(renderFieldModal, fieldViewScroller());
         } else if (el.classList.contains('field-view-work-check')) {
             const i = +el.dataset.i;
             changeFieldWork(farm, field, fieldModalIdx, (work, f, fm) => setWorkStepDone(work, i, el.checked, f, fm));
             saveFarmData(farm);
-            rerenderKeepingFocus(renderFieldModal, modal.querySelector('.modal-content'));
+            rerenderKeepingFocus(renderFieldModal, fieldViewScroller());
         } else if (el.classList.contains('field-view-fert-done')) {
             field[el.dataset.prop] = el.checked;
             saveFarmData(farm);
-            rerenderKeepingFocus(renderFieldModal, modal.querySelector('.modal-content'));
+            rerenderKeepingFocus(renderFieldModal, fieldViewScroller());
         } else if (el.classList.contains('field-view-use')) {
             const plan = getFeedPlan(farm);
             plan.fieldUse[el.dataset.key] = el.value;
@@ -656,13 +742,6 @@ window.openFieldModal = function (idx, tab) {
         }
     });
     body.addEventListener('click', e => {
-        const tabBtn = e.target.closest('.field-view-tab');
-        if (tabBtn) {
-            fieldViewTab = tabBtn.dataset.tab;
-            renderFieldModal();
-            modal.querySelector('.modal-content').scrollTop = 0;
-            return;
-        }
         const farm = getCurrentFarm();
         const idx = fieldModalIdx;
         const field = farm && (farm.fields || [])[idx];
@@ -673,7 +752,7 @@ window.openFieldModal = function (idx, tab) {
             field.crop = pick.dataset.crop;
             migrateFieldKeys(farm, before, farm.fields);
             saveFarmData(farm);
-            rerenderKeepingFocus(renderFieldModal, modal.querySelector('.modal-content'));
+            rerenderKeepingFocus(renderFieldModal, fieldViewScroller());
             return;
         }
         const stateBtn = e.target.closest('.field-view-state');
@@ -681,7 +760,7 @@ window.openFieldModal = function (idx, tab) {
             field.state = stateBtn.dataset.value;
             syncSowStep(field);
             saveFarmData(farm);
-            rerenderKeepingFocus(renderFieldModal, modal.querySelector('.modal-content'));
+            rerenderKeepingFocus(renderFieldModal, fieldViewScroller());
             return;
         }
         // Clicking the active choice clears it, as in Edit.
@@ -689,7 +768,7 @@ window.openFieldModal = function (idx, tab) {
         if (tillageBtn) {
             field.tillage = field.tillage === tillageBtn.dataset.value ? null : tillageBtn.dataset.value;
             saveFarmData(farm);
-            rerenderKeepingFocus(renderFieldModal, modal.querySelector('.modal-content'));
+            rerenderKeepingFocus(renderFieldModal, fieldViewScroller());
             return;
         }
         const finishBtn = e.target.closest('.field-view-finish, .field-view-finish-undo');
@@ -703,12 +782,12 @@ window.openFieldModal = function (idx, tab) {
             }
             saveFarmData(farm);
             renderSeasonView();
-            rerenderKeepingFocus(renderFieldModal, modal.querySelector('.modal-content'));
+            rerenderKeepingFocus(renderFieldModal, fieldViewScroller());
             return;
         }
         if (handleRotationFieldViewClick(e.target, farm, field)) {
             saveFarmData(farm);
-            rerenderKeepingFocus(renderFieldModal, modal.querySelector('.modal-content'));
+            rerenderKeepingFocus(renderFieldModal, fieldViewScroller());
             return;
         }
         if (e.target.closest('.field-view-soil-all')) {
@@ -718,7 +797,7 @@ window.openFieldModal = function (idx, tab) {
         }
         if (e.target.closest('.field-view-soil-import')) {
             fieldViewSoilMsg = importFieldSoilFromGame(farm, fertPlanSoilKey(field, idx));
-            rerenderKeepingFocus(renderFieldModal, modal.querySelector('.modal-content'));
+            rerenderKeepingFocus(renderFieldModal, fieldViewScroller());
             return;
         }
         if (e.target.closest('.field-view-cuts')) {
@@ -790,10 +869,13 @@ function fieldDeepTilledNoWeeds(field, active = modEnabled('deepTillage')) {
 // idx: the field's index in farm.fields (for its soil mix, see getLimeStatus).
 function suggestedWork(field, idx, farm) {
     const steps = [];
-    // Green cover and forage are mown and baled, a crop grown for itself is harvested.
-    const catchSteps = isCatchOnlyCrop(field.catchCrop) || isCutCrop(field.catchCrop)
-        ? ['sowCatch', 'fertilize', 'mow', 'bale', 'harvestWrap']
-        : ['sowCatch', 'fertilize', 'harvest'];
+    // Green manure is only sown: the next crop's cultivating, ploughing or direct
+    // sowing turns it in. Green cover and forage are mown and baled, a crop grown
+    // for itself is harvested.
+    const catchSteps = isGreenManureCrop(field.catchCrop) ? ['sowCatch']
+        : isCatchOnlyCrop(field.catchCrop) || isCutCrop(field.catchCrop)
+            ? ['sowCatch', 'fertilize', 'mow', 'bale', 'harvestWrap']
+            : ['sowCatch', 'fertilize', 'harvest'];
     const catchFirst = field.catchCrop && catchCropComesFirst(field);
     if (catchFirst) steps.push(...catchSteps);
     const mainFrom = steps.length;
@@ -899,6 +981,8 @@ function withSowFromState(field, list) {
             return w.done ? w : { ...w, done: true };
         }
         if (w.done) return w;
+        // The ground the save shows is the main crop's seedbed, not the catch crop turned in.
+        if (w.part === 'catch' && GROUND_WORK_STEPS.includes(w.step)) return w;
         const found = det[w.step] === true
             || (w.step === 'weeds' && (field.weeds === 'done' || field.weeds === 'hoed'))
             || (w.step === 'roll' && !!field.rollingDone);
@@ -964,7 +1048,10 @@ function workNextChipHtml(field, idx, farm) {
     if (!field.crop || isCutCrop(field.crop)) return '';
     const { next, done, total } = nextWorkStep(field, idx, farm);
     if (!next) return '';
-    const count = done ? ` <span class="work-count">${done}/${total}</span>` : '';
+    // How far along the list is: one segment per job, the done ones filled.
+    const count = total > 1
+        ? ` <span class="work-progress" role="img" aria-label="${done}/${total}">${Array.from({ length: total }, (_, i) => `<span class="work-progress-seg${i < done ? ' is-done' : ''}"></span>`).join('')}</span>`
+        : '';
     const due = fieldJobDue(field, next.step, getFarmCurrentMonth(farm), next.part);
     const hint = t('workBadgeHint') + (due ? '' : ' ' + t('workLaterHint'));
     return `<button type="button" class="work-open work-open--badge" data-idx="${idx}" title="${escapeHtml(hint)}"><span class="badge badge--job${due ? '' : ' badge--job-later'}">${escapeHtml(workStepLabel(field, next))}${count}</span></button>`;
@@ -1007,7 +1094,8 @@ function renderWorkModal() {
     // With a catch crop a new step goes in the part picked for it.
     const options = (part, steps) => steps.map(s => `<option value="${part}:${s}">${escapeHtml(workStepLabel(field, { step: s }))}</option>`).join('');
     const mainSteps = WORK_STEPS.filter(s => s !== 'sowCatch' && (s !== 'roll' || cropNeedsRolling(field.crop)));
-    const catchSteps = ['sowCatch', 'fertilize', 'manure', 'mow', 'bale', 'harvestWrap', 'harvest', 'mulch'];
+    const catchSteps = isGreenManureCrop(field.catchCrop) ? ['sowCatch', 'cultivate', 'plow']
+        : ['sowCatch', 'fertilize', 'manure', 'mow', 'bale', 'harvestWrap', 'harvest', 'mulch'];
     const group = (part, key, steps) => `<optgroup label="${escapeHtml(t(key).replace('{crop}', translateCropName(part ? field.catchCrop : field.crop)))}">${options(part, steps)}</optgroup>`;
     document.getElementById('work-add-select').innerHTML = field.catchCrop
         ? (catchCropComesFirst(field)
@@ -1693,7 +1781,7 @@ function carriedOverRowsHtml(farm, month) {
     const archive = loadSeasonArchive(farm, viewedSeason);
     if (!archive) return '';
     const next = viewedSeason + 1;
-    const head = text => `<tr class="fields-carried-head"><td colspan="7">${escapeHtml(text)}</td></tr>`;
+    const head = text => `<tr class="fields-carried-head"><td colspan="4">${escapeHtml(text)}</td></tr>`;
     if (!Array.isArray(archive.carriedOver)) return head(t('seasonCarriedOld').replace('{n}', next));
     const rows = sortFieldsForDisplay(archive.carriedOver, month).filter(f => fieldMatchesSearch(f, farm));
     if (!rows.length) return '';
@@ -1702,11 +1790,9 @@ function carriedOverRowsHtml(farm, month) {
         const chips = (parts.length ? parts : [field.number || '–']).map(n => `<span class="field-number-chip">${escapeHtml(String(n))}</span>`).join('<span class="field-number-sep">–</span>');
         const name = fieldNameOf(farm, (field.number || '').toString().trim());
         return `<tr class="field-carried-row">
-            <td class="field-number-cell"><span class="field-number-chips">${chips}</span>${name ? `<span class="field-name">${escapeHtml(name)}</span>` : ''}</td>
-            <td>${parseFloat(field.area || 0).toFixed(2)} ha</td>
-            <td class="crop-cell"><span class="fill-label">${fillIconHtml(field.crop)}${escapeHtml(translateCropName(field.crop))}</span></td>
-            <td>${field.sowingMonth ? translateMonth(field.sowingMonth) : '-'}</td>
-            <td colspan="3"><span class="field-carried-note">${escapeHtml(t('seasonCarriedTo').replace('{n}', next))}</span></td>
+            <td class="field-number-cell"><span class="field-number-chips">${chips}</span>${name ? `<span class="field-name">${escapeHtml(name)}</span>` : ''}<span class="cell-sub field-area">${parseFloat(field.area || 0).toFixed(2)} ha</span></td>
+            <td class="crop-cell"><span class="cell-main"><span class="fill-label">${fillIconHtml(field.crop)}${escapeHtml(translateCropName(field.crop))}</span></span>${field.sowingMonth ? `<span class="cell-sub">${escapeHtml(t('fieldsSowShort').replace('{m}', monthCaption(field.sowingMonth)))}</span>` : ''}</td>
+            <td colspan="2"><span class="field-carried-note">${escapeHtml(t('seasonCarriedTo').replace('{n}', next))}</span></td>
         </tr>`;
     }).join('');
 }
@@ -1730,6 +1816,14 @@ function renderFieldsTable(fields) {
     const grassLimit = grasslandSeasonLimit(farm);
     // Few players find the field view: the first row points at it until it's opened once.
     const showOpenCallout = !isPastSeason && !fieldViewKnown() && !(typeof tut !== 'undefined' && tut.active);
+    // Row accents: meadows green, a crop in its harvest window and not cut yet amber.
+    const harvestCtx = !isPastSeason && farm ? seasonHarvestContext(farm, true) : null;
+    const rowAccent = field => {
+        if (!field.crop) return '';
+        if (isCutCrop(field.crop)) return ' field-meadow-row';
+        if (!harvestCtx || field.state !== 'Planted' || !fieldInHarvestWindow(field, harvestCtx.month)) return '';
+        return fieldHarvestState(field, harvestCtx.month, harvestCtx.saveById, harvestCtx.yearPassed) === 'harvested' ? '' : ' field-harvest-row';
+    };
     let openCalloutShown = false;
 
     if (fields && fields.length > 0) {
@@ -1821,18 +1915,43 @@ function renderFieldsTable(fields) {
                 : `<span class="field-number-chip">${field.number || '–'}</span>`;
             const numberCellTitle = numberParts.length > 1 ? ` title="${field.number}"` : '';
 
+            // Crop caption: when it's sown and, this season, the harvest to expect.
+            const cropSub = [];
+            if (field.sowingMonth) cropSub.push(escapeHtml(t('fieldsSowShort').replace('{m}', monthCaption(field.sowingMonth))));
+            if (!isPastSeason && field.crop && !isCutCrop(field.crop)) {
+                const y = fieldExpectedYield(field, origIdx, field.crop, getSupplyRates(), farm);
+                if (y.perHa !== null && y.litres > 0) {
+                    const hint = t('harvestExpected').replace('{l}', Math.round(y.perHa).toLocaleString(FIN_LOCALE()));
+                    cropSub.push(`<span class="fields-yield" title="${escapeHtml(hint)}">${escapeHtml(t('fieldsYieldShort').replace('{l}', Math.round(y.litres).toLocaleString(FIN_LOCALE())))}</span>`);
+                }
+            }
+            // Soil caption: the game's pH with Precision Farming, else the lime level.
+            const limeCaption = limePf
+                ? t('fieldsPh').replace('{ph}', limePf.avg.toLocaleString(FIN_LOCALE(), { minimumFractionDigits: 1, maximumFractionDigits: 1 }))
+                : (limePh == null ? t('fieldsLimeNone') : t('fieldsLimePct').replace('{pct}', Math.round(limePh * 100)));
+            const limeWarn = limeStatus === 'warning';
+            // Nitrogen under it: what's in the soil (Precision Farming, else typed in the
+            // field's fertilization plan) / the crop's target on this field's soil.
+            let nCaption = '', nHint = '';
+            if (!isPastSeason && field.crop && area > 0) {
+                const d = computeFieldFertPlan(fertPlanKey(field, origIdx), fertPlanSoilKey(field, origIdx), field.crop, area, getSupplyRates());
+                if (d.existingFromGame || d.existingRate > 0) {
+                    const kg = v => Math.round(v).toLocaleString(FIN_LOCALE());
+                    nCaption = t('fieldsN').replace('{n}', kg(d.existingRate)).replace('{opt}', kg(d.targetRate));
+                    nHint = t('fieldsNHint').replace('{n}', kg(d.existingRate)).replace('{opt}', kg(d.targetRate));
+                }
+            }
+            const nowNext = isPastSeason || !farm ? '' : `${workNextChipHtml(field, origIdx, farm)}${fieldPlanBadgeHtml(fieldPlanStatus(farm, field), true)}`;
+
             const calloutHere = showOpenCallout && !openCalloutShown;
             if (calloutHere) openCalloutShown = true;
             htmlString += `
-                <tr class="${isSplit ? 'field-split-row' : ''}${field.lease ? ' field-lease-row' : ''}">
+                <tr class="${isSplit ? 'field-split-row' : ''}${field.lease ? ' field-lease-row' : ''}${rowAccent(field)}">
                     <td class="field-number-cell"${numberCellTitle}>${isPastSeason
                         ? `<span class="field-number-chips">${numberChipsHtml}</span>${fieldName ? `<span class="field-name">${escapeHtml(fieldName)}</span>` : ''}`
-                        : `<button type="button" class="field-open${calloutHere ? ' has-callout' : ''}" data-idx="${origIdx}" title="${t('fieldViewOpenHint')}"><span class="field-number-chips">${numberChipsHtml}<i class="fa-solid fa-up-right-from-square field-open-icon" aria-hidden="true"></i></span>${fieldName ? `<span class="field-name">${escapeHtml(fieldName)}</span>` : ''}</button>${calloutHere ? fieldOpenCalloutHtml() : ''}`}${leaseBadgeHtml(field, viewedSeason)}</td>
-                    <td>${areaCell}</td>
-                    <td class="crop-cell">${field.crop ? `<span class="fill-label">${fillIconHtml(field.crop)}${translateCropName(field.crop)}</span>` : '-'}${grassAge ? '' : rotationBadge}${grassAge ? grassAgeCaption(grassAge, rotationBadge) : ''}${catchCropCaption(field)}${isPastSeason ? '' : rotationCaptionHtml(farm, field, seasonHistory)}</td>
-                    <td>${field.sowingMonth ? translateMonth(field.sowingMonth) : '-'}</td>
-                    <td>${!isPastSeason && field.crop && !isCutCrop(field.crop) ? workCellHtml(field, origIdx, farm, stateBadge, stateLabel) : stateCellHtml(field, origIdx, isPastSeason, stateDisplay, farm ? getFarmCurrentMonth(farm) : null, farm)}</td>
-                    <td class="plan-next-cell">${isPastSeason || !farm ? '' : `<div class="state-pills">${workNextChipHtml(field, origIdx, farm)}${fieldPlanBadgeHtml(fieldPlanStatus(farm, field), true)}</div>`}</td>
+                        : `<button type="button" class="field-open${calloutHere ? ' has-callout' : ''}" data-idx="${origIdx}" title="${t('fieldViewOpenHint')}"><span class="field-number-chips">${numberChipsHtml}<i class="fa-solid fa-up-right-from-square field-open-icon" aria-hidden="true"></i></span>${fieldName ? `<span class="field-name">${escapeHtml(fieldName)}</span>` : ''}</button>${calloutHere ? fieldOpenCalloutHtml() : ''}`}<span class="cell-sub field-area">${areaCell}</span>${leaseBadgeHtml(field, viewedSeason)}</td>
+                    <td class="crop-cell"><span class="cell-main">${field.crop ? `<span class="fill-label">${fillIconHtml(field.crop)}${translateCropName(field.crop)}</span>` : '–'}${grassAge ? '' : rotationBadge}</span>${grassAge ? grassAgeCaption(grassAge, rotationBadge) : ''}${cropSub.length ? `<span class="cell-sub">${cropSub.join(' · ')}</span>` : ''}${catchCropCaption(field)}${isPastSeason ? '' : rotationCaptionHtml(farm, field, seasonHistory)}</td>
+                    <td class="plan-next-cell">${!isPastSeason && field.crop && !isCutCrop(field.crop) ? workCellHtml(field, origIdx, farm, stateBadge, stateLabel) : stateCellHtml(field, origIdx, isPastSeason, stateDisplay, farm ? getFarmCurrentMonth(farm) : null, farm)}${nowNext ? `<div class="state-pills now-next">${nowNext}</div>` : ''}</td>
                     <td class="treatments-cell">
                         ${(() => {
                             // Current season: chips are buttons (lime asks first, rolling toggles).
@@ -1845,6 +1964,8 @@ function renderFieldsTable(fields) {
                             const rollingHtml = rollingChipHtml(field, origIdx, isPastSeason);
                             return limeHtml + fertChipHtml(field, origIdx, isPastSeason) + rollingHtml + weedsChipHtml(field, origIdx, isPastSeason);
                         })()}
+                        <span class="cell-sub fields-ph${limeWarn ? ' is-warn' : ''}" title="${escapeHtml(limeHint)}">${escapeHtml(limeCaption)}</span>
+                        ${nCaption ? `<span class="cell-sub fields-n" title="${escapeHtml(nHint)}">${escapeHtml(nCaption)}</span>` : ''}
                     </td>
                 </tr>
             `;
@@ -1853,11 +1974,12 @@ function renderFieldsTable(fields) {
     if (isPastSeason) htmlString += carriedOverRowsHtml(farm, currentFarmMonth);
     const searching = !!fieldSearchQuery() && fields && fields.length > 0;
     if (searching && !shownCount) {
-        htmlString = `<tr class="fields-search-empty"><td colspan="7">${escapeHtml(t('fieldsSearchNone'))}</td></tr>`;
+        htmlString = `<tr class="fields-search-empty"><td colspan="4">${escapeHtml(t('fieldsSearchNone'))}</td></tr>`;
     }
-    if (!isPastSeason && !isEditMode && !(fields && fields.length)) htmlString = fieldsEmptyStateHtml(farm, 7);
+    if (!isPastSeason && !isEditMode && !(fields && fields.length)) htmlString = fieldsEmptyStateHtml(farm, 4);
     fieldsBody.innerHTML = htmlString;
     renderFieldsTimeline(fields);
+    if (typeof renderFieldsMap === 'function') renderFieldsMap(fields);
     renderBulkBar();
     const countEl = document.getElementById('fields-search-count');
     if (countEl) {
@@ -1911,6 +2033,10 @@ const CATCH_ONLY_CROPS = ['Greenrye', 'Oilseedradish', 'Grass'];
 const CATCH_CROPS = [...CATCH_ONLY_CROPS, 'Buckwheat', 'Clover', 'Alfalfa', 'Silagemaize', 'Carrot', 'Beetroot', 'Parsnip', 'Beans', 'Greenbean'];
 function isCatchOnlyCrop(crop) {
     return CATCH_ONLY_CROPS.some(c => cropOrderKey(c) === cropOrderKey(crop || ''));
+}
+// Grown to be worked into the soil as fertilizer: nothing to mow, bale or harvest.
+function isGreenManureCrop(crop) {
+    return cropOrderKey(crop || '') === cropOrderKey('Oilseedradish');
 }
 function isCatchCropChoice(crop) {
     return CATCH_CROPS.some(c => cropOrderKey(c) === cropOrderKey(crop || ''));
@@ -2035,7 +2161,7 @@ function buildFieldEditCard(field, opts) {
 
     return `
         <tr class="field-edit-tr${isSplit ? ' field-split-row' : ''}${field.lease ? ' field-lease-row' : ''}" data-extra="${escapeHtml(JSON.stringify(fieldExtras(field)))}" data-manure="${field.manure ? '1' : '0'}" data-fertilizer="${field.fertilizer ? '1' : '0'}"            data-state="${field.state === 'Planted' ? 'Planted' : 'To Plant'}" data-tillage="${field.tillage === 'plowed' || field.tillage === 'noTill' ? field.tillage : ''}" data-lime-season="${limeSeason}" data-lime-ph="${limePh != null ? limePh : ''}">
-            <td colspan="7">
+            <td colspan="4">
                 <div class="field-card">
                     <label class="field-card-select" title="${t('bulkSelectCard')}"><input type="checkbox" class="edit-bulk-check fp-check" aria-label="${t('bulkSelectCard')}"></label>
                     <button type="button" class="delete-row-btn field-card-delete" data-click="field-delete" title="${t('delete')}" aria-label="${t('delete')}"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
@@ -2118,7 +2244,7 @@ function renderEditTableWithDropdowns(fields) {
 
     htmlString += `
         <tr class="add-field-tr">
-            <td colspan="7" class="add-row-trigger" data-click="field-add-row" title="${t('addRowSplitHint')}">
+            <td colspan="4" class="add-row-trigger" data-click="field-add-row" title="${t('addRowSplitHint')}">
                 ${t('addNewField')}
             </td>
         </tr>

@@ -104,3 +104,103 @@ test('tramlines: the editor confirms a save and explains a failed one', async ()
         fs.rmSync(tmp, { recursive: true, force: true });
     }
 });
+
+// The editor's area selection: move, copy and paste, also past the set's edge.
+test('tramlines: the editor moves, copies and pastes a selected area', async () => {
+    const keep = { editor: tl.editor, clip: tlClip, notice: showNotice };
+    const notices = [];
+    const at = (ed, x, y) => ed.rgba[(y * ed.w + x) * 4 + 3];
+    const make = () => {
+        const rgba = new Uint8ClampedArray(8 * 8 * 4);
+        rgba.set([7, 0, 0, 255], (3 * 8 + 3) * 4);
+        return { name: 'set', entry: { name: 'set', mapSize: 4096, x: 100, y: 100, w: 4, h: 4 }, x: 96, y: 96, w: 8, h: 8, rgba, undo: [], mode: 'paint', dirty: false, canvas: null };
+    };
+    try {
+        showNotice = async (title, body) => { notices.push(body); };
+        const ed = tl.editor = make();
+        tlEditorMode('select');
+        ed.sel = tlEditorRect(4, 4, 2, 2);
+        assert.deepStrictEqual(ed.sel, { x0: 2, y0: 2, x1: 5, y1: 5 }, 'either corner first, whole pixels');
+        assert.ok(tlSelectHtml(ed).includes('data-op="copy"'));
+
+        // Move: lifted, carried two pixels right, placed — one undo step brings it back.
+        tlEditorLift();
+        assert.strictEqual(at(ed, 3, 3), 0, 'its old place is cleared while it floats');
+        ed.float.x += 2;
+        assert.ok(tlEditorDrop());
+        assert.deepStrictEqual([at(ed, 3, 3), at(ed, 5, 3), ed.rgba[(3 * 8 + 5) * 4]], [0, 255, 7], 'moved with its value');
+        assert.deepStrictEqual(ed.sel, { x0: 4, y0: 2, x1: 7, y1: 5 }, 'the selection follows it');
+        tlEditorUndo();
+        assert.deepStrictEqual([at(ed, 3, 3), at(ed, 5, 3)], [255, 0]);
+
+        // Esc puts a lifted area back where it was, unsaved state as before.
+        ed.dirty = false;
+        ed.sel = tlEditorRect(2, 2, 4, 4);
+        tlEditorLift();
+        ed.float.x += 3;
+        assert.ok(tlEditorKey({ key: 'Escape', ctrlKey: false, metaKey: false, altKey: false }));
+        assert.deepStrictEqual([at(ed, 3, 3), ed.dirty, !!ed.float], [255, false, false]);
+
+        // Copy, then paste past the set's left edge: the set grows, the map stays put.
+        assert.ok(tlEditorCopy());
+        assert.deepStrictEqual([tlClip.w, tlClip.h], [3, 3]);
+        assert.ok(tlEditorPaste());
+        assert.ok(ed.float && ed.dirty);
+        ed.float.x = -10; ed.float.y = 2;
+        tlEditorDrop();
+        assert.deepStrictEqual([ed.x, ed.w], [86, 18]);
+        assert.strictEqual(at(ed, 1, 3), 255, 'the pasted pixel, at map x 87');
+        assert.strictEqual(at(ed, 13, 3), 255, 'the old one kept its place on the map (x 99)');
+        tlEditorUndo();
+        assert.deepStrictEqual([at(ed, 1, 3), at(ed, 13, 3)], [0, 255], 'undo still knows its pixels after the growth');
+
+        // Cut and Delete; Ctrl+A picks what's drawn.
+        assert.ok(tlEditorSelectAll());
+        assert.deepStrictEqual(ed.sel, { x0: 13, y0: 3, x1: 14, y1: 4 });
+        assert.ok(tlEditorCut());
+        assert.strictEqual(at(ed, 13, 3), 0);
+        assert.deepStrictEqual([tlClip.w, tlClip.h], [1, 1]);
+
+        // Into tramlines of another map size: refused, with the reason.
+        tl.editor = make();
+        tl.editor.entry.mapSize = 2048;
+        assert.strictEqual(tlEditorPaste(), false);
+        assert.strictEqual(notices.length, 1);
+        assert.strictEqual(tl.editor.float, undefined);
+    } finally {
+        tl.editor = keep.editor; tlClip = keep.clip; showNotice = keep.notice;
+    }
+});
+
+// The field window's Paste tramlines: the Paste tab on the farm's save, zoomed to the field.
+test('tramlines: Paste tramlines from the field window ticks the sets lying on the field', async () => {
+    const tmp = fs.mkdtempSync(path.join(require('os').tmpdir(), 'fp-tlfield-'));
+    const keep = { open: tlOpen, zoom: tlZoomTo, notice: showNotice, saveDir: tl.saveDir, loaded: tl.loaded, entries: tl.entries, tab: tl.tab, sel: new Set(tl.pasteSel) };
+    const notices = [], zooms = [];
+    try {
+        showNotice = async (title, body) => { notices.push(body); };
+        assert.strictEqual(await tlOpenForField(path.join(tmp, 'none'), null, 0), false);
+        assert.deepStrictEqual(notices, [t('tlFieldNoSave')], 'no save with a crop map: says so');
+
+        fs.writeFileSync(path.join(tmp, 'densityMap_fruits.gdm'), '');
+        tlOpen = async () => {
+            tl.loaded = { saveDir: tl.saveDir, dim: 4096 };
+            tl.entries = [
+                { name: 'on the field', mapSize: 4096, x: 2100, y: 2100, w: 50, h: 50 },
+                { name: 'elsewhere', mapSize: 4096, x: 100, y: 100, w: 50, h: 50 },
+                { name: 'other map', mapSize: 8192, x: 2100, y: 2100, w: 50, h: 50 }
+            ];
+        };
+        tlZoomTo = r => { zooms.push(r); };
+        // World 2048 m across, the field at 50..100 m east and south of the middle: pixels 2148..2248.
+        assert.strictEqual(await tlOpenForField(tmp, { x0: 50, z0: 50, x1: 100, z1: 100 }, 2048), true);
+        assert.strictEqual(tl.tab, 'paste');
+        assert.strictEqual(tl.saveDir, tmp);
+        assert.deepStrictEqual([...tl.pasteSel], ['on the field']);
+        assert.deepStrictEqual(zooms, [[2148, 2148, 2248, 2248]]);
+    } finally {
+        tlOpen = keep.open; tlZoomTo = keep.zoom; showNotice = keep.notice;
+        tl.saveDir = keep.saveDir; tl.loaded = keep.loaded; tl.entries = keep.entries; tl.tab = keep.tab; tl.pasteSel = keep.sel;
+        fs.rmSync(tmp, { recursive: true, force: true });
+    }
+});

@@ -591,8 +591,9 @@ function mpRenderBadge() {
             s.planRev ? t('mpHintPlan').replace('{name}', s.planBy || '?').replace('{ago}', mpAgo(s.planAt)) : '',
             ftp && s.ftpAt ? t('mpHintFtp').replace('{ago}', mpAgo(s.ftpAt)) : ''].filter(Boolean).join('\n');
     }
-    el.innerHTML = `<i class="fa-solid ${warn ? 'fa-triangle-exclamation' : 'fa-people-group'}" aria-hidden="true"></i> ${escapeHtml(text)}`;
-    el.title = hint || '';
+    el.innerHTML = `<i class="fa-solid ${warn ? 'fa-triangle-exclamation' : 'fa-people-group'}" aria-hidden="true"></i><span class="mp-badge-text">${escapeHtml(text)}</span>`;
+    // The badge shortens when the header is tight, so the tip starts with its full text.
+    el.title = [text, hint].filter(Boolean).join('\n');
     el.classList.toggle('is-warn', warn);
     el.hidden = false;
 }

@@ -16,6 +16,8 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'fp-test-'));
 
 const env = { ...process.env, FP_TEST_TMP: tmp, FP_TEST_MODE: mode };
 delete env.ELECTRON_RUN_AS_NODE;
+// `npm run test:screens -- plan feed-plan`: only the screens whose names start with these.
+if (mode === 'screens' && process.argv.length > 3) env.FP_SCREENS_ONLY = process.argv.slice(3).join(',');
 
 const child = spawn(electron, [path.join(__dirname, 'electron-main.js')], { env, stdio: ['ignore', 'inherit', 'pipe'] });
 let stderr = '';

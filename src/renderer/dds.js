@@ -304,4 +304,4 @@ function ddsIconPng(buf, size) {
     return encodePngRgba(shrinkRgba(dds.data, dds.width, dds.height, size), size, size);
 }
 
-module.exports = { decodeDds, ddsIconPng };
+module.exports = { decodeDds, ddsIconPng, shrinkRgba };

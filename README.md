@@ -37,6 +37,7 @@
 - A crop generator that plans the fields for what the farm needs over a year — feed and straw for the animals, inputs for productions and biogas — within the rotation and an area limit you set.
 - A season is a sowing year, July to June: it files what came off the fields and the money, and what still grows stays on.
 - A *What to do today* panel under the plan: this month's sowing, harvest, weeds, rolling, work steps, low feed, rain from the game's forecast and notes.
+- The plan on the game's own map: fields coloured by crop, next crop or ownership, or by Precision Farming's pH, nitrogen, soil and yield.
 - A summary of hectares per crop.
 
 **Synced with your game**
@@ -48,7 +49,7 @@
 
 **Tools**
 - Finance month by month and season by season, with income and costs by category.
-- Supplies: how much seed and fertilizer to buy this season, and what it costs.
+- Supplies: how much seed, fertilizer and lime to buy this season after what's in storage, and what it costs.
 - Yields and prices: predicted harvest, this month's price, revenue and margin per hectare, the price curve over the year and great demands; with today's field moisture from Moisture System.
 - Notes pinned to months, with tags and a checklist.
 - Tramlines: save the tramlines of your fields from one save and paste them into another save of the same map.
@@ -103,7 +104,8 @@ Only the host (or a rented server) has the save, so you don't have to send its f
 **Season plan**
 - Timeline view of the plan: one row per field from July to June, with sowing to harvest, catch crops and cuts, up to four seasons ahead from the crop rotation.
 - Field table: field number (several fields can be combined into one row, e.g. `69-70-71`), hectares, crop, sowing month, the next job in the colour of the field's state (to plant / plant now / overdue / planted; click it when the job is done, right-click to step back), plowed or no-till, lime and nitrogen chips. Click a column header to sort.
-- Field view (click the field number): crop, catch crop, rotation, soils with *Load from the game*, pH and lime, notes, the nitrogen plan (requirement, nitrogen in the soil and from manure, what mineral fertilizer still has to cover) and the work list to tick off.
+- Map view: the season's plan on the map the game's PDA shows, read from the map mod or the base game (DLC maps can't be read). Hover a field for its numbers, click it to open it.
+- Field view on the whole screen (click the field number), with the field on the game's map: crop, catch crop, rotation, soils with *Load from the game*, pH and lime, notes, the nitrogen plan (requirement, nitrogen in the soil and from manure, what mineral fertilizer still has to cover) and the work list to tick off.
 - Work done in the game ticks itself off: with the save connected, cultivating, ploughing, mulching, sowing, fertilizing, liming and rolling tick the matching steps. With ploughing required in the game, a field whose plough counter ran out gets *Plough* marked *required by the game*.
 - With the Farmer Planner Link mod: fields with stones get *Collect stones* with the share still covered, and the field view shows the expected yield with what the game takes off for fertilizer, ploughing, lime, mulching and rolling.
 - Your own field names (*Behind the barn*), kept across seasons, and a search box (**Ctrl+F**) that filters the fields by number, name or crop — handy on big farms.
@@ -129,7 +131,7 @@ Only the host (or a rented server) has the save, so you don't have to send its f
 **Tools (left sidebar)**
 - **Finance** — balance and loan month by month and season by season; income, costs and operating profit by category as on the game's Finances screen, with investments apart.
 - **Animals** — one tile per building, breed pictures taken from your mods, herd by breed and age, feed level and how many days it lasts, daily needs, output, and reproduction (pregnancy progress, months to birth, animals not inseminated or too young). Buildings can be renamed. **Breed norms** show what one animal or a herd of a breed eats and gives per month at a given age.
-- **Supplies** — a shopping list for the season: seed, seed potatoes or sugarcane, mineral fertilizer and lime, each with its cost at this month's price, and the per-field tables in tabs.
+- **Supplies** — a shopping list for the season: seed, seed potatoes or sugarcane, mineral fertilizer and lime, less what's already in your storage, each with its cost at this month's price, and the per-field tables in tabs.
 - **Field soil type** — field soils used by the fertilization plans.
 - **Notes** — pinned to months and fields, with tags and a checklist that starts over every in-game year.
 - **Yields and prices** — predicted harvest per crop, this month's price from the save's price curve, revenue, inputs and margin per hectare; prices over the year with the best month to sell, and great demands at the selling points. With the Moisture System mod, also today's field moisture, its ideal range and how it changes the yield of this month's harvest; with the link mod, the loss from each field's state.

@@ -82,6 +82,17 @@ function clearModsDirCache() {
     cache.clear();
 }
 
+// Where mods are looked for, to hand to a child process (field-map-worker.js)
+// so it finds the same folders.
+function locatorState() {
+    return { defaultGameDir, libraryDirs: libraryDirs.slice() };
+}
+function setLocatorState(state) {
+    defaultGameDir = (state && state.defaultGameDir) || null;
+    libraryDirs = (state && Array.isArray(state.libraryDirs)) ? state.libraryDirs.slice() : [];
+    cache.clear();
+}
+
 function activeModsOfSave(saveGamePath) {
     try {
         const career = fs.readFileSync(saveGamePath, 'utf-8');
@@ -141,4 +152,4 @@ function locateMod(saveGamePath, modName) {
     return modsDirsForSave(saveGamePath).find(dir => hasMod(dir, modName)) || null;
 }
 
-module.exports = { gameDirForSave, setDefaultGameDir, isInGameDir, modsDirsForSave, primaryModsDir, locateMod, modAssistantFolders, overrideDir, activeModsOfSave, hasMod, setLibraryDirs, clearModsDirCache };
+module.exports = { gameDirForSave, setDefaultGameDir, isInGameDir, modsDirsForSave, primaryModsDir, locateMod, modAssistantFolders, overrideDir, activeModsOfSave, hasMod, setLibraryDirs, clearModsDirCache, locatorState, setLocatorState };

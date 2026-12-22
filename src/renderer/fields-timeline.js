@@ -6,32 +6,48 @@
 // always use the table.
 
 let fieldsViewMode = null;     // 'table' | 'timeline', remembered in settings
+// The map (field-map.js) is its own item in the sidebar: it shows in the plan's
+// place, with the season header, while this is set (showPlannerView('map')).
+let fieldsMapOpen = false;
 const TIMELINE_DEFAULT_AHEAD = 2, TIMELINE_MAX_AHEAD = 4;   // seasons shown after this one
 
 function getFieldsViewMode() {
     if (fieldsViewMode === null) {
-        fieldsViewMode = String(getSetting('fieldsView')) === 'timeline' ? 'timeline' : 'table';
+        const saved = String(getSetting('fieldsView'));
+        fieldsViewMode = saved === 'timeline' ? saved : 'table';   // 'map' from before the map had its own item
     }
     return fieldsViewMode;
 }
 
+// The view on screen: edit mode and the tour use the table (the tour's steps
+// about the timeline excepted).
+function fieldsViewShown() {
+    if (isEditMode) return 'table';
+    if (fieldsMapOpen && !(typeof tut !== 'undefined' && tut.active)) return 'map';
+    if (typeof tut !== 'undefined' && tut.active) {
+        return typeof tutTimelineStep === 'function' && tutTimelineStep() && getFieldsViewMode() === 'timeline' ? 'timeline' : 'table';
+    }
+    return getFieldsViewMode();
+}
+
 function timelineIsShown() {
-    if (isEditMode) return false;
-    // The tour points at the table, except in its steps about the timeline.
-    if (typeof tut !== 'undefined' && tut.active && !(typeof tutTimelineStep === 'function' && tutTimelineStep())) return false;
-    return getFieldsViewMode() === 'timeline';
+    return fieldsViewShown() === 'timeline';
 }
 
 // Shows the view in use and the switch's state; the switch steps aside while editing.
 function updateFieldsViewUi() {
-    const shown = timelineIsShown();
+    // Editing uses the table: from the map, that's the plan.
+    if (fieldsMapOpen && isEditMode) { fieldsMapOpen = false; setActiveSidebarItem('plan'); }
+    const view = fieldsViewShown(), shown = view === 'timeline';
     const tableWrap = document.getElementById('fields-table-wrap');
     const timeline = document.getElementById('fields-timeline');
-    if (tableWrap) tableWrap.hidden = shown;
+    const map = document.getElementById('fields-map');
+    if (tableWrap) tableWrap.hidden = view !== 'table';
     if (timeline) timeline.hidden = !shown;
+    if (map) map.hidden = view !== 'map';
     const sw = document.getElementById('fields-view-switch');
     if (sw) {
-        sw.hidden = isEditMode;
+        sw.hidden = isEditMode || view === 'map';
         sw.querySelectorAll('button').forEach(b => {
             b.setAttribute('aria-pressed', String(b.dataset.view === getFieldsViewMode()));
         });
@@ -561,9 +577,11 @@ const fieldsViewSwitchEl = document.getElementById('fields-view-switch');
 if (fieldsViewSwitchEl) fieldsViewSwitchEl.addEventListener('click', e => {
     const btn = e.target.closest('button[data-view]');
     if (!btn || btn.dataset.view === getFieldsViewMode()) return;
+    const order = ['table', 'timeline'];
+    const back = order.indexOf(btn.dataset.view) < order.indexOf(getFieldsViewMode());
     switchFieldsView(() => {
         fieldsViewMode = btn.dataset.view;
         try { setSetting('fieldsView', fieldsViewMode); } catch (err) { /* ignore */ }
         renderSeasonView();
-    }, btn.dataset.view === 'table');
+    }, back);
 });

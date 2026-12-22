@@ -14,6 +14,17 @@ const VIEWS = {
     'plan-timeline-edit': `(() => { fieldsViewMode = 'timeline'; renderSeasonView(); const b = document.querySelector('#fields-timeline .timeline-bar.is-editable[data-step="1"][data-lane="0"]'); b.scrollIntoView({ block: 'center', inline: 'center' }); b.click(); timelinePop.othersOpen = true; renderTimelinePop(); })()`,
     'plan-timeline-add': `(() => { fieldsViewMode = 'timeline'; renderSeasonView(); const add = document.querySelector('#fields-timeline .timeline-add'); add.scrollIntoView({ block: 'center' }); openTimelinePop(+add.dataset.idx, add, { season: 1, month: 'OCTOBER' }); })()`,
     'plan-timeline-drag': `(() => { fieldsViewMode = 'timeline'; renderSeasonView(); const farm = getCurrentFarm(); const bar = [...document.querySelectorAll('#fields-timeline .timeline-bar.is-editable[data-draggable][data-step="1"]')].find(b => (farm.fields[+b.dataset.idx] || {}).state === 'Planted'); bar.scrollIntoView({ block: 'center' }); document.querySelector('#fields-timeline .timeline-scroll').scrollLeft = 0; const tr = bar.closest('.timeline-track').getBoundingClientRect(), br = bar.getBoundingClientRect(), y = br.top + br.height / 2; const ev = (t, x) => new PointerEvent(t, { bubbles: true, clientX: x, clientY: y, button: 0, pointerId: 3 }); bar.dispatchEvent(ev('pointerdown', br.left + 4)); bar.dispatchEvent(ev('pointermove', br.left + 10)); bar.dispatchEvent(ev('pointermove', br.left + 4 - tr.width / 3)); })()`,
+    // Nitrogen from Precision Farming under the pH (stand-in save data, put back after drawing).
+    'plan-nitrogen': `(() => { const was = PF_FIELD_DATA; PF_FIELD_DATA = { farmId: currentFarmId, fields: { 1: { ha: 5.2, counts: [0, 1, 0, 0], ph: { avg: 6.1, optimal: 6.5, limeL: 0, coverage: 1 }, nitrogen: { avg: 40, coverage: 1 } }, 2: { ha: 3.4, counts: [0, 0, 1, 0], ph: { avg: 6.8, optimal: 6.75, limeL: 0, coverage: 1 }, nitrogen: { avg: 125, coverage: 1 } } } }; renderSeasonView(); PF_FIELD_DATA = was; })()`,
+    'plan-map': `(() => { setSetting('fieldMapLayer', 'crop'); document.querySelector('#planner-sidebar .sidebar-item[data-view="map"]').click(); })()`,
+    'plan-map-owned': `(() => { setSetting('fieldMapLayer', 'owned'); showPlannerView('map'); })()`,
+    'plan-map-ph': `(() => { setSetting('fieldMapLayer', 'ph'); showPlannerView('map'); })()`,
+    'plan-map-soil': `(() => { setSetting('fieldMapLayer', 'soil'); showPlannerView('map'); })()`,
+    // The yield layer with the tooltip over field 1.
+    // Zoomed out past the whole map: room around it.
+    'plan-map-zoomed-out': `(() => { setSetting('fieldMapLayer', 'owned'); showPlannerView('map'); setTimeout(() => { fmap.view = { cx: 0, cz: 0, zoom: FIELD_MAP_MIN_ZOOM }; fieldMapClampView(); fieldMapDraw(); }, 120); })()`,
+    'plan-map-align': `(() => { setSetting('fieldMapLayer', 'owned'); showPlannerView('map'); setTimeout(() => { fieldMapAlignStart(); fmap.picEdit = { x0: -1000, z0: -1060, x1: 1060, z1: 1024 }; fieldMapAlignBar(); fieldMapDraw(); }, 120); })()`,
+    'plan-map-yield': `(() => { if (fmap.picEdit) fieldMapAlignEnd('cancel'); setSetting('fieldMapLayer', 'yield'); showPlannerView('map'); setTimeout(() => { fieldMapDraw(); const c = fieldMapCanvas(), r = c.getBoundingClientRect(), f = fmap.data.info['1']; const [px, py] = fieldMapToScreen(f.x, f.z); c.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: r.left + px, clientY: r.top + py, pointerId: 4 })); }, 120); })()`,
     'plan-edit': `document.getElementById('edit-season-btn').click()`,
     'plan-crops-list': `document.getElementById('crops-toggle').click()`,
     'field-crop': `openFieldModal(0, 'crop')`,
@@ -25,6 +36,8 @@ const VIEWS = {
     'field-crop-rotation-mod': `(() => { openFieldModal(getCurrentFarm().fields.findIndex(f => f.number === '3-4'), 'crop'); [...document.querySelectorAll('#field-modal-body h4')].find(h => h.textContent === t('rcrTitle')).scrollIntoView({ block: 'start' }); })()`,
     'field-soil-legume-n': `(() => { openFieldModal(getCurrentFarm().fields.findIndex(f => f.number === '2'), 'soil'); document.querySelector('#field-modal-body .fertplan-legume').scrollIntoView({ block: 'center' }); })()`,
     'field-history': `openFieldModal(0, 'history')`,
+    'field-narrow': `(() => { openFieldModal(0, 'crop'); document.querySelector('#field-modal .field-modal-content').style.width = '880px'; })()`,
+    'field-no-map': `(() => { fieldMapSetData('nosave', { ok: false, reason: 'nolink' }); const ensure = fieldMapEnsureData; fieldMapEnsureData = () => {}; openFieldModal(0, 'crop'); fieldMapEnsureData = ensure; })()`,
     'field-shared-leased': `openFieldModal(getCurrentFarm().fields.findIndex(f => f.lease), 'crop')`,
     'field-work-catch': `openFieldModal(getCurrentFarm().fields.findIndex(f => f.catchCrop), 'work')`,
     'work-window-catch': `openWorkModal(getCurrentFarm().fields.findIndex(f => f.catchCrop))`,
@@ -59,6 +72,10 @@ const VIEWS = {
     'feed-plan': `showPlannerView('feedplan')`,
     'feed-plan-grain': `showPlannerView('feedplan'); document.querySelector('#hub-panel-body .feed-barn-tile[data-building="dev-chickencoop"]').click()`,
     'feed-plan-mixer': `showPlannerView('feedplan'); (document.querySelector('#hub-panel-body .mixer') || document.querySelector('#hub-panel-body .feed-ing-grid')).scrollIntoView({ block: 'start' })`,
+    // Pigs fed from the mixer, another recipe than the game's picked (the plan is put back after drawing).
+    'feed-plan-mixer-recipe': `(() => { const farm = getCurrentFarm(); const old = farm.feedPlan; const p = getFeedPlan(farm); setBarnRation(p, 'dev-pigbarn', 'PIG', 'mixer:dev-pigmixer'); p.mixerRecipes = { 'dev-pigmixer': 'pigfoodA' }; saveFeedPlan(p); showPlannerView('feedplan'); feedSelectedBuilding = 'dev-pigbarn'; rerenderFeedPlan(); document.querySelector('#hub-panel-body .feed-ration-row').scrollIntoView({ block: 'start' }); const f = getCurrentFarm(); f.feedPlan = old; saveFarmData(f, { touch: false }); })()`,
+    // The ingredient tiles: need, stock, fields, and what's left over or missing.
+    'feed-plan-tiles': `showPlannerView('feedplan'); setTimeout(() => document.querySelector('#hub-panel-body .feed-ing-tile').scrollIntoView({ block: 'start' }), 50)`,
     'feed-plan-bottom': `showPlannerView('feedplan'); (() => { const d = document.querySelector('#hub-panel-body .feed-settings'); d.open = true; setTimeout(() => document.querySelector('#hub-panel-body .feed-notes').scrollIntoView({ block: 'end' }), 50); })()`,
     'storage': `document.querySelector('.sidebar-item[data-view="storage"]').click()`,
     // Loose bales and bunker silos live from Farmer Planner Link (stand-in data, put back after drawing).
@@ -83,6 +100,8 @@ const VIEWS = {
     // Which crops are grassland: the farm's own choice next to what the game says.
     'settings-grassland': `document.getElementById('settings-btn').click(); showSettingsTab('planner'); document.getElementById('grassland-crops').scrollIntoView({ block: 'center' })`,
     'multiplayer-guide': `mpShowGuide()`,
+    // A long room badge and farm name in the planner header: the badge shortens, balance, month and year stay whole (farm put back after drawing).
+    'plan-header-room': `setTimeout(() => { const real = getCurrentFarm(); const farm = { ...real, shareDir: 'x', room: { room: 'WDXNFS', memberId: 'a', host: true } }; const was = getCurrentFarm, st = mpStatus[real.id]; getCurrentFarm = () => farm; mpStatus[real.id] = { roomOnline: 1, saveAt: new Date().toISOString(), saveBy: 'Claudia Neumann-Schäfer', saveDay: 21 }; mpRenderBadge(); getCurrentFarm = was; if (st) mpStatus[real.id] = st; else delete mpStatus[real.id]; document.getElementById('planner-farm-name').textContent = 'Green Valley Farm · Riverbend cooperative'; }, 150)`,
     // A room as its host sees it (stand-in members, drawn into the settings tab; the farm itself is untouched).
     'settings-room': `document.getElementById('settings-btn').click(); showSettingsTab('multiplayer'); (() => { const farm = { ...getCurrentFarm(), id: 'screen-room', shareDir: 'x', room: { room: 'K7M2QX', memberId: 'a', host: true, name: 'Green Valley coop' } }; const ago = m => new Date(Date.now() - m * 60000).toISOString(); mpRoomMembers['screen-room'] = [{ id: 'a', host: true, online: true, name: 'Anna', me: true, seen: ago(0) }, { id: 'b', host: false, online: true, name: 'Bartek', seen: ago(0) }, { id: 'c', host: false, online: false, name: 'Claudia Neumann-Schäfer', seen: ago(180) }]; document.getElementById('mp-settings').innerHTML = mpRoomSettingsHtml(farm, 'host', { saveAt: ago(4), saveBy: 'Anna', planRev: 3, planBy: 'Bartek', planAt: ago(1), roomOnline: 2 }); delete mpRoomMembers['screen-room']; })()`,
     'settings-room-player': `document.getElementById('settings-btn').click(); showSettingsTab('multiplayer'); (() => { const farm = { ...getCurrentFarm(), id: 'screen-room', shareDir: 'x', saveSource: 'shared', room: { room: 'K7M2QX', memberId: 'b', host: false, name: 'Green Valley coop' } }; const ago = m => new Date(Date.now() - m * 60000).toISOString(); mpRoomMembers['screen-room'] = [{ id: 'a', host: true, online: false, name: 'Anna', seen: ago(600) }, { id: 'b', host: false, online: true, name: 'Bartek', me: true, seen: ago(0) }]; document.getElementById('mp-settings').innerHTML = mpRoomSettingsHtml(farm, 'player', { saveAt: ago(900), saveBy: 'Anna', saveDay: 41, planRev: 3, planBy: 'Bartek', planAt: ago(1), roomOnline: 1 }); delete mpRoomMembers['screen-room']; })()`,
@@ -99,6 +118,15 @@ const VIEWS = {
     'news-badge': `FT.fakeNews(); setSetting('newsSeen', '[]'); renderNewsBadge(); exitBtn.click()`,
     'news': `FT.fakeNews(); setSetting('newsSeen', '[]'); exitBtn.click(); setTimeout(() => document.getElementById('news-btn').click(), 100)`,
     'news-poll': `FT.fakeNews(); setSetting('newsVotes', JSON.stringify({ 'test-next': ['a'] })); exitBtn.click(); setTimeout(() => showNewsWindow([newsPosts()[1]]), 100)`,
+    // The tramline editor's Select tool, a set with an area selected and something copied (no save needed).
+    'tramlines-editor-select': `exitBtn.click(); setTimeout(() => {
+        dashboardView.style.display = 'none'; document.getElementById('tramlines-view').hidden = false;
+        tl.saves = [{ dir: 'x', name: 'savegame1', title: 'Test map' }]; tl.saveDir = 'x'; tl.tab = 'editor';
+        tl.entries = [{ name: 'Field 7', mapSize: 4096, x: 100, y: 100, w: 4, h: 4 }];
+        tl.editor = { name: 'Field 7', entry: tl.entries[0], x: 96, y: 96, w: 8, h: 8, rgba: new Uint8ClampedArray(256), undo: [], mode: 'select', dirty: true, canvas: null, sel: { x0: 1, y0: 1, x1: 5, y1: 5 } };
+        tlClip = { w: 4, h: 4, rgba: new Uint8ClampedArray(64), mapSize: 4096 };
+        tlRenderSide();
+    }, 100)`,
     'mod-manager': `FT.fakeMods(); mm.tab = 'mods'; exitBtn.click(); setTimeout(() => document.getElementById('modmanager-btn').click(), 100)`,
     'mod-manager-compare': `FT.fakeMods(); FT.fakeSave(); mm.tab = 'compare'; exitBtn.click(); setTimeout(() => document.getElementById('modmanager-btn').click(), 100)`,
     'holiday-start': `holidaySetPreview(true, holidayDevDate('12-15')); exitBtn.click()`,
@@ -168,7 +196,11 @@ const CHECK = `(() => {
 
 module.exports = async function ({ win, js, wait, consoleErrors, repo }) {
     const outDir = path.join(repo, 'test-output', 'screens');
-    fs.rmSync(outDir, { recursive: true, force: true });
+    // FP_SCREENS_ONLY=plan,feed-plan: just the screens whose name starts with one
+    // of these. The pictures of the other screens from an earlier run stay.
+    const only = (process.env.FP_SCREENS_ONLY || '').split(',').map(s => s.trim()).filter(Boolean);
+    const views = Object.keys(VIEWS).filter(n => !only.length || only.some(p => n.startsWith(p)));
+    if (!only.length) fs.rmSync(outDir, { recursive: true, force: true });
     fs.mkdirSync(outDir, { recursive: true });
     win.show();
     win.setResizable(true);
@@ -185,8 +217,7 @@ module.exports = async function ({ win, js, wait, consoleErrors, repo }) {
             if (w !== SIZES[0][0] && lang !== 'pl') continue;
             win.setContentSize(w, h);
             await wait(300);
-            // FP_SCREENS_ONLY=holiday: just the screens whose name has that in it.
-            for (const name of Object.keys(VIEWS).filter(n => !process.env.FP_SCREENS_ONLY || n.includes(process.env.FP_SCREENS_ONLY))) {
+            for (const name of views) {
                 consoleErrors.length = 0;
                 const fieldsBefore = await js('JSON.stringify(getCurrentFarm().fields)');
                 await js(`FT.freshView(${JSON.stringify(VIEWS[name])})`);
@@ -195,7 +226,7 @@ module.exports = async function ({ win, js, wait, consoleErrors, repo }) {
                 // Looking at a screen must not change the farm. A screen shown from
                 // the start screen (app settings) has no farm open: nothing to compare.
                 const fieldsAfter = await js('getCurrentFarm() && JSON.stringify(getCurrentFarm().fields)');
-                if (fieldsAfter && fieldsAfter !== fieldsBefore && name !== 'start-screen' && !name.startsWith('holiday-start') && !name.startsWith('holiday-advent') && name !== 'holiday-fireworks' && !name.startsWith('mod-manager') && !name.startsWith('news') && !name.startsWith('afc-editor')) issues.push('opening it changed the fields');
+                if (fieldsAfter && fieldsAfter !== fieldsBefore && name !== 'start-screen' && !name.startsWith('holiday-start') && !name.startsWith('holiday-advent') && name !== 'holiday-fireworks' && !name.startsWith('mod-manager') && !name.startsWith('tramlines') && !name.startsWith('news') && !name.startsWith('afc-editor')) issues.push('opening it changed the fields');
                 consoleErrors.filter(e => !/ResizeObserver loop/.test(e)).forEach(e => issues.push('console error: ' + e));
                 // The first capture after a change can return the frame before it.
                 // Two painted frames first (capped, a hidden page paints none).

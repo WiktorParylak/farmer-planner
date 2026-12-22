@@ -37,6 +37,7 @@
 - Generator upraw, który planuje pola pod to, czego farma potrzebuje w roku — paszę i słomę dla zwierząt, surowce dla produkcji i biogazowni — w zgodzie z płodozmianem i w ustawionym limicie powierzchni.
 - Sezon to rok siewny, od lipca do czerwca: zamyka to, co zeszło z pól, oraz finanse, a to, co jeszcze rośnie, zostaje na polach.
 - Panel *Co dziś robić* pod planem: siew, zbiór, chwasty, wałowanie, kroki prac, kończąca się pasza, deszcz z prognozy gry i notatki z bieżącego miesiąca.
+- Plan na mapie z gry: pola w kolorach uprawy, następnej uprawy albo własności, albo według pH, azotu, gleby i plonu z Precision Farming.
 - Podsumowanie hektarów każdej uprawy.
 
 **Zsynchronizowany z grą**
@@ -48,7 +49,7 @@
 
 **Narzędzia**
 - Finanse miesiąc po miesiącu i sezon po sezonie, z przychodami i kosztami według kategorii.
-- Zaopatrzenie: ile nasion i nawozu kupić na sezon i ile to kosztuje.
+- Zaopatrzenie: ile nasion, nawozu i wapna kupić na sezon po odjęciu zapasów z magazynu i ile to kosztuje.
 - Plony i ceny: przewidywany zbiór, cena w tym miesiącu, przychód i marża na hektar, krzywa cen w roku i podwyższony popyt; z dzisiejszą wilgotnością pól z moda Moisture System.
 - Notatki przypięte do miesięcy, z tagami i listą do odhaczania.
 - Ścieżki technologiczne: zapisz ścieżki z pól jednego zapisu i wklej je do innego zapisu tej samej mapy.
@@ -102,7 +103,8 @@ Zapis ma tylko host (albo wynajęty serwer), ale nie trzeba przesyłać jego pli
 **Plan sezonu**
 - Widok osi czasu: jeden wiersz na pole od lipca do czerwca, z paskiem od siewu do zbioru, poplonami i pokosami, do czterech sezonów w przód według płodozmianu.
 - Tabela pól: numer pola (kilka pól można połączyć w jeden wiersz, np. `69-70-71`), hektary, uprawa, miesiąc siewu, następna praca w kolorze stanu pola (do obsiania / siej teraz / po terminie / obsiane; kliknij, gdy praca jest zrobiona, prawy klik cofa), orka lub bezorka, chipy wapna i azotu. Kliknięcie nagłówka kolumny sortuje tabelę.
-- Okno pola (klik w numer pola): uprawa, międzyplon, płodozmian, gleby z przyciskiem *Wczytaj z gry*, pH i wapno, notatki, plan azotu (zapotrzebowanie, azot w glebie i z nawozów naturalnych, ile musi pokryć nawóz mineralny) i lista prac do odhaczania.
+- Widok mapy: plan sezonu na mapie, którą pokazuje PDA w grze, czytanej z moda mapy albo z gry podstawowej (map z DLC nie da się odczytać). Najechanie na pole pokazuje jego liczby, kliknięcie je otwiera.
+- Okno pola na cały ekran (klik w numer pola), z polem na mapie z gry: uprawa, międzyplon, płodozmian, gleby z przyciskiem *Wczytaj z gry*, pH i wapno, notatki, plan azotu (zapotrzebowanie, azot w glebie i z nawozów naturalnych, ile musi pokryć nawóz mineralny) i lista prac do odhaczania.
 - Prace zrobione w grze odhaczają się same: z podłączonym zapisem uprawa, orka, mulczowanie, siew, nawożenie, wapnowanie i wałowanie odhaczają pasujące kroki. Gdy w grze orka jest obowiązkowa, pole ze skończonym licznikiem orki dostaje *Orkę* z dopiskiem *wymaga gra*.
 - Z modem Farmer Planner Link: pola z kamieniami dostają *Zbieranie kamieni* z częścią pola, która jest jeszcze pokryta, a okno pola pokazuje oczekiwany plon z tym, co gra odejmie za nawożenie, orkę, wapno, mulczowanie i wałowanie.
 - Własne nazwy pól (*Za stodołą*), zachowane między sezonami, i wyszukiwarka (**Ctrl+F**), która filtruje pola po numerze, nazwie albo uprawie — przydatna na dużych farmach.
@@ -128,7 +130,7 @@ Zapis ma tylko host (albo wynajęty serwer), ale nie trzeba przesyłać jego pli
 **Narzędzia (pasek po lewej)**
 - **Finanse** — saldo i kredyt miesiąc po miesiącu i sezon po sezonie; przychody, koszty i zysk operacyjny według kategorii jak na ekranie Finanse w grze, z inwestycjami osobno.
 - **Zwierzęta** — kafelek dla każdego budynku, zdjęcia ras z Twoich modów, stado według rasy i wieku, poziom paszy i na ile dni wystarczy, dzienne zapotrzebowanie, produkcja i reprodukcja (postęp ciąży, miesiące do porodu, zwierzęta niezapłodnione lub za młode). Budynkom można zmieniać nazwy. **Normy rasy** pokazują, ile jedna sztuka albo stado danej rasy zjada i daje na miesiąc w danym wieku.
-- **Zaopatrzenie** — lista zakupów na sezon: nasiona, sadzeniaki albo trzcina, nawóz mineralny i wapno, każde z kosztem po cenie z tego miesiąca, a tabele pole po polu w zakładkach.
+- **Zaopatrzenie** — lista zakupów na sezon: nasiona, sadzeniaki albo trzcina, nawóz mineralny i wapno, po odjęciu tego, co już leży w magazynie, każde z kosztem po cenie z tego miesiąca, a tabele pole po polu w zakładkach.
 - **Typ gleby pól** — gleby pól używane przez plany nawożenia.
 - **Notatki** — przypięte do miesięcy i pól, z tagami i listą zadań, która co rok w grze zaczyna się od nowa.
 - **Plony i ceny** — przewidywany zbiór każdej uprawy, cena w tym miesiącu z krzywej cen zapisu, przychód, środki i marża na hektar; ceny w roku z najlepszym miesiącem sprzedaży i podwyższony popyt w skupach. Z modem Moisture System także dzisiejsza wilgotność pól, jej idealny zakres i jak zmienia plon zbiorów w tym miesiącu; z modem-łącznikiem strata za stan każdego pola.

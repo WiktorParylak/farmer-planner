@@ -64,6 +64,7 @@
                     <button type="button" id="modmanager-btn" class="settings-btn tramlines-btn"><i class="fa-solid fa-puzzle-piece" aria-hidden="true"></i> <span data-i18n="mmTitle">Mod manager</span></button>
                 </div>
             </section>
+            <button type="button" id="instagram-btn" class="start-social-link" data-i18n-title="instagramLink" data-i18n-aria-label="instagramLink" title="Farmer Planner on Instagram" aria-label="Farmer Planner on Instagram"><i class="fa-brands fa-instagram" aria-hidden="true"></i><span>@farmer_planner</span></button>
         </div>
         <div id="tramlines-view" class="tramlines-view" hidden>
             <header class="tl-header">
@@ -193,6 +194,10 @@
                     </button>
                 </div>
                 <div class="sidebar-footer">
+                    <button type="button" class="sidebar-item sidebar-item--map" data-view="map" data-i18n-title="fieldsViewMap">
+                        <span class="sidebar-item-icon" aria-hidden="true"><i class="fa-solid fa-map-location-dot" aria-hidden="true"></i></span>
+                        <span class="sidebar-item-label" data-i18n="fieldsViewMap">Map</span>
+                    </button>
                     <button type="button" id="settings-btn" class="sidebar-item sidebar-item--util" data-i18n-title="settings">
                         <span class="sidebar-item-icon" aria-hidden="true"><i class="fa-solid fa-sliders" aria-hidden="true"></i></span>
                         <span class="sidebar-item-label" data-i18n="settings">Settings</span>
@@ -236,13 +241,10 @@
                             <table id="fields-table">
                                 <thead>
                                     <tr>
-                                        <th class="is-sortable" data-sort="number" data-i18n="thFieldNo">Field No.</th>
-                                        <th class="is-sortable" data-sort="ha" data-i18n="thFieldHa">Field Ha</th>
-                                        <th class="is-sortable" data-sort="crop" data-i18n="thCrop">Crop</th>
-                                        <th class="is-sortable" data-sort="sow" data-i18n="thSowingMth">Sowing Mth</th>
-                                        <th class="is-sortable" data-sort="state" data-i18n="thState">State</th>
-                                                                                <th data-i18n="thPlanNext">Next</th>
-                                        <th data-i18n="thSoil">Soil</th>
+                                        <th class="fields-th-field"><button type="button" class="th-sort" data-sort="number" data-i18n="thField">Field</button><span class="th-sort-sep" aria-hidden="true">·</span><button type="button" class="th-sort th-sort--sub" data-sort="ha">ha</button></th>
+                                        <th class="fields-th-crop"><button type="button" class="th-sort" data-sort="crop" data-i18n="thCrop">Crop</button><span class="th-sort-sep" aria-hidden="true">·</span><button type="button" class="th-sort th-sort--sub" data-sort="sow" data-i18n="thSowShort">sowing</button></th>
+                                        <th class="fields-th-now"><button type="button" class="th-sort" data-sort="state" data-i18n="thNowNext">Now → next</button></th>
+                                        <th class="fields-th-soil" data-i18n="thSoil">Soil</th>
                                     </tr>
                                 </thead>
                                 <tbody id="fields-body">
@@ -250,6 +252,7 @@
                             </table>
                         </div>
                         <div id="fields-timeline" class="table-container fields-timeline" hidden></div>
+                        <div id="fields-map" class="table-container fields-map" hidden></div>
                         <div class="table-footer-controls">
                             <div id="treatments-legend" class="treatments-legend" hidden>
                                 <span class="treatments-legend-item"><span class="treatments-legend-key" data-i18n="limeLetter">L</span> <span data-i18n="legendLime">Lime</span></span>
@@ -646,11 +649,19 @@
         </div>
         <div id="field-modal" class="modal field-modal">
             <div class="modal-content field-modal-content" role="dialog" aria-modal="true" aria-labelledby="field-modal-title">
-                <h3 id="field-modal-title"></h3>
-                <p id="field-modal-summary" class="modal-intro"></p>
-                <div id="field-modal-body" class="field-modal-body"></div>
-                <div class="modal-buttons">
-                    <button type="button" id="field-modal-close" data-i18n="close">Close</button>
+                <header class="field-modal-head">
+                    <div class="field-modal-head-text">
+                        <h3 id="field-modal-title"></h3>
+                        <p id="field-modal-summary" class="modal-intro"></p>
+                    </div>
+                    <button type="button" id="field-modal-close" class="settings-btn field-modal-close"><i class="fa-solid fa-xmark" aria-hidden="true"></i> <span data-i18n="close">Close</span></button>
+                </header>
+                <div class="field-modal-layout">
+                    <div id="field-modal-map" class="fields-map field-modal-map"></div>
+                    <div class="field-modal-side">
+                        <nav id="field-modal-jump" class="field-view-jump" data-i18n-aria-label="fieldViewJumpLabel" aria-label="Jump to"></nav>
+                        <div id="field-modal-body" class="field-modal-body"></div>
+                    </div>
                 </div>
             </div>
         </div>
@@ -824,6 +835,7 @@
     <script src="fields-timeline-edit.js"></script>
     <script src="field-log.js"></script>
     <script src="rotation.js"></script>
+    <script src="field-map.js"></script>
     <script src="crop-generator-core.js"></script>
     <script src="crop-generator.js"></script>
     <script src="today.js"></script>

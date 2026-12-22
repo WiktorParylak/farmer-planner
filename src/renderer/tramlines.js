@@ -34,6 +34,7 @@ const tl = {
     pasteSel: new Set(),
     overlays: {},            // entry name -> canvas
     editor: null,            // { name, x, y, w, h, rgba, undo: [], mode }
+    returnTo: null,          // 'planner' | 'dashboard': where Back goes
     busy: false
 };
 
@@ -192,15 +193,43 @@ function tlEntryCanvas(entry) {
 // ---------- view ----------
 function tlOpen() {
     const view = document.getElementById('tramlines-view');
-    if (!view) return;
+    if (!view) return null;
+    // Opened over a farm (the field window's Paste tramlines) or the start screen: Back returns there.
+    tl.returnTo = plannerView && plannerView.style.display !== 'none' && currentFarmId != null ? 'planner' : 'dashboard';
     tl.saves = tlListSaves();
+    // A save outside the game folder of the tool's settings (the farm's own) still opens.
+    const want = tl.saveDir;
+    if (want && !tl.saves.some(s => s.dir === want) && fs.existsSync(path.join(want, 'densityMap_fruits.gdm'))) tl.saves.push({ dir: want, name: path.basename(want), num: 0, title: tlMapTitle(want) });
     if (!tl.saves.some(s => s.dir === tl.saveDir)) tl.saveDir = tl.saves.length ? tl.saves[0].dir : '';
     tlRefreshLibrary();
     if (dashboardView) dashboardView.style.display = 'none';
+    if (plannerView) plannerView.style.display = 'none';
     view.hidden = false;
     tlRenderSide();
     tlResizeCanvas();
-    tlEnsureLoaded();
+    return tlEnsureLoaded();
+}
+
+// From the field window: the Paste tab on the farm's save, zoomed to the field
+// (box: its world rectangle, mapSize: the map's world size), the library's
+// tramlines lying on it ticked.
+async function tlOpenForField(saveDir, box, mapSize) {
+    if (!fs.existsSync(path.join(saveDir, 'densityMap_fruits.gdm'))) {
+        await showNotice(t('tlTitle'), t('tlFieldNoSave'), true);
+        return false;
+    }
+    if (tl.saveDir !== saveDir) { tl.editor = null; tl.pasteSel.clear(); tl.loaded = null; }
+    tl.saveDir = saveDir;
+    tl.tab = 'paste';
+    await tlOpen();
+    if (!tl.loaded || !box || !mapSize) return true;
+    const k = tl.loaded.dim / mapSize, half = mapSize / 2;
+    const r = [(box.x0 + half) * k, (box.z0 + half) * k, (box.x1 + half) * k, (box.z1 + half) * k];
+    tl.entries.filter(e => e.mapSize === tl.loaded.dim && e.x < r[2] && e.x + e.w > r[0] && e.y < r[3] && e.y + e.h > r[1]).forEach(e => tl.pasteSel.add(e.name));
+    tlRenderSide();
+    tlZoomTo(r);
+    tlDraw();
+    return true;
 }
 
 // Unsaved editor changes: ask before throwing them away.
@@ -214,7 +243,10 @@ async function tlClose() {
     tl.editor = null;
     const view = document.getElementById('tramlines-view');
     if (view) view.hidden = true;
-    if (dashboardView) dashboardView.style.display = 'flex';
+    // Back to the screen it was opened from — never the start screen over an open farm.
+    if (tl.returnTo === 'planner' && currentFarmId != null && plannerView) plannerView.style.display = 'flex';
+    else if (dashboardView) dashboardView.style.display = 'flex';
+    tl.returnTo = null;
     tlStopWorker();
     tl.image = null;
     tl.mode = null; tl.groundFields = null;
@@ -314,6 +346,13 @@ function tlUpdateCursor(ctrl) {
         tlUpdateBrushRing(0, false);
         return;
     }
+    if (ed.mode === 'select') {
+        tlUpdateBrushRing(0, false);
+        const dpr = window.devicePixelRatio || 1;
+        const at = tlMouse && tlToMap(tlMouse[0] * dpr, tlMouse[1] * dpr);
+        c.style.cursor = at && tlEditorHit(at[0] - ed.x, at[1] - ed.y) ? 'move' : 'crosshair';
+        return;
+    }
     const d = Math.max(6, Math.round(tlSettings().brush * tl.view.scale / (window.devicePixelRatio || 1)));
     const erase = ed.mode === 'erase';
     tlUpdateBrushRing(d, erase);
@@ -367,6 +406,22 @@ function tlDraw() {
         g.strokeStyle = 'rgba(255,255,255,0.5)';
         g.setLineDash([4 * dpr, 4 * dpr]);
         g.strokeRect(sx, sy, ed.w * s, ed.h * s);
+        // The selection, and what floats over the set until it's placed.
+        const box = (x0, y0, w, h, fill) => {
+            const [a, b] = tlToScreen(ed.x + x0, ed.y + y0);
+            if (fill) { g.fillStyle = fill; g.fillRect(a, b, w * s, h * s); }
+            g.strokeStyle = '#000'; g.setLineDash([]); g.strokeRect(a, b, w * s, h * s);
+            g.strokeStyle = '#5fd3ff'; g.setLineDash([5 * dpr, 4 * dpr]); g.strokeRect(a, b, w * s, h * s);
+        };
+        if (ed.float) {
+            const fl = ed.float;
+            if (!fl.canvas) fl.canvas = tlRgbaCanvas(fl.rgba, fl.w, fl.h);
+            const [a, b] = tlToScreen(ed.x + fl.x, ed.y + fl.y);
+            g.drawImage(fl.canvas, a, b, fl.w * s, fl.h * s);
+            box(fl.x, fl.y, fl.w, fl.h, null);
+        } else if (ed.sel && ed.mode === 'select') {
+            box(ed.sel.x0, ed.sel.y0, ed.sel.x1 - ed.sel.x0, ed.sel.y1 - ed.sel.y0, 'rgba(95,211,255,0.12)');
+        }
         g.setLineDash([]);
     }
     if (tl.tab === 'cut') {
@@ -489,14 +544,29 @@ function tlEditorHtml(save) {
         ${ed ? `<div class="tl-row">
                 <button type="button" class="settings-btn tl-mode${ed.mode === 'paint' ? ' is-active' : ''}" data-mode="paint"><i class="fa-solid fa-paintbrush" aria-hidden="true"></i> ${t('tlPaint')}</button>
                 <button type="button" class="settings-btn tl-mode${ed.mode === 'erase' ? ' is-active' : ''}" data-mode="erase"><i class="fa-solid fa-eraser" aria-hidden="true"></i> ${t('tlErase')}</button>
+                <button type="button" class="settings-btn tl-mode${ed.mode === 'select' ? ' is-active' : ''}" data-mode="select"><i class="fa-solid fa-object-group" aria-hidden="true"></i> ${t('tlSelect')}</button>
             </div>
-            <label class="settings-field"><span>${t('tlBrush')} (${st.brush} px)</span><input type="range" id="tl-brush" min="1" max="61" step="2" value="${st.brush}"></label>
-            <p class="settings-hint">${escapeHtml(t('tlEditorHint'))}</p>
+            ${ed.mode === 'select' ? tlSelectHtml(ed) : `<label class="settings-field"><span>${t('tlBrush')} (${st.brush} px)</span><input type="range" id="tl-brush" min="1" max="61" step="2" value="${st.brush}"></label>
+            <p class="settings-hint">${escapeHtml(t('tlEditorHint'))}</p>`}
             <div class="tl-row">
                 <button type="button" class="settings-btn tl-undo" ${ed.undo.length ? '' : 'disabled'}>${t('tlUndo')}</button>
                 <button type="button" class="settings-btn tl-editor-save" ${ed.dirty ? '' : 'disabled'}>${t('tlEditorSave')}</button>
             </div>
             ${ed.savedNote && !ed.dirty ? `<p class="tl-saved" role="status"><i class="fa-solid fa-circle-check" aria-hidden="true"></i> ${escapeHtml(t('tlEditorSaved').replace('{name}', ed.name))}</p>` : ''}` : `<p class="settings-hint">${escapeHtml(t('tlEditorPick'))}</p>`}`;
+}
+
+function tlSelectHtml(ed) {
+    const has = !!(ed.sel || ed.float);
+    const canPaste = !!tlClip && tlClip.mapSize === ed.entry.mapSize;
+    const op = (key, icon, label, on) => `<button type="button" class="settings-btn tl-sel-op" data-op="${key}" ${on ? '' : 'disabled'}><i class="fa-solid ${icon}" aria-hidden="true"></i> ${escapeHtml(label)}</button>`;
+    return `<div class="tl-row">
+            ${op('copy', 'fa-copy', t('tlCopy'), has)}
+            ${op('cut', 'fa-scissors', t('tlCutSel'), has)}
+            ${op('paste', 'fa-paste', t('tlPasteSel'), canPaste)}
+            ${op('delete', 'fa-trash-can', t('tlDeleteSel'), has)}
+        </div>
+        ${ed.float ? `<div class="tl-row">${op('drop', 'fa-check', t('tlSelDrop'), true)}</div>` : ''}
+        <p class="settings-hint">${escapeHtml(t('tlSelectHint'))}</p>`;
 }
 
 function tlSettingsHtml() {
@@ -760,6 +830,8 @@ function tlEditorLine(mx, my, stroke) {
 
 function tlEditorUndo() {
     const ed = tl.editor;
+    // Undo first takes back a move or paste that hasn't been placed yet.
+    if (ed && ed.float) { tlEditorCancelFloat(); tlRenderSide(); tlDraw(); return; }
     const last = ed && ed.undo.pop();
     if (!last) return;
     last.forEach((px, i) => ed.rgba.set(px, i));
@@ -769,10 +841,205 @@ function tlEditorUndo() {
     tlDraw();
 }
 
+// ---------- editor: area selection, copy and paste ----------
+// Select mode: drag a rectangle; drag inside it to move what's in it. Ctrl+C /
+// Ctrl+X / Ctrl+V / Delete / Ctrl+A. What's moved or pasted floats over the
+// set until it's placed (Enter, a click outside it, another tool, Save) — one
+// undo step — and Esc puts it back. Coordinates are the editor's own pixels
+// (ed.x, ed.y = its corner on the map). The clipboard stays when another set
+// of a map of the same size is opened, so tramlines go from one set to another.
+let tlClip = null;   // { w, h, rgba, mapSize }
+
+function tlEditorMode(mode) {
+    const ed = tl.editor;
+    if (!ed) return;
+    if (mode !== 'select') { tlEditorDrop(); ed.sel = null; }
+    ed.mode = mode;
+}
+
+// A rectangle from two points, whole pixels, inside the editor's area; null if empty.
+function tlEditorRect(ax, ay, bx, by) {
+    const ed = tl.editor;
+    const x0 = Math.max(0, Math.floor(Math.min(ax, bx))), y0 = Math.max(0, Math.floor(Math.min(ay, by)));
+    const x1 = Math.min(ed.w, Math.floor(Math.max(ax, bx)) + 1), y1 = Math.min(ed.h, Math.floor(Math.max(ay, by)) + 1);
+    return x1 > x0 && y1 > y0 ? { x0, y0, x1, y1 } : null;
+}
+
+function tlEditorSelectAll() {
+    const ed = tl.editor;
+    if (!ed) return false;
+    tlEditorDrop();
+    let x0 = ed.w, y0 = ed.h, x1 = -1, y1 = -1;
+    for (let y = 0; y < ed.h; y++) for (let x = 0; x < ed.w; x++) if (ed.rgba[(y * ed.w + x) * 4 + 3]) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; y1 = y; }
+    ed.mode = 'select';
+    ed.sel = x1 < 0 ? null : { x0, y0, x1: x1 + 1, y1: y1 + 1 };
+    return !!ed.sel;
+}
+
+function tlEditorRegion(r) {
+    const ed = tl.editor, w = r.x1 - r.x0, h = r.y1 - r.y0;
+    const out = new Uint8ClampedArray(w * h * 4);
+    for (let y = 0; y < h; y++) out.set(ed.rgba.subarray(((y + r.y0) * ed.w + r.x0) * 4, ((y + r.y0) * ed.w + r.x1) * 4), y * w * 4);
+    return out;
+}
+
+// Clears a rectangle, keeping what was there in `saved` (index → old pixel) for undo.
+function tlEditorClear(r, saved) {
+    const ed = tl.editor;
+    for (let y = r.y0; y < r.y1; y++) for (let x = r.x0; x < r.x1; x++) {
+        const i = (y * ed.w + x) * 4;
+        if (!ed.rgba[i + 3]) continue;
+        if (!saved.has(i)) saved.set(i, ed.rgba.slice(i, i + 4));
+        ed.rgba[i + 3] = 0;
+    }
+}
+
+function tlEditorPushUndo(saved) {
+    const ed = tl.editor;
+    if (!saved.size) return;
+    ed.undo.push(saved);
+    if (ed.undo.length > 40) ed.undo.shift();
+}
+
+function tlEditorCopy() {
+    const ed = tl.editor;
+    if (!ed) return false;
+    const fl = ed.float;
+    if (fl) tlClip = { w: fl.w, h: fl.h, rgba: fl.rgba.slice(), mapSize: ed.entry.mapSize };
+    else if (ed.sel) tlClip = { w: ed.sel.x1 - ed.sel.x0, h: ed.sel.y1 - ed.sel.y0, rgba: tlEditorRegion(ed.sel), mapSize: ed.entry.mapSize };
+    else return false;
+    return true;
+}
+
+function tlEditorDelete() {
+    const ed = tl.editor;
+    if (!ed) return false;
+    if (ed.float) {
+        // A moved area thrown away leaves its old place empty; a paste just goes.
+        if (ed.float.lift) tlEditorPushUndo(ed.float.lift);
+        ed.dirty = ed.float.lift ? true : ed.float.wasDirty;
+        ed.float = null;
+    } else if (ed.sel) {
+        const saved = new Map();
+        tlEditorClear(ed.sel, saved);
+        if (!saved.size) return true;
+        tlEditorPushUndo(saved);
+        ed.dirty = true;
+    } else return false;
+    ed.canvas = null;
+    return true;
+}
+
+function tlEditorCut() {
+    return tlEditorCopy() && tlEditorDelete();
+}
+
+// The clipboard floats under the mouse (or in the middle of the view), ready to move.
+function tlEditorPaste() {
+    const ed = tl.editor;
+    if (!ed || !tlClip) return false;
+    if (tlClip.mapSize !== ed.entry.mapSize) {
+        showNotice(t('tlTitle'), t('tlClipOtherMap'), true);
+        return false;
+    }
+    tlEditorDrop();
+    const c = tlCanvas(), dpr = window.devicePixelRatio || 1;
+    const [cx, cy] = !tl.view ? [ed.x + ed.w / 2, ed.y + ed.h / 2]
+        : tlMouse ? tlToMap(tlMouse[0] * dpr, tlMouse[1] * dpr) : tlToMap(c.width / 2, c.height / 2);
+    ed.mode = 'select';
+    ed.sel = null;
+    ed.float = { x: Math.round(cx - tlClip.w / 2) - ed.x, y: Math.round(cy - tlClip.h / 2) - ed.y, w: tlClip.w, h: tlClip.h, rgba: tlClip.rgba.slice(), lift: null, from: null, wasDirty: ed.dirty, canvas: null };
+    ed.dirty = true;
+    return true;
+}
+
+// The selection comes off the set and floats, its old place cleared.
+function tlEditorLift() {
+    const ed = tl.editor, r = ed.sel;
+    const lift = new Map();
+    const rgba = tlEditorRegion(r);
+    tlEditorClear(r, lift);
+    ed.float = { x: r.x0, y: r.y0, w: r.x1 - r.x0, h: r.y1 - r.y0, rgba, lift, from: r, wasDirty: ed.dirty, canvas: null };
+    ed.sel = null;
+    ed.dirty = true;
+    ed.canvas = null;
+}
+
+function tlEditorCancelFloat() {
+    const ed = tl.editor, fl = ed && ed.float;
+    if (!fl) return false;
+    if (fl.lift) fl.lift.forEach((px, i) => ed.rgba.set(px, i));
+    ed.sel = fl.from;
+    ed.float = null;
+    ed.dirty = fl.wasDirty;
+    ed.canvas = null;
+    return true;
+}
+
+// Makes room for a local rectangle (pasted past the editor's edge), never past the map.
+// The pixels, the undo steps and what floats keep their place on the map.
+function tlEditorGrow(x0, y0, x1, y1) {
+    const ed = tl.editor, map = ed.entry.mapSize;
+    const nx0 = Math.min(0, Math.max(-ed.x, x0)), ny0 = Math.min(0, Math.max(-ed.y, y0));
+    const nx1 = Math.max(ed.w, Math.min(map - ed.x, x1)), ny1 = Math.max(ed.h, Math.min(map - ed.y, y1));
+    if (!nx0 && !ny0 && nx1 === ed.w && ny1 === ed.h) return;
+    const nw = nx1 - nx0, nh = ny1 - ny0, dx = -nx0, dy = -ny0, ow = ed.w;
+    const rgba = new Uint8ClampedArray(nw * nh * 4);
+    for (let y = 0; y < ed.h; y++) rgba.set(ed.rgba.subarray(y * ow * 4, (y + 1) * ow * 4), ((y + dy) * nw + dx) * 4);
+    const remap = m => new Map([...m].map(([i, px]) => { const p = i / 4, x = p % ow, y = (p - x) / ow; return [((y + dy) * nw + x + dx) * 4, px]; }));
+    ed.undo = ed.undo.map(remap);
+    if (ed.float) {
+        ed.float.x += dx; ed.float.y += dy;
+        if (ed.float.lift) ed.float.lift = remap(ed.float.lift);
+        if (ed.float.from) ed.float.from = { x0: ed.float.from.x0 + dx, y0: ed.float.from.y0 + dy, x1: ed.float.from.x1 + dx, y1: ed.float.from.y1 + dy };
+    }
+    ed.x -= dx; ed.y -= dy; ed.w = nw; ed.h = nh; ed.rgba = rgba; ed.canvas = null;
+}
+
+// What floats goes into the set (its clear pixels let what's under show): one undo step.
+function tlEditorDrop() {
+    const ed = tl.editor, fl = ed && ed.float;
+    if (!fl) return false;
+    tlEditorGrow(fl.x, fl.y, fl.x + fl.w, fl.y + fl.h);
+    const saved = fl.lift || new Map();
+    for (let y = 0; y < fl.h; y++) for (let x = 0; x < fl.w; x++) {
+        const s = (y * fl.w + x) * 4, tx = fl.x + x, ty = fl.y + y;
+        if (!fl.rgba[s + 3] || tx < 0 || ty < 0 || tx >= ed.w || ty >= ed.h) continue;
+        const i = (ty * ed.w + tx) * 4;
+        if (!saved.has(i)) saved.set(i, ed.rgba.slice(i, i + 4));
+        ed.rgba.set(fl.rgba.subarray(s, s + 4), i);
+    }
+    tlEditorPushUndo(saved);
+    ed.float = null;
+    ed.sel = tlEditorRect(fl.x, fl.y, fl.x + fl.w - 1, fl.y + fl.h - 1);
+    ed.dirty = true;
+    ed.canvas = null;
+    return true;
+}
+
+// Is the local point inside the floating area / the selection?
+function tlEditorHit(lx, ly) {
+    const ed = tl.editor;
+    const fl = ed.float;
+    if (fl) return lx >= fl.x && lx < fl.x + fl.w && ly >= fl.y && ly < fl.y + fl.h ? 'float' : null;
+    const s = ed.sel;
+    return s && lx >= s.x0 && lx < s.x1 && ly >= s.y0 && ly < s.y1 ? 'sel' : null;
+}
+
+function tlRgbaCanvas(rgba, w, h) {
+    const cv = document.createElement('canvas');
+    cv.width = w; cv.height = h;
+    const img = new ImageData(w, h);
+    for (let i = 0; i < w * h * 4; i += 4) if (rgba[i + 3]) { img.data[i] = 255; img.data[i + 1] = 210; img.data[i + 2] = 40; img.data[i + 3] = 230; }
+    cv.getContext('2d').putImageData(img, 0, 0);
+    return cv;
+}
+
 async function tlEditorSave() {
     const ed = tl.editor;
     const save = tlCurrentSave();
     if (!ed || !save) return;
+    tlEditorDrop();
     // Crop to what's left and write the entry again.
     let x0 = ed.w, y0 = ed.h, x1 = -1, y1 = -1;
     for (let y = 0; y < ed.h; y++) for (let x = 0; x < ed.w; x++) if (ed.rgba[(y * ed.w + x) * 4 + 3]) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; y1 = y; }
@@ -814,6 +1081,32 @@ function tlEditorOpenKeepView(name) {
     tl.view = view;
 }
 
+// Panel buttons and keys of the selection; true when something was done.
+function tlEditorOp(op) {
+    const done = { copy: tlEditorCopy, cut: tlEditorCut, paste: tlEditorPaste, delete: tlEditorDelete, drop: tlEditorDrop, all: tlEditorSelectAll }[op];
+    if (!done || !done()) return false;
+    tlRenderSide();
+    tlDraw();
+    return true;
+}
+
+function tlEditorKey(e) {
+    const ed = tl.editor;
+    const mod = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
+    if (mod && !e.altKey) {
+        const op = { c: 'copy', x: 'cut', v: 'paste', a: 'all' }[k];
+        return op ? (tlEditorOp(op), true) : false;
+    }
+    if (ed.mode !== 'select') return false;
+    if (e.key === 'Delete' || e.key === 'Backspace') return tlEditorOp('delete');
+    if (e.key === 'Enter') return tlEditorOp('drop');
+    if (e.key === 'Escape') {
+        if (tlEditorCancelFloat()) { tlRenderSide(); tlDraw(); return true; }
+        if (ed.sel) { ed.sel = null; tlRenderSide(); tlDraw(); return true; }
+    }
+    return false;
+}
+
 // ---------- wiring ----------
 (function wireTramlines() {
     const view = document.getElementById('tramlines-view');
@@ -821,7 +1114,7 @@ function tlEditorOpenKeepView(name) {
     const c = tlCanvas();
     if (!view || !side || !c) return;
     const openBtn = document.getElementById('tramlines-btn');
-    if (openBtn) openBtn.addEventListener('click', tlOpen);
+    if (openBtn) openBtn.addEventListener('click', () => tlOpen());
     document.getElementById('tl-back').addEventListener('click', tlClose);
     view.querySelectorAll('.tl-tab').forEach(b => b.addEventListener('click', () => {
         tl.tab = b.dataset.tltab;
@@ -918,7 +1211,8 @@ function tlEditorOpenKeepView(name) {
             if (f) tlZoomTo(f.bbox);
         }
         else if (tg.closest('.tl-cut')) tlCut();
-        else if (tg.closest('.tl-mode')) { tl.editor.mode = tg.closest('.tl-mode').dataset.mode; tlRenderSide(); }
+        else if (tg.closest('.tl-mode')) { tlEditorMode(tg.closest('.tl-mode').dataset.mode); tlRenderSide(); tlDraw(); }
+        else if (tg.closest('.tl-sel-op')) tlEditorOp(tg.closest('.tl-sel-op').dataset.op);
         else if (tg.closest('.tl-undo')) tlEditorUndo();
         else if (tg.closest('.tl-editor-save')) tlEditorSave();
     });
@@ -945,9 +1239,21 @@ function tlEditorOpenKeepView(name) {
     c.addEventListener('mousedown', e => {
         if (!tl.view) return;
         const [sx, sy] = pos(e);
-        const painting = e.button === 0 && tl.tab === 'editor' && tl.editor && !e.ctrlKey;
+        const editing = e.button === 0 && tl.tab === 'editor' && tl.editor && !e.ctrlKey;
+        const selecting = editing && tl.editor.mode === 'select';
+        const painting = editing && !selecting;
         drag = { sx, sy, x0: tl.view.x0, y0: tl.view.y0, moved: false, button: e.button, paint: painting ? { saved: new Map() } : null };
         if (painting) { const [mx, my] = tlToMap(sx, sy); tlEditorStamp(mx, my, drag.paint); tlDraw(); }
+        if (selecting) {
+            // Inside what floats or the selection: move it. Elsewhere: a new selection.
+            const ed = tl.editor, [mx, my] = tlToMap(sx, sy), lx = mx - ed.x, ly = my - ed.y;
+            const hit = tlEditorHit(lx, ly);
+            if (hit === 'sel') tlEditorLift();
+            if (hit) drag.move = { lx, ly, fx: ed.float.x, fy: ed.float.y };
+            else { tlEditorDrop(); ed.sel = null; drag.select = { lx, ly }; }
+            tlRenderSide();
+            tlDraw();
+        }
     });
     c.addEventListener('mousemove', e => {
         const r = c.getBoundingClientRect();
@@ -960,6 +1266,13 @@ function tlEditorOpenKeepView(name) {
         const [sx, sy] = pos(e);
         if (Math.abs(sx - drag.sx) + Math.abs(sy - drag.sy) > 4) drag.moved = true;
         if (drag.paint) { const [mx, my] = tlToMap(sx, sy); tlEditorLine(mx, my, drag.paint); tlDraw(); return; }
+        if (drag.select || drag.move) {
+            const ed = tl.editor, [mx, my] = tlToMap(sx, sy), lx = mx - ed.x, ly = my - ed.y;
+            if (drag.select) ed.sel = drag.moved ? tlEditorRect(drag.select.lx, drag.select.ly, lx, ly) : null;
+            else if (ed.float) { ed.float.x = drag.move.fx + Math.round(lx - drag.move.lx); ed.float.y = drag.move.fy + Math.round(ly - drag.move.ly); }
+            tlDraw();
+            return;
+        }
         if (!drag.moved || (drag.button === 0 && tl.tab === 'cut' && tl.mode === 'lasso')) return;
         tl.view = { ...tl.view, x0: drag.x0 - (sx - drag.sx) / tl.view.scale, y0: drag.y0 - (sy - drag.sy) / tl.view.scale };
         tlDraw();
@@ -975,6 +1288,7 @@ function tlEditorOpenKeepView(name) {
             tlRenderSide();
             return;
         }
+        if (d.select || d.move) { tlRenderSide(); tlDraw(); return; }
         if (d.button !== 0 || !tl.view) return;
         // A lasso click still counts if the mouse slipped a little: losing that
         // point would cut a corner off the shape. The left button doesn't pan here.
@@ -1010,6 +1324,7 @@ function tlEditorOpenKeepView(name) {
         const typing = /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName);
         const undoKeys = (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z';
         const lasso = tl.mode === 'lasso' && tl.tab === 'cut';
+        if (tl.tab === 'editor' && tl.editor && !typing && tlEditorKey(e)) { e.preventDefault(); e.stopPropagation(); return; }
         if (e.key === 'Escape') {
             if (tl.lassoPts.length) { tl.lassoPts = []; tlRenderSide(); tlDraw(); e.stopPropagation(); }
             else if (lasso) tlSetMode(null);

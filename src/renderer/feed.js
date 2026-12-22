@@ -293,7 +293,7 @@ function feedPickFillTypes() {
 // ingredients that picked it and its usual category, so nothing counts twice.
 const feedRoutesByPlan = new WeakMap();
 function feedPickRoutes(farm, plan) {
-    if (!plan || !(plan.customFeeds.some(f => (f.ingredients || []).some(i => isFeedPickKey(feedIngredientKey(i)))) || feedPlanHasBasePicks(plan))) return null;
+    if (!plan || !(plan.customFeeds.some(f => (f.ingredients || []).some(i => isFeedPickKey(feedIngredientKey(i)))) || feedPlanHasBasePicks(plan) || feedPlanUsesMixer(plan))) return null;
     if (feedRoutesByPlan.has(plan)) return feedRoutesByPlan.get(plan);
     const need = buildFeedDemand(farm, plan).byCategory;
     const weights = {};
@@ -309,6 +309,12 @@ function feedPickRoutes(farm, plan) {
     const routes = Object.keys(weights).length ? weights : null;
     feedRoutesByPlan.set(plan, routes);
     return routes;
+}
+
+// A feed mixer picked as any barn's or species' ration (its crops are pick keys).
+function feedPlanUsesMixer(plan) {
+    const ids = [...Object.values(plan.rations || {}), ...Object.values(plan.barnRations || {}).flatMap(r => Object.values(r || {}))];
+    return ids.some(id => String(id).startsWith('mixer:'));
 }
 
 // Crops picked for a built-in ration's ingredient (chickens' grain: wheat
@@ -348,6 +354,8 @@ function getFeedPlan(farm) {
         barnRations: JSON.parse(JSON.stringify(saved.barnRations || {})),
         customFeeds: Array.isArray(saved.customFeeds) ? saved.customFeeds : [],
         basePicks: JSON.parse(JSON.stringify(saved.basePicks && typeof saved.basePicks === 'object' ? saved.basePicks : {})),
+        // Recipe planned per feed mixer: { [mixerId]: recipe key } (none = the game's).
+        mixerRecipes: { ...(saved.mixerRecipes && typeof saved.mixerRecipes === 'object' ? saved.mixerRecipes : {}) },
         // The farm's TMR shares (tmrShares — the old fixed `tmr` key is
         // ignored), kept only while they fit the map's recipe.
         tmr: validTmrShares(saved.tmrShares) || defaultTmrShares(),
@@ -355,6 +363,9 @@ function getFeedPlan(farm) {
         strawFields: { ...(saved.strawFields || {}) },
         chaffYield: parseFloat(saved.chaffYield) > 0 ? parseFloat(saved.chaffYield) : Math.round((cropAgronomy('Maize', 'yield') || 9200) * 4),
         strawYield: parseFloat(saved.strawYield) > 0 ? parseFloat(saved.strawYield) : null,
+        // The young born over the year eat too (barnYoungYearNeed); sold at youngSellAge months, if set.
+        countYoung: saved.countYoung !== false,
+        youngSellAge: parseFloat(saved.youngSellAge) > 0 ? parseFloat(saved.youngSellAge) : null,
         mixer: normalizeMixerPlan(saved.mixer)
     };
 }
@@ -468,7 +479,7 @@ function resolveRation(type, plan, barnId) {
     let id = own || plan.rations[type] || defaultRationFor(type);
     if (id.startsWith('mixer:')) {
         const mixer = feedMixersFor(getCurrentFarm(), type).find(m => 'mixer:' + m.id === id);
-        if (mixer) return mixerRation(mixer, type);
+        if (mixer) return mixerRation(mixer, type, plan);
         id = defaultRationFor(type);
     }
     if (id.startsWith('custom:')) {
@@ -530,38 +541,67 @@ function feedMixersFor(farm, type) {
     return ((farm && farm.feedMixers) || []).filter(m => m.products.includes(product));
 }
 
-// The recipe a mixer ration follows: the first switched-on recipe making the
-// product, else the mixer's first one for it.
-function mixerRecipeFor(mixer, product) {
-    const makes = mixer.recipes.filter(r => r.outputs.some(o => o.fillType === product));
+// A mixer's recipes making the product, and a key for each (its id from the
+// game, else its place in the mixer — a recipe without an id).
+function mixerRecipesMaking(mixer, product) {
+    return mixer.recipes.filter(r => r.outputs.some(o => o.fillType === product));
+}
+function mixerRecipeKey(mixer, recipe) {
+    return recipe.id || '#' + mixer.recipes.indexOf(recipe);
+}
+
+// What the game would make: the first switched-on recipe making the product,
+// else the mixer's first one for it.
+function mixerGameRecipe(mixer, product) {
+    const makes = mixerRecipesMaking(mixer, product);
     return makes.find(r => r.enabled) || makes[0] || null;
+}
+
+// The recipe a mixer ration follows: the one picked in the feed planner
+// (plan.mixerRecipes[mixerId]) while the mixer still has it, else the game's.
+function mixerRecipeFor(mixer, product, plan) {
+    const picked = plan && plan.mixerRecipes && plan.mixerRecipes[mixer.id];
+    const own = picked ? mixerRecipesMaking(mixer, product).find(r => mixerRecipeKey(mixer, r) === picked) : null;
+    return own || mixerGameRecipe(mixer, product);
+}
+
+// Picking the game's own recipe clears the pick, so the plan follows the game again.
+function setMixerRecipe(plan, mixer, product, key) {
+    plan.mixerRecipes = { ...(plan.mixerRecipes || {}) };
+    const game = mixerGameRecipe(mixer, product);
+    if (!key || (game && mixerRecipeKey(mixer, game) === key)) delete plan.mixerRecipes[mixer.id];
+    else plan.mixerRecipes[mixer.id] = key;
 }
 
 // A mixer as a ration: the animals eat its product, so their need turns into
 // the recipe's crops — litres of each ingredient per litre of product (e.g.
 // maize + barley + soy 1:1:1 -> 3 l make 3 l, a third each; 2+2+2 -> 4 l
 // needs 1.5 l of crops per litre). `absolute` = pct already per 100 l of feed.
-function mixerRation(mixer, type) {
+function mixerRation(mixer, type, plan) {
     const product = FEED_MIXER_RATION_PRODUCT[type];
-    const recipe = mixerRecipeFor(mixer, product);
+    const recipe = mixerRecipeFor(mixer, product, plan);
+    const picked = !!recipe && recipe !== mixerGameRecipe(mixer, product);
     const out = recipe ? recipe.outputs.filter(o => o.fillType === product).reduce((s, o) => s + o.amount, 0) : 0;
-    const byCat = {};
+    // One ingredient per crop the recipe takes (maize, wheat, soy…), not the
+    // trough's food groups: that's what the player grows and loads.
+    const byFill = {};
     if (recipe && out > 0) {
         // Only ingredients that are a feed category count — water, oils and a
         // map's intermediate products (crushed cereal…) aren't grown on fields.
         recipe.inputs.forEach(i => {
             const c = FEED_FILLTYPE_CATEGORY[i.fillType];
             if (!c) return;
-            byCat[c] = (byCat[c] || 0) + i.amount / out * 100;
+            const own = byFill[i.fillType] || (byFill[i.fillType] = { category: c, fillTypes: [i.fillType], pct: 0 });
+            own.pct += i.amount / out * 100;
         });
     }
-    const ingredients = Object.keys(byCat).length
-        ? Object.entries(byCat).map(([category, pct]) => ({ category, pct }))
+    const ingredients = Object.keys(byFill).length
+        ? Object.values(byFill)
         : ((ANIMAL_FOOD_GROUPS[type] || {}).mix || { ingredients: [] }).ingredients;
     return {
         id: 'mixer:' + mixer.id, name: t('feedRationMixer') + ' · ' + mixerDisplayName(getCurrentFarm(), mixer), efficiency: 100,
-        ingredients, absolute: !!Object.keys(byCat).length,
-        mixer: { id: mixer.id, name: mixerDisplayName(getCurrentFarm(), mixer), product, recipeEnabled: !!(recipe && recipe.enabled), recipe }
+        ingredients, absolute: !!Object.keys(byFill).length,
+        mixer: { id: mixer.id, name: mixerDisplayName(getCurrentFarm(), mixer), product, recipeEnabled: !!(recipe && recipe.enabled), recipe, recipeKey: recipe ? mixerRecipeKey(mixer, recipe) : '', picked }
     };
 }
 
@@ -588,7 +628,8 @@ function feedStockSplitOverride(plan) {
     const ration = resolveRation('PIG', plan);
     const override = {};
     if (ration && ration.mixer && ration.absolute) {
-        override.PIGFOOD = Object.fromEntries(ration.ingredients.map(i => [i.category, i.pct / 100]));
+        override.PIGFOOD = {};
+        ration.ingredients.forEach(i => { const k = feedIngredientKey(i); override.PIGFOOD[k] = (override.PIGFOOD[k] || 0) + i.pct / 100; });
     }
     return override;
 }
@@ -926,6 +967,67 @@ function clusterYearNeed(farm, c, needType) {
     return projectedClusterMonths(c).reduce((sum, s) => sum + animalMonthNeed(farm, { ...s, subType: c.subType }, needType), 0) * c.numAnimals;
 }
 
+// Months (1…11) in which a female cluster gives birth over the coming year.
+// The base game saves no insemination: a healthy female old enough is always
+// carrying and starts again after each birth. With EAS only an inseminated one
+// carries, and it needs inseminating again after the birth.
+function clusterBirthMonths(c) {
+    const def = getReproductionDef(c.subType);
+    if (!def || def.supported === false || !(parseFloat(def.durationMonth) > 0)) return [];
+    const minAge = parseFloat(def.minAgeMonth) || 0;
+    const delta = 100 / parseFloat(def.durationMonth);
+    const again = c.isInseminated === undefined;
+    let carrying = again || !!c.isInseminated || (parseFloat(c.reproduction) || 0) > 0;
+    let age = parseFloat(c.age) || 0, progress = parseFloat(c.reproduction) || 0;
+    const births = [];
+    for (let m = 1; m < FEED_PERIODS_PER_YEAR; m++) {
+        age++;
+        if (!carrying || age < minAge) continue;
+        progress += delta;
+        if (progress >= 100) { births.push(m); progress = 0; carrying = again; }
+    }
+    return births;
+}
+
+// The young a barn's herd has over the coming year (clusterBirthMonths says
+// when, breedingRules how many per mother), each eating
+// from its birth month to the year's end — or until plan.youngSellAge, when
+// the player sells them. Base game: only into the barn's free places and only
+// from mothers healthy enough; EAS: no cap. The young don't breed within the
+// year. Off with plan.countYoung = false.
+// -> Map(cluster -> { heads, food, straw })
+function barnYoungYearNeed(farm, building, plan) {
+    const out = new Map();
+    if (!plan || plan.countYoung === false || !building) return out;
+    const clusters = building.clusters || [];
+    const pl = building.placeable;
+    const heads = clusters.reduce((sum, c) => sum + c.numAnimals, 0);
+    let free = pl && pl.maxNumAnimals > 0 ? Math.max(0, pl.maxNumAnimals - heads) : null;
+    const straw = barnGetsStraw(farm, building);
+    const sellAge = plan.youngSellAge > 0 ? plan.youngSellAge : null;
+    clusters.forEach(c => {
+        if (!ANIMAL_NEEDS_DATA[c.subType] || !(c.numAnimals > 0)) return;
+        const st = reproductionStatus(c);
+        if (!st || st.kind === 'male') return;
+        const rules = breedingRules(farm, c.subType);
+        if (rules.minHealth > 0 && typeof c.health === 'number' && c.health < rules.minHealth) return;
+        let young = 0, food = 0, bedding = 0;
+        clusterBirthMonths(c).forEach(m => {
+            let n = c.numAnimals * rules.perMother;
+            if (rules.capByPlaces && free !== null) { n = Math.min(n, free); free -= n; }
+            if (!(n > 0)) return;
+            young += n;
+            const months = Math.min(FEED_PERIODS_PER_YEAR - m, sellAge || Infinity);
+            for (let age = 0; age < months; age++) {
+                food += animalMonthNeed(farm, { subType: c.subType, age }, 'food') * n;
+                if (straw) bedding += animalMonthNeed(farm, { subType: c.subType, age }, 'straw') * n;
+            }
+        });
+        if (young > 0) out.set(c, { heads: young, food, straw: bedding });
+    });
+    return out;
+}
+
 // Saved breeding plans (farm.breedingPlans) that add animals: a known breed,
 // and no herd of it yet in the plan's barn (a new barn always adds).
 function breedingPlansToAdd(farm) {
@@ -958,18 +1060,20 @@ function buildFeedDemand(farm, plan) {
     const byCategory = {};
     const bySpecies = {};
     let unknownSubTypes = 0;
-    ((farm && farm.animalBuildings) || []).forEach(b => (b.clusters || []).forEach(c => {
+    ((farm && farm.animalBuildings) || []).forEach(b => { const youngOf = barnYoungYearNeed(farm, b, plan); (b.clusters || []).forEach(c => {
         const type = animalTypeOf(c.subType);
         if (!type || !ANIMAL_NEEDS_DATA[c.subType]) { unknownSubTypes++; return; }
         const s = bySpecies[type] || (bySpecies[type] = { head: 0, food: 0, straw: 0 });
-        const food = clusterYearNeed(farm, c, 'food');
+        const young = youngOf.get(c);
+        const food = clusterYearNeed(farm, c, 'food') + (young ? young.food : 0);
         s.head += c.numAnimals;
         s.food += food;
-        if (barnGetsStraw(farm, b)) s.straw += clusterYearNeed(farm, c, 'straw');
+        if (young) s.young = (s.young || 0) + young.heads;
+        if (barnGetsStraw(farm, b)) s.straw += clusterYearNeed(farm, c, 'straw') + (young ? young.straw : 0);
         // Each barn's own ration splits its food into ingredients.
         const ration = resolveRation(type, plan, b.id);
         if (ration) splitByRecipe(food, ration, byCategory);
-    }));
+    }); });
     // Saved breeding plans for animals the barn doesn't have yet: a herd
     // bought at buyAge and sold at sellAge, bought again, all year round.
     // A plan on a herd the barn has is already counted above.
@@ -1006,6 +1110,8 @@ function defaultFieldUse(crop) {
 function buildFeedSupply(farm, plan, rates) {
     const rows = [];
     const byCategory = {};
+    // What fields set to sale (and straw left on the field) would give as feed.
+    const saleByCategory = {};
     const routes = feedPickRoutes(farm, plan);
     // A catch crop (green rye for silage…) is its own row with its own use.
     const entries = [];
@@ -1045,27 +1151,39 @@ function buildFeedSupply(farm, plan, rates) {
         if (use !== 'sale' && !uses[use]) use = Object.keys(uses)[0];
         const factor = fieldExpectedYield(f, i, crop, rates, farm, 0).factor;
 
-        let litres = 0;
-        const rowCategories = {};
-        const category = use === 'sale' ? null : uses[use];
-        if (category) {
+        const yieldOf = u => {
+            const category = uses[u];
             let rate;
             if (category === 'ROUGHAGE') rate = (getCropYieldRate(crop) || 0) * cutsPerYear(crop);
-            else if (use === 'silage') rate = FEED_SILAGE_OWN_YIELD.includes(crop) ? (getCropYieldRate(crop) || 0) : plan.chaffYield;
+            else if (u === 'silage') rate = FEED_SILAGE_OWN_YIELD.includes(crop) ? (getCropYieldRate(crop) || 0) : plan.chaffYield;
             else rate = getCropYieldRate(crop) || 0;
-            litres = area * rate * factor;
-            const split = route && category !== 'ROUGHAGE' && use !== 'silage' ? route : { [category]: 1 };
-            Object.entries(split).forEach(([c, share]) => { byCategory[c] = (byCategory[c] || 0) + litres * share; rowCategories[c] = (rowCategories[c] || 0) + litres * share; });
+            const litres = area * rate * factor;
+            const split = route && category !== 'ROUGHAGE' && u !== 'silage' ? route : { [category]: 1 };
+            return { litres, split };
+        };
+        let litres = 0;
+        const rowCategories = {};
+        if (use !== 'sale' && uses[use]) {
+            const y = yieldOf(use);
+            litres = y.litres;
+            Object.entries(y.split).forEach(([c, share]) => { byCategory[c] = (byCategory[c] || 0) + litres * share; rowCategories[c] = (rowCategories[c] || 0) + litres * share; });
+        } else if (use === 'sale') {
+            // Each tile: what this field would give of it (maize as grain on one, as chaff on another).
+            Object.keys(uses).forEach(u => {
+                const y = yieldOf(u);
+                Object.entries(y.split).forEach(([c, share]) => { saleByCategory[c] = (saleByCategory[c] || 0) + y.litres * share; });
+            });
         }
 
         const strawRate = plan.strawYield || cropStrawRate(crop);
         const strawPossible = cropStrawRate(crop) !== null;
         const straw = strawPossible && plan.strawFields[key] ? area * strawRate * factor : 0;
         if (straw > 0) byCategory.STRAW = (byCategory.STRAW || 0) + straw;
+        else if (strawPossible) saleByCategory.STRAW = (saleByCategory.STRAW || 0) + area * strawRate * factor;
 
         rows.push({ key, idx: i, number: (f.number || '').toString().trim() || ('#' + (i + 1)), crop, isCatch, area, use, uses: Object.keys(uses), litres, byCategory: rowCategories, strawPossible, straw });
     });
-    return { rows, byCategory };
+    return { rows, byCategory, saleByCategory };
 }
 
 // Area-weighted soil yield factor across the farm, for the "≈ X ha" hint.
@@ -1501,6 +1619,8 @@ function buildFeedBalance(demand, supply, plan, avgFactor, stockByCategory = {},
         const ref = AVAILABLE_CROPS.find(crop => picks.includes(genCropFillType(null, crop)));
         rows.push({ id: c, need: d[c], have: s[c] || 0, stock: st[c] || 0, barn: barn(c), perHa: ref ? (getCropYieldRate(ref) || 0) * avgFactor : 0 });
     });
+    const sale = supply.saleByCategory || {};
+    rows.forEach(r => { r.sale = sale[r.id] || 0; });
     return rows;
 }
 
@@ -1523,6 +1643,9 @@ function rerenderFeedPlan() {
 
 function feedCategoryLabel(c) {
     if (!isFeedPickKey(c)) return t('feedCat_' + c);
+    // One crop (a mixer's ingredient, a single pick): just its name.
+    const fills = feedKeyFillTypes(c);
+    if (fills.length === 1) return feedFillTypeName(fills[0]);
     // Without the category's usual crops in brackets: this list replaces them.
     const name = t('feedCat_' + feedKeyCategory(c)).replace(/\s*\(.*\)\s*$/, '');
     return `${name}: ${feedKeyFillTypes(c).map(ft => feedFillTypeName(ft)).join(', ')}`;
@@ -1561,23 +1684,26 @@ function feedBalanceFor(category, balanceRows) {
 function buildBarnFeedNeed(building, plan, farm) {
     const byCategory = {};
     const heads = {};
-    let food = 0, bedding = 0, foodNow = 0;
+    let food = 0, bedding = 0, foodNow = 0, youngHeads = 0, youngFood = 0;
     const straw = barnGetsStraw(farm, building);
+    const youngOf = barnYoungYearNeed(farm, building, plan);
     (building.clusters || []).forEach(c => {
         const type = animalTypeOf(c.subType);
         if (!type) return;
         heads[type] = (heads[type] || 0) + c.numAnimals;
         if (!ANIMAL_NEEDS_DATA[c.subType]) return;
         const ration = resolveRation(type, plan, building.id);
-        const f = clusterYearNeed(farm, c, 'food');
-        const b = straw ? clusterYearNeed(farm, c, 'straw') : 0;
+        const young = youngOf.get(c);
+        const f = clusterYearNeed(farm, c, 'food') + (young ? young.food : 0);
+        const b = straw ? clusterYearNeed(farm, c, 'straw') + (young ? young.straw : 0) : 0;
+        if (young) { youngHeads += young.heads; youngFood += young.food; }
         food += f;
         foodNow += clusterMonthNeed(farm, c, 'food');
         bedding += b;
         if (ration) splitByRecipe(f, ration, byCategory);
         if (b > 0) byCategory.STRAW = (byCategory.STRAW || 0) + b;
     });
-    return { byCategory, heads, food, bedding, foodNow };
+    return { byCategory, heads, food, bedding, foodNow, youngHeads, youngFood };
 }
 
 function feedIsShort(row) {
@@ -1590,37 +1716,46 @@ function feedIsShort(row) {
 function renderFeedIngredientTile(categories, barnLitres, row, num) {
     const need = row ? row.need : 0;
     const farmWide = need > barnLitres * 1.001 + 1;
-    const allBarns = farmWide ? ` <span class="feed-ing-scope">(${t('feedAllBarnsShort')})</span>` : '';
     const have = row ? row.stock + (row.buyOnly ? 0 : row.have) : 0;
     const diff = have - need;
     const pct = need > 0 ? Math.max(0, Math.min(100, have / need * 100)) : 100;
-    let state, status;
+    // The tile reads as a sum: need per year, stock, what the fields will give,
+    // and under a line what's left over or missing — the one signed figure.
+    let state, status, resultLabel, result;
     if (row && row.buyOnly && diff < 0) {
         state = 'buy';
         status = `<i class="fa-solid fa-cart-shopping" aria-hidden="true"></i> ${t('feedBuy')}`;
+        resultLabel = t('feedToBuy');
+        result = `${num(-diff)} l`;
     } else if (diff >= 0) {
         state = 'ok';
-        status = `<i class="fa-solid fa-circle-check" aria-hidden="true"></i> ${t('feedEnough')}${diff > 0 ? ` <span class="feed-ing-extra">+${num(diff)} l</span>` : ''}`;
+        status = `<i class="fa-solid fa-circle-check" aria-hidden="true"></i> ${t('feedEnough')}`;
+        resultLabel = t('feedSurplus');
+        result = diff > 0 ? `+${num(diff)} l` : '0 l';
     } else {
         state = 'short';
-        const ha = row.perHa > 0 ? `<span class="feed-ing-extra">≈ ${(-diff / row.perHa).toFixed(1)} ha</span>` : '';
-        status = `<i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> ${t('feedMissing')} ${num(-diff)} l ${ha}`
-            + ` <button type="button" class="gen-link-btn feed-to-generator">${t('genFeedLink')}</button>`;
+        status = `<i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> ${t('feedMissing')}`;
+        resultLabel = t('feedShortfall');
+        result = `−${num(-diff)} l`;
     }
-    status += allBarns;
-    const haveParts = [];
-    if (row && row.stock > 0) haveParts.push(`${t('feedStockShort')} ${num(row.stock)}${row.barn > 0 ? ` (${t('feedInBarns')}: ${num(row.barn)} l)` : ''}`);
-    if (row && !row.buyOnly && row.have > 0) haveParts.push(`${t('feedHarvestShort')} ${num(row.have)}`);
+    const fact = (label, value, sub, cls) => `<dt${cls ? ` class="${cls}"` : ''}>${label}</dt><dd${cls ? ` class="${cls}"` : ''}>${value}${sub ? `<span class="feed-ing-fact-sub">${sub}</span>` : ''}</dd>`;
+    const perYear = l => `${num(l)} l<span class="feed-ing-unit">${t('feedPerYearShort')}</span>`;
+    let facts = farmWide
+        ? fact(t('feedNeedAllBarns'), perYear(need), `${t('feedThisBarn')} ${num(barnLitres)} l`)
+        : fact(t('feedNeedYear'), perYear(need));
+    facts += fact(t('feedStockLabel'), `${num(row ? row.stock : 0)} l`, row && row.barn > 0 ? `${t('feedInBarns')} ${num(row.barn)} l` : '');
+    if (!row || !row.buyOnly) facts += fact(t('feedFromFields'), `${num(row ? row.have : 0)} l`, row && row.sale > 0 ? t('feedFromFieldsSale').replace('{l}', num(row.sale)) : '');
+    facts += fact(resultLabel, result, state === 'short' && row.perHa > 0 ? `≈ ${(-diff / row.perHa).toFixed(1)} ha` : '', 'feed-ing-result');
     return `<div class="feed-ing-tile feed-ing-tile--${state}">
         <div class="feed-ing-head">
             ${feedIngIconHtml(categories[0])}
             <span class="feed-ing-name">${categories.map(feedCategoryLabel).join(' + ')}</span>
         </div>
-        <div class="feed-ing-barn">${t('feedThisBarn')}: <strong>${num(barnLitres)} l</strong>${t('feedPerYearShort')}</div>
-        ${farmWide ? `<div class="feed-ing-barn feed-ing-barn--all">${t('feedAllBarns')}: <strong>${num(need)} l</strong>${t('feedPerYearShort')}</div>` : ''}
-        <div class="feed-ing-status">${status}</div>
+        <div class="feed-ing-status"><span>${status}</span></div>
         <div class="feed-ing-bar"><div class="feed-ing-bar-fill" style="width:${pct}%"></div></div>
-        <div class="feed-ing-have">${t('feedYouHave')}${farmWide ? ` (${t('feedAllBarnsShort')})` : ''}: ${haveParts.length ? haveParts.join(' + ') : '0'} ${t('feedOfNeeded').replace('{n}', num(need))}</div>
+        <dl class="feed-ing-facts"${farmWide ? ` title="${escapeHtml(t('feedBalanceAllBarns'))}"` : ''}>${facts}</dl>
+        ${row && row.sale > 0 && (state === 'short' || !(row.have > 0)) ? `<button type="button" class="gen-link-btn feed-to-fields">${t('feedSetFields')}</button>` : ''}
+        ${state === 'short' ? `<button type="button" class="gen-link-btn feed-to-generator">${t('genFeedLink')}</button>` : ''}
     </div>`;
 }
 
@@ -1792,11 +1927,16 @@ function renderFeedPlanPanel(titleEl, bodyEl, modalEl) {
             html += `<button type="button" class="feed-ration-tile feed-ration-tile--new feed-custom-new" data-type="${type}"><i class="fa-solid fa-plus" aria-hidden="true"></i> ${t('feedCustomNew')}</button></div>`;
             // A built-in ration: which crops its grain (protein…) is.
             if (ration && !ration.custom && !ration.mixer && !ration.tmr) html += renderFeedBasePicks(type, ration);
-            // Mixer ration: say which recipe the crop needs below follow.
+            // Mixer ration: say which recipe the crop needs below follow, and
+            // let the player pick another one the mixer has.
             if (ration && ration.mixer) {
+                const mixer = (farm.feedMixers || []).find(x => x.id === ration.mixer.id);
                 const r = ration.mixer.recipe;
-                const inputs = r ? r.inputs.map(i => feedFillTypeName(i.fillType, (farm.feedMixers || []).find(x => x.id === ration.mixer.id))).join(' + ') : '–';
-                html += `<p class="hub-panel-note feed-mixer-ration-note">${t(ration.mixer.recipeEnabled ? 'feedRationMixerNote' : 'feedRationMixerNoteOff').replace('{recipe}', escapeHtml(inputs)).replace('{name}', escapeHtml(ration.mixer.name))}</p>`;
+                const inputs = r ? mixerRecipeLabel(mixer, r) : '–';
+                const anyOn = !!mixer && mixerRecipesMaking(mixer, ration.mixer.product).some(x => x.enabled);
+                const note = ration.mixer.recipeEnabled ? 'feedRationMixerNote' : (anyOn ? 'feedRationMixerNotePicked' : 'feedRationMixerNoteOff');
+                html += `<p class="hub-panel-note feed-mixer-ration-note">${t(note).replace('{recipe}', escapeHtml(inputs)).replace('{name}', escapeHtml(ration.mixer.name))}</p>`;
+                if (mixer) html += renderMixerRecipePicks(mixer, ration);
             }
 
         });
@@ -1816,9 +1956,9 @@ function renderFeedPlanPanel(titleEl, bodyEl, modalEl) {
         html += `<div class="hub-panel-subtitle">${t('feedIngredients')}</div>`;
         if (barnNeed.food > 0 || barnNeed.bedding > 0) {
             html += `<div class="feed-need-summary">
-                <div class="feed-need-item"><span class="feed-need-label">${t('feedYearNeedFood')}</span><span class="feed-need-value">${num(barnNeed.food)} l</span></div>
+                <div class="feed-need-item"><span class="feed-need-label">${t('feedYearNeedFood')}</span><span class="feed-need-value">${num(barnNeed.food)} l</span>${barnNeed.youngHeads > 0 ? `<span class="feed-need-note">${t('feedYoungIncluded').replace('{n}', num(barnNeed.youngHeads)).replace('{l}', num(barnNeed.youngFood))}</span>` : ''}</div>
                 ${barnNeed.bedding > 0 ? `<div class="feed-need-item"><span class="feed-need-label">${t('feedStrawBedding')}</span><span class="feed-need-value">${num(barnNeed.bedding)} l</span></div>` : ''}
-                <div class="feed-need-item"><span class="feed-need-label">${t('feedYearNeedMonth')}</span><span class="feed-need-value">${num(barnNeed.foodNow)} l</span><span class="feed-need-label">${feedScaleNote(farm)}</span></div>
+                <div class="feed-need-item"><span class="feed-need-label">${t('feedYearNeedMonth')}</span><span class="feed-need-value">${num(barnNeed.foodNow)} l</span><span class="feed-need-note">${feedScaleNote(farm)}</span></div>
             </div>`;
         }
         if (!cats.length) {
@@ -1860,7 +2000,13 @@ function renderFeedPlanPanel(titleEl, bodyEl, modalEl) {
         <div class="supply-opt-grid feed-params">
             <label>${t('feedChaffYield')}<input type="number" class="feed-input feed-param" data-param="chaffYield" min="0" step="100" value="${plan.chaffYield}"></label>
             <label>${t('feedStrawYield')}<input type="number" class="feed-input feed-param" data-param="strawYield" min="0" step="100" value="${plan.strawYield || ''}" placeholder="${t('feedStrawYieldAuto')}"></label>
-        </div>`;
+            <label>${t('feedYoungSellAge')}<input type="number" class="feed-input feed-param" data-param="youngSellAge" min="0" step="1" value="${plan.youngSellAge || ''}" placeholder="${t('feedYoungSellAgeKeep')}" ${plan.countYoung ? '' : 'disabled'}></label>
+        </div>
+        <label class="barn-straw-toggle feed-young-toggle">
+            <input type="checkbox" class="feed-young-check" ${plan.countYoung ? 'checked' : ''}>
+            <span>${t('feedCountYoung')}</span>
+        </label>
+        <p class="feed-young-hint">${t('feedCountYoungHint')}</p>`;
 
     // Editing an existing feed (or no barns to hang a new one on) happens here.
     const editorHere = feedEditorDraft && (feedEditorDraft.id || !buildings.length);
@@ -2435,6 +2581,25 @@ function renderFeedBasePicks(type, ration) {
     }).join('');
 }
 
+// "Maize + Wheat + Rapeseed": a mixer recipe by its ingredients.
+function mixerRecipeLabel(mixer, recipe) {
+    return recipe.inputs.map(i => feedFillTypeName(i.fillType, mixer)).join(' + ');
+}
+
+// A mixer ration's recipes, when the mixer has more than one for the feed:
+// one chip each, the planned one ticked, the ones on in the game tagged.
+function renderMixerRecipePicks(mixer, ration) {
+    const makes = mixerRecipesMaking(mixer, ration.mixer.product);
+    if (makes.length < 2) return '';
+    const chips = makes.map(r => {
+        const on = mixerRecipeKey(mixer, r) === ration.mixer.recipeKey;
+        return `<button type="button" class="feed-base-chip ${on ? 'is-on' : ''}" data-recipe="${escapeHtml(mixerRecipeKey(mixer, r))}" aria-pressed="${on}">${on ? '<i class="fa-solid fa-check" aria-hidden="true"></i>' : ''}${escapeHtml(mixerRecipeLabel(mixer, r))}${r.enabled ? `<span class="feed-base-chip-tag">${t('feedMixerRecipeInGame')}</span>` : ''}</button>`;
+    }).join('');
+    return `<div class="feed-base-picks feed-mixer-recipe-picks" role="group" aria-label="${escapeHtml(t('feedMixerRecipePick'))}" data-mixer="${escapeHtml(mixer.id)}" data-product="${escapeHtml(ration.mixer.product)}">
+        <div class="feed-base-picks-row"><span class="feed-base-picks-label">${t('feedMixerRecipePick')}</span>${chips}</div>
+    </div>`;
+}
+
 // { key: percent } -> the same rounded to 0.1 %, adding up to exactly 100
 // (largest remainder), so a list of shares never reads 99.9 % in total.
 function sharesTo100(shares) {
@@ -2551,7 +2716,11 @@ function wireFeedPlanPanel(bodyEl) {
         });
     });
     // A crop chip toggles that crop; "any" clears the picks.
-    bodyEl.querySelectorAll('.feed-base-picks').forEach(box => box.querySelectorAll('.feed-base-chip').forEach(el => el.addEventListener('click', () => {
+    bodyEl.querySelectorAll('.feed-mixer-recipe-picks').forEach(box => box.querySelectorAll('.feed-base-chip').forEach(el => el.addEventListener('click', () => {
+        const mixer = (getCurrentFarm().feedMixers || []).find(m => m.id === box.dataset.mixer);
+        if (mixer) update(p => setMixerRecipe(p, mixer, box.dataset.product, el.dataset.recipe));
+    })));
+    bodyEl.querySelectorAll('.feed-base-picks:not(.feed-mixer-recipe-picks)').forEach(box => box.querySelectorAll('.feed-base-chip').forEach(el => el.addEventListener('click', () => {
         const on = [...box.querySelectorAll('.feed-base-chip.is-on[data-ft]:not([data-ft=""])')].map(c => c.dataset.ft);
         const next = !el.dataset.ft ? [] : (on.includes(el.dataset.ft) ? on.filter(ft => ft !== el.dataset.ft) : [...on, el.dataset.ft]);
         update(p => setFeedBasePicks(p, box.dataset.type, box.dataset.cat, next));
@@ -2576,10 +2745,20 @@ function wireFeedPlanPanel(bodyEl) {
     }
     const settings = bodyEl.querySelector('.feed-settings');
     if (settings) settings.addEventListener('toggle', () => { feedSettingsOpen = settings.open; });
+    // "Set the feed fields": open the settings at the fields table.
+    bodyEl.querySelectorAll('.feed-to-fields').forEach(el => el.addEventListener('click', () => {
+        if (!settings) return;
+        settings.open = true;
+        feedSettingsOpen = true;
+        const table = settings.querySelector('table') || settings;
+        table.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    }));
     bodyEl.querySelectorAll('.feed-use-select').forEach(el => el.addEventListener('change', () =>
         update(p => { p.fieldUse[el.dataset.key] = el.value; })));
     bodyEl.querySelectorAll('.feed-straw-check').forEach(el => el.addEventListener('change', () =>
         update(p => { if (el.checked) p.strawFields[el.dataset.key] = true; else delete p.strawFields[el.dataset.key]; })));
+    bodyEl.querySelectorAll('.feed-young-check').forEach(el => el.addEventListener('change', () =>
+        update(p => { p.countYoung = el.checked; })));
     bodyEl.querySelectorAll('.feed-param').forEach(el => el.addEventListener('change', () =>
         update(p => { const v = parseFloat(el.value); p[el.dataset.param] = v > 0 ? v : null; })));
 

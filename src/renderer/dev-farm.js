@@ -12,7 +12,7 @@
 //              short of grain, an empty chicken coop, sheep and goats with low
 //              health, horses; troughs with and without a capacity entered;
 //   feed     — stock in every source, bales, two mixer wagons (one without a
-//              capacity);
+//              capacity), a pig food mixer with three recipes;
 //   history  — two archived seasons and 32 in-game months for the charts;
 //   notes    — this month, several months, checklist, no checklist;
 //   weather  — rain later today;
@@ -266,7 +266,8 @@ function devStorage() {
         ],
         totals: {
             WHEAT: { silo: 42000 }, BARLEY: { silo: 18000 }, CANOLA: { silo: 9000 }, SILAGE: { bunker: 240000, bale: 28000 },
-            STRAW: { bale: 60000 }, MINERAL_FEED: { pallet: 1500 }, SEEDS: { pallet: 2000 }
+            STRAW: { bale: 60000 }, MINERAL_FEED: { pallet: 1500 }, SEEDS: { pallet: 2000 },
+            FERTILIZER: { pallet: 4000 }
         },
         looseBales: { SILAGE: 28000 }
     };
@@ -358,6 +359,27 @@ function devProductions() {
         ], { SILAGE: 10000 }),
         prod('dev-oilmill', 'production', 'Oil Mill', [recipe('canola', [['CANOLA', 1000]], [['OIL_CANOLA', 450]], 6, false)], {})
     ];
+}
+
+// A pig food mixer as feedMixersFromProductions returns it: three recipes, the
+// second switched on, the third without an id. Kept out of the productions
+// above so the crop generator doesn't plan crops for it.
+function devFeedMixers() {
+    const recipe = (id, inputs, enabled) => ({
+        id, cyclesPerMonth: 6, enabled, costPerMonth: 180,
+        inputs: inputs.map(fillType => ({ fillType, amount: 1000 })),
+        outputs: [{ fillType: 'PIGFOOD', amount: 3000 }]
+    });
+    return [{
+        id: 'dev-pigmixer', name: 'Pig Food Mixer', nameTitles: null, fillTypeTitles: {}, mod: '',
+        products: ['PIGFOOD'],
+        recipes: [
+            recipe('pigfoodA', ['MAIZE', 'WHEAT', 'CANOLA'], false),
+            recipe('pigfoodB', ['BARLEY', 'SOYBEAN', 'POTATO'], true),
+            recipe('', ['MAIZE', 'BARLEY', 'SOYBEAN'], false)
+        ],
+        stock: { PIGFOOD: 1500, MAIZE: 2000 }, capacity: { _default: 50000 }
+    }];
 }
 
 // The game's yield multiplier as the link mod measures it (base game values
@@ -631,6 +653,7 @@ function buildDevFarm({ pl }) {
             { id: "save:dev-mixer2", name: "Kuhn Profile 1880", capacity: null, source: "save" }
         ],
         productions: devProductions(),
+        feedMixers: devFeedMixers(),
         // A mod production whose recipes the app can't read (its file is gone).
         productionsUnknown: [{ name: "FS25_GrainMill" }],
         storage: devStorage(),
@@ -673,4 +696,76 @@ const DEV_MAP_CROPS = [{
     }
 }];
 
-module.exports = { DEV_FARM_ID, DEV_MAP_CROPS, buildDevFarm };
+// The plan's map view (field-map.js) for the test farm: a 1 km map of its own
+// in place of a save's — 24 fields in rows (1-17 the plan's, 7 and 8 leased,
+// 18-24 a neighbour's), a drawn picture, and Precision Farming layers on a
+// 4 m grid: soil bands with samples on most of the farm, pH low on 13, yield
+// only where it was harvested (1, 2, 6, 14, 15).
+function devFieldMap() {
+    const mapSize = 1024, half = mapSize / 2;
+    const noise = (x, y) => { const n = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453; return n - Math.floor(n); };
+    const fields = [];
+    for (let r = 0; r < 4; r++) {
+        for (let c = 0; c < 6; c++) {
+            const id = r * 6 + c + 1, x0 = -450 + c * 150, z0 = -400 + r * 200, lean = (id % 3 - 1) * 8;
+            const pts = id === 9 ? [[x0, z0 + 170], [x0 + 130, z0 + 170], [x0 + 65, z0 + 40]]
+                : [[x0 + lean, z0], [x0 + 130 + lean, z0], [x0 + 130, z0 + 170], [x0, z0 + 170]];
+            fields.push({ id: String(id), rings: [pts] });
+        }
+    }
+    const owned = ['1', '2', '3', '4', '5', '6', '9', '10', '11', '12', '13', '14', '15', '16', '17'];
+    const { idGridFromFields } = require('./field-map-core');
+
+    const res = 256, grid = idGridFromFields(fields, mapSize, res);
+    const layer = () => ({ w: res, h: res, data: new Uint8Array(res * res) });
+    const soil = layer(), ph = layer(), nitrogen = layer(), yieldMap = layer();
+    const unsampled = new Set([7, 8, 9, 15, 16, 17]), harvested = new Set([1, 2, 6, 14, 15]);
+    for (let y = 0; y < res; y++) {
+        for (let x = 0; x < res; x++) {
+            const i = y * res + x, u = x / res, id = grid[i];
+            const nz = noise(x, y);
+            const band = Math.min(3, Math.floor(u * 4 + (nz - 0.5) * 0.5 + Math.sin(y / 18) * 0.3));
+            soil.data[i] = Math.max(0, band) | (id && id <= 17 && !unsampled.has(id) ? 4 : 0);
+            const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, Math.round(v)));
+            ph.data[i] = id === 13 ? clamp(7 + nz * 3, 1, 31) : clamp(12 + (id % 5) * 2 + (u - 0.5) * 6 + nz * 2, 1, 31);
+            nitrogen.data[i] = clamp(9 + (id * 7) % 25 + (y / res) * 10 + nz * 4, 1, 45);
+            yieldMap.data[i] = harvested.has(id) ? clamp(14 + (id % 4) * 3 + u * 8 + nz * 5, 1, 31) : 0;
+        }
+    }
+
+    // The picture: meadow, fields in stripes, the gaps between them as tracks, a stream.
+    // Like the game's: twice the map across, the map in its middle half (the land around it).
+    const side = 512, pic = 2 * side, px = new Uint8ClampedArray(pic * pic * 4), picGrid = idGridFromFields(fields, 2 * mapSize, pic);
+    const pgrid = idGridFromFields(fields, mapSize, side);
+    for (let y = 0; y < pic; y++) {
+        for (let x = 0; x < pic; x++) {
+            const i = y * pic + x, o = i * 4, nz = noise(x * 0.37, y * 0.41) * 18;
+            const wx = x / pic * 2 * mapSize - mapSize, wz = y / pic * 2 * mapSize - mapSize;
+            let c;
+            if (picGrid[i]) c = (x + y) % 6 < 3 ? [176, 150, 102] : [163, 138, 92];
+            else if (Math.abs(wz - (-215 + Math.sin(wx / 60) * 12)) < 8) c = [92, 140, 170];
+            else if ((wx > -470 && wx < 460 && ((wx + 470) % 150) > 128) || (((wz + 410) % 200) > 175 && wz > -410)) c = [150, 146, 132];
+            else c = [112, 138, 84];
+            px[o] = c[0] + nz - 9; px[o + 1] = c[1] + nz - 9; px[o + 2] = c[2] + nz - 9; px[o + 3] = 255;
+        }
+    }
+    // What grows in the ground: a crop per field, numbered like the game's
+    // list (the numbers mean nothing here); a strip of field 4 in barley.
+    const fruitNames = { 8: 'WHEAT', 9: 'CANOLA', 10: 'BARLEY', 11: 'MAIZE', 7: 'GRASS', 12: 'POTATO' };
+    const fruitOf = [8, 9, 10, 11, 7, 12];
+    const fruits = { w: side, h: side, data: new Uint8Array(side * side), state: new Uint8Array(side * side), names: fruitNames };
+    for (let i = 0; i < pgrid.length; i++) {
+        const id = pgrid[i];
+        if (!id || id === 6 || id > 17) continue;
+        fruits.data[i] = id === 4 && (i % side) % 40 < 8 ? 10 : fruitOf[id % 6];
+        fruits.state[i] = 3;
+    }
+    return {
+        ok: true, mapTitle: 'Green Valley', modName: 'dev-farm', mapSize, fields, owned, shapes: 'outlines',
+        idGrid: { side, data: pgrid },
+        layers: { soil, ph, nitrogen, yield: yieldMap, fruits },
+        overviewRgba: { w: pic, h: pic, data: px }
+    };
+}
+
+module.exports = { DEV_FARM_ID, DEV_MAP_CROPS, buildDevFarm, devFieldMap };

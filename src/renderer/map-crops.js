@@ -256,9 +256,10 @@ function readMapAnimalFood(careerSavegamePath) {
 // The map's own fill type icons (<fillType name><image hud="map/huds/hud_fill_rye.dds"/>
 // in the map config's <fillTypes> file): RYE, BUCKWHEAT_GROATS… The game swaps
 // a ".png" in that path for the ".dds" next to it; "$data…" icons are the
-// base game's (bundled in data/fill-icons). Shrunk to 64 px PNGs in
+// base game's (bundled in data/fill-icons), so only their name is kept: a map's
+// WINTERWHEAT can show the game's wheat. The mod's own are shrunk to 64 px PNGs in
 // <cacheDir>/<mod>/, made again when the mod file changes.
-// -> { modName, icons: { normalised fill type: png path } } or null.
+// -> { modName, icons: { normalised fill type: png path }, base: { normalised fill type: bundled icon } } or null.
 function readMapFillIcons(careerSavegamePath, cacheDir) {
     let mod = null;
     try {
@@ -274,7 +275,7 @@ function readMapFillIcons(careerSavegamePath, cacheDir) {
         const stampFile = fs.existsSync(zip) ? zip : path.join(modsDir, modName, 'modDesc.xml');
         if (!fs.existsSync(stampFile)) return null;
         const st = fs.statSync(stampFile);
-        const stamp = `${stampFile}|${st.size}|${st.mtimeMs}`;
+        const stamp = `v2|${stampFile}|${st.size}|${st.mtimeMs}`;
         const outDir = path.join(cacheDir, modName.replace(/[^\w.-]/g, '_'));
         const indexFile = path.join(outDir, 'index.json');
         const fromCache = () => {
@@ -283,7 +284,7 @@ function readMapFillIcons(careerSavegamePath, cacheDir) {
                 if (idx.stamp !== stamp) return null;
                 const icons = {};
                 (idx.keys || []).filter(k => /^[a-z0-9]+$/.test(k)).forEach(k => { icons[k] = path.join(outDir, k + '.png'); });
-                return { modName, icons };
+                return { modName, icons, base: idx.base || {} };
             } catch { return null; }
         };
         const cached = fromCache();
@@ -299,6 +300,7 @@ function readMapFillIcons(careerSavegamePath, cacheDir) {
         const xml = ftRel && !/^\$data/i.test(ftRel) ? stripComments(readText(ftRel.replace(/^\$moddir\$[^/]+\//i, '')) || '') : '';
         const { ddsIconPng } = require('./dds');
         const keys = [];
+        const base = {};
         // The folder stays and only its files go: Windows can refuse to remove
         // the folder itself (EPERM), which used to leave a map without icons
         // for good. A file that won't go is overwritten or left unused.
@@ -309,7 +311,15 @@ function readMapFillIcons(careerSavegamePath, cacheDir) {
         for (const m of xml.matchAll(/<fillType\b([^>]*)>([\s\S]*?)<\/fillType>/g)) {
             const name = attr(m[1], 'name');
             const hud = attr((m[2].match(/<image\b[^>]*>/) || [''])[0], 'hud');
-            if (!name || !hud || /^\$data/i.test(hud)) continue;
+            if (!name || !hud) continue;
+            // The name comes from the mod's XML and becomes a file name: letters and digits only.
+            const key = name.toLowerCase().replace(/[\s_-]+/g, '');
+            if (!/^[a-z0-9]+$/.test(key) || keys.includes(key)) continue;
+            if (/^\$data/i.test(hud)) {
+                const game = (hud.match(/hud_fill_(\w+)\.\w+$/i) || [])[1];
+                if (game) base[key] = game.toLowerCase().replace(/_/g, '');
+                continue;
+            }
             const rel = hud.replace(/\\/g, '/').replace(/^\$moddir\$[^/]+\//i, '');
             const ddsRel = rel.replace(/\.[^./]+$/, '.dds');
             let png = null;
@@ -317,13 +327,10 @@ function readMapFillIcons(careerSavegamePath, cacheDir) {
             if (dds) png = ddsIconPng(dds, 64);
             if (!png && /\.png$/i.test(rel)) png = mod.read(rel);
             if (!png) continue;
-            // The name comes from the mod's XML and becomes a file name: letters and digits only.
-            const key = name.toLowerCase().replace(/[\s_-]+/g, '');
-            if (!/^[a-z0-9]+$/.test(key) || keys.includes(key)) continue;
             try { fs.writeFileSync(path.join(outDir, key + '.png'), png); } catch { continue; }
             keys.push(key);
         }
-        fs.writeFileSync(indexFile, JSON.stringify({ stamp, keys }));
+        fs.writeFileSync(indexFile, JSON.stringify({ stamp, keys, base }));
         return fromCache();
     } catch (e) {
         console.error('readMapFillIcons failed', e);

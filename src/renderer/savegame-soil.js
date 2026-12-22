@@ -228,6 +228,61 @@ function readFieldPolygons(i3d) {
     return fields.filter(f => f.pts.length >= 3);
 }
 
+// Calls visit(x, y) for each pixel of a res² grid whose centre lies inside the
+// polygon P (grid coordinates).
+function scanPolygon(P, res, visit) {
+    const ys = P.map(p => p[1]);
+    const y0 = Math.max(0, Math.floor(Math.min(...ys))), y1 = Math.min(res - 1, Math.ceil(Math.max(...ys)));
+    for (let y = y0; y <= y1; y++) {
+        const yc = y + 0.5, xs = [];
+        for (let i = 0; i < P.length; i++) {
+            const [ax, ay] = P[i], [bx, by] = P[(i + 1) % P.length];
+            if ((ay <= yc) !== (by <= yc)) xs.push(ax + (yc - ay) / (by - ay) * (bx - ax));
+        }
+        xs.sort((a, b) => a - b);
+        for (let k = 0; k + 1 < xs.length; k += 2) {
+            for (let x = Math.max(0, Math.ceil(xs[k] - 0.5)); x + 0.5 < xs[k + 1] && x < res; x++) visit(x, y);
+        }
+    }
+}
+
+// A field polygon's world points on a res² grid of a mapSize map.
+function polygonOnGrid(pts, mapSize, res) {
+    const scale = res / mapSize;
+    return pts.map(([wx, wz]) => [(wx + mapSize / 2) * scale, (wz + mapSize / 2) * scale]);
+}
+
+// Field id = the farmland most of the polygon sits on (FS25 numbers fields
+// after their farmland); the node name ("field168") as a fallback.
+function fieldIdFromVotes(farmVotes, name) {
+    const best = Object.entries(farmVotes).sort((a, b) => b[1] - a[1])[0];
+    return best ? best[0] : ((String(name || '').match(/(\d+)$/) || [])[1] || '').replace(/^0+/, '');
+}
+
+// The game's field outlines with their field ids: [{ id, pts }] (a field can
+// have several polygons).
+function fieldPolygonsWithIds(i3d, farmlands, mapSize) {
+    const res = farmlands.w;
+    return readFieldPolygons(i3d).map(f => {
+        const votes = {};
+        scanPolygon(polygonOnGrid(f.pts, mapSize, res), res, (x, y) => {
+            const fid = farmlands.data[y * res + x];
+            if (fid) votes[fid] = (votes[fid] || 0) + 1;
+        });
+        return { id: fieldIdFromVotes(votes, f.name), pts: f.pts };
+    }).filter(f => f.id);
+}
+
+// Farmland ids the farm owns, from the save's farmland.xml.
+function readOwnedFarmlands(saveDir, farmId = '1') {
+    const owned = [];
+    try {
+        const fl = fs.readFileSync(path.join(saveDir, 'farmland.xml'), 'utf-8');
+        for (const m of fl.matchAll(/<farmland\s+id="(\d+)"\s+farmId="(\d+)"/g)) if (m[2] === String(farmId)) owned.push(m[1]);
+    } catch { /* no farmland.xml yet */ }
+    return owned;
+}
+
 // PrecisionFarming.xml <pHMap><valueTransformations>: optimal pH per soil type
 // (soil map 0..3 = loamySand, sandyLoam, loam, siltyClay) and its pH state.
 const PH_OPTIMAL = [6.0, 6.5, 6.75, 7.0];
@@ -236,14 +291,15 @@ const PH_OPTIMAL_STATE = PH_OPTIMAL.map(v => Math.round((v - 4.375) / 0.125));
 const LIME_L_PER_STATE = 730;
 
 // --- The save's map -------------------------------------------------------------
-// Open for reading: { ok, mod (close it), modName, i3d, mapSize, mapRel(ref) }
-// or { ok:false, reason, modName }. mapRel turns a file the i3d names into a
-// path inside the source: "$data/…" from the game's folder, anything else next
-// to the i3d.
+// Open for reading: { ok, mod (close it), modName, src, cfg, i3d, mapSize,
+// mapRel(ref) } or { ok:false, reason, modName }. mapRel turns a file the i3d
+// names into a path inside the source: "$data/…" from the game's folder,
+// anything else next to the i3d. src = { modsDir, modName, path }: where the
+// map is read from (openMod(src.modsDir, src.modName) opens it again).
 function openSaveMap(careerSavegamePath, career) {
     const mapId = (career.match(/<mapId>([^<]+)<\/mapId>/) || [])[1];
     if (!mapId) return { ok: false, reason: 'nomapid' };
-    let mod = null, modName, cfgRel;
+    let mod = null, modName, cfgRel, src = null;
     if (mapId.indexOf('.') < 0) {
         // Base game map: "MapUS" -> data/maps/mapUS/mapUS.xml (folder name, any case).
         modName = mapId;
@@ -252,7 +308,8 @@ function openSaveMap(careerSavegamePath, career) {
         let folder = null;
         try { folder = fs.readdirSync(path.join(install, 'data', 'maps')).find(f => f.toLowerCase() === mapId.toLowerCase()); } catch { /* none */ }
         if (!folder) return { ok: false, reason: 'nomap', modName };
-        mod = openMod(path.dirname(install), path.basename(install));
+        src = { modsDir: path.dirname(install), modName: path.basename(install), path: install };
+        mod = openMod(src.modsDir, src.modName);
         cfgRel = `data/maps/${folder}/${folder}.xml`;
     } else {
         modName = mapId.split('.')[0];
@@ -260,6 +317,8 @@ function openSaveMap(careerSavegamePath, career) {
         const modsDir = locateMod(careerSavegamePath, modName);
         mod = modsDir ? openMod(modsDir, modName) : null;
         if (!mod) return { ok: false, reason: 'nomod', modName };
+        const dir = path.join(modsDir, modName);
+        src = { modsDir, modName, path: fs.existsSync(dir) ? dir : dir + '.zip' };
         const modDesc = (mod.read('modDesc.xml') || '').toString('utf-8');
         cfgRel = (modDesc.match(/<map\b[^>]*configFilename="([^"]+)"/) || [])[1];
     }
@@ -271,7 +330,7 @@ function openSaveMap(careerSavegamePath, career) {
     if (!i3dBuf) { mod.close(); return { ok: false, reason: 'nomap', modName }; }
     const i3dDir = path.posix.dirname(i3dRel);
     return {
-        ok: true, mod, modName,
+        ok: true, mod, modName, src, cfg,
         i3d: i3dBuf.toString('utf-8'),
         mapSize: parseFloat((cfg.match(/<map\b[^>]*\swidth="([\d.]+)"/) || [])[1]) || 2048,
         mapRel: r => (String(r).startsWith('$') ? ref(r) : path.posix.join(i3dDir, ref(r)))
@@ -324,53 +383,36 @@ function readFieldSoilFromSave(careerSavegamePath) {
 
         // Rasterise each polygon on the farmland grid (finest of the two
         // layers), sampling soil at each pixel centre.
-        const res = farmlands.w, scale = res / mapSize, soilStep = soil.w / res;
+        const res = farmlands.w, soilStep = soil.w / res;
         const pxArea = (mapSize / res) * (mapSize / res);
         const out = {};
         fields.forEach(f => {
-            const P = f.pts.map(([wx, wz]) => [(wx + mapSize / 2) * scale, (wz + mapSize / 2) * scale]);
-            const ys = P.map(p => p[1]);
-            const y0 = Math.max(0, Math.floor(Math.min(...ys))), y1 = Math.min(res - 1, Math.ceil(Math.max(...ys)));
             const counts = [0, 0, 0, 0], farmVotes = {};
             let n = 0;
             // pH: sum of states and lime states short of each pixel's soil optimum.
             let phN = 0, phSum = 0, limeStates = 0, nN = 0, nSum = 0;
-            for (let y = y0; y <= y1; y++) {
-                const yc = y + 0.5, xs = [];
-                for (let i = 0; i < P.length; i++) {
-                    const [ax, ay] = P[i], [bx, by] = P[(i + 1) % P.length];
-                    if ((ay <= yc) !== (by <= yc)) xs.push(ax + (yc - ay) / (by - ay) * (bx - ax));
-                }
-                xs.sort((a, b) => a - b);
-                const soilRow = Math.floor(y * soilStep) * soil.w;
-                for (let k = 0; k + 1 < xs.length; k += 2) {
-                    for (let x = Math.max(0, Math.ceil(xs[k] - 0.5)); x + 0.5 < xs[k + 1] && x < res; x++) {
-                        n++;
-                        const si = soilRow + Math.floor(x * soilStep);
-                        const soilType = soil.data[si] & 3;
-                        counts[soilType]++;
-                        if (phMap) {
-                            const ph = phMap.data[si] & 31;
-                            if (ph) {
-                                phN++;
-                                phSum += ph;
-                                limeStates += Math.max(0, PH_OPTIMAL_STATE[soilType] - ph);
-                            }
-                        }
-                        if (nMap) {
-                            const nv = nMap.data[si] & 63;
-                            if (nv) { nN++; nSum += nv - 1; }
-                        }
-                        const fid = farmlands.data[y * res + x];
-                        if (fid) farmVotes[fid] = (farmVotes[fid] || 0) + 1;
+            scanPolygon(polygonOnGrid(f.pts, mapSize, res), res, (x, y) => {
+                n++;
+                const si = Math.floor(y * soilStep) * soil.w + Math.floor(x * soilStep);
+                const soilType = soil.data[si] & 3;
+                counts[soilType]++;
+                if (phMap) {
+                    const ph = phMap.data[si] & 31;
+                    if (ph) {
+                        phN++;
+                        phSum += ph;
+                        limeStates += Math.max(0, PH_OPTIMAL_STATE[soilType] - ph);
                     }
                 }
-            }
+                if (nMap) {
+                    const nv = nMap.data[si] & 63;
+                    if (nv) { nN++; nSum += nv - 1; }
+                }
+                const fid = farmlands.data[y * res + x];
+                if (fid) farmVotes[fid] = (farmVotes[fid] || 0) + 1;
+            });
             if (!n) return;
-            // Field id = the farmland the polygon sits on (FS25 numbers fields
-            // after their farmland); the node name ("field168") as a fallback.
-            const best = Object.entries(farmVotes).sort((a, b) => b[1] - a[1])[0];
-            const id = best ? best[0] : ((f.name.match(/(\d+)$/) || [])[1] || '').replace(/^0+/, '');
+            const id = fieldIdFromVotes(farmVotes, f.name);
             if (!id) return;
             const prev = out[id];
             const pf = { phN, phSum, limeStates, nN, nSum, px: n, pxHa: pxArea / 10000 };
@@ -428,12 +470,7 @@ function readFarmlandAreas(careerSavegamePath, farmId = '1') {
         const areas = {};
         Object.keys(counts).forEach(id => { areas[id] = counts[id] * pxHa; });
 
-        const owned = [];
-        try {
-            const fl = fs.readFileSync(path.join(saveDir, 'farmland.xml'), 'utf-8');
-            for (const m of fl.matchAll(/<farmland\s+id="(\d+)"\s+farmId="(\d+)"/g)) if (m[2] === String(farmId)) owned.push(m[1]);
-        } catch { /* no farmland.xml yet */ }
-        return { ok: true, mapId, modName, areas, owned };
+        return { ok: true, mapId, modName, areas, owned: readOwnedFarmlands(saveDir, farmId) };
     } catch (e) {
         console.error('readFarmlandAreas failed', e);
         return { ok: false, reason: 'parse', error: String(e && e.message || e) };
@@ -471,4 +508,7 @@ function readFieldGroundFromSave(careerSavegamePath, fieldIds) {
     }
 }
 
-module.exports = { readFieldSoilFromSave, readFarmlandAreas, readFieldGroundFromSave, openMod, findModsDir, LIME_L_PER_STATE };
+module.exports = {
+    readFieldSoilFromSave, readFarmlandAreas, readFieldGroundFromSave, openMod, findModsDir, LIME_L_PER_STATE,
+    PH_OPTIMAL, openSaveMap, infoLayerFile, readLayer, decodeGrle, scanPolygon, polygonOnGrid, fieldPolygonsWithIds, readOwnedFarmlands
+};

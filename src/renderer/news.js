@@ -9,10 +9,12 @@
 // farmerplanner.pl/news/ through a local cache, colours and sizes only from
 // closed lists. Polls send one vote per install to news/vote.php.
 //
-// Publishing a post: see CLAUDE.md (website repo, public/news.json).
+// Publishing a post: see docs/dev/news.md (website repo, public/news.json).
 
 const NEWS_URL = 'https://farmerplanner.pl/news.json';
 const NEWS_BASE = 'https://farmerplanner.pl/news/';
+// The link in the start screen's bottom-left corner.
+const INSTAGRAM_URL = 'https://www.instagram.com/farmer_planner/';
 const NEWS_VOTE_URL = NEWS_BASE + 'vote.php';
 const NEWS_FORMAT = 1;
 const NEWS_TIMEOUT_MS = 4000;
@@ -544,6 +546,9 @@ async function showNewsAtStart(loading) {
         closeModal(document.getElementById('app-settings-modal'));
         showNewsDevSample();
     });
+
+    const insta = document.getElementById('instagram-btn');
+    if (insta) insta.addEventListener('click', () => require('electron').shell.openExternal(INSTAGRAM_URL));
 
     const toggle = document.getElementById('news-start-toggle');
     if (toggle) toggle.addEventListener('change', () => setSetting('newsAtStart', toggle.checked ? '1' : '0'));

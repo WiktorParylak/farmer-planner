@@ -259,6 +259,31 @@ body {
   position: relative;
 }
 
+/* Bottom-left corner of the start screen: the app's Instagram. */
+.start-social-link {
+  position: absolute;
+  left: 28px;
+  bottom: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px 6px 8px;
+  border: var(--btn-border) solid transparent;
+  border-radius: var(--radius-pill);
+  background-color: transparent;
+  color: var(--color-surface-alt);
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  letter-spacing: 0.08em;
+  cursor: pointer;
+  opacity: 0.75;
+  transition: opacity var(--motion) var(--ease-out), border-color var(--motion) var(--ease-out), background-color var(--motion) var(--ease-out);
+  z-index: 5;
+}
+.start-social-link i { font-size: 22px; }
+.start-social-link:hover { opacity: 1; border-color: var(--color-surface-alt); }
+.start-social-link:focus-visible { opacity: 1; outline: 2px solid var(--color-accent); outline-offset: 2px; }
+
 /* Top-right corner of the "My Farms" card. */
 .app-settings-btn {
   position: absolute;
@@ -1410,6 +1435,8 @@ body {
   flex-direction: row;
   align-items: center;
   gap: 14px;
+  flex-shrink: 0;
+  margin-left: 14px;
 }
 
 .balance,
@@ -1423,6 +1450,7 @@ body {
   border-radius: var(--radius-pill);
   padding: 8px 18px;
   border: 1px solid var(--color-border);
+  white-space: nowrap;
 }
 
 .balance-label,
@@ -2740,6 +2768,7 @@ th.is-sortable[aria-sort="descending"]::after {
 .sidebar-item--notes .sidebar-item-icon { background-color: var(--color-sky); }
 .sidebar-item--rotation .sidebar-item-icon { background-color: var(--color-accent-dark); }
 .sidebar-item--cropgenerator .sidebar-item-icon { background-color: var(--color-primary); }
+.sidebar-item--map .sidebar-item-icon { background-color: var(--color-sky); }
 
 /* Notes pinned to the current month: count badge on the Notes item. */
 .sidebar-item.has-month-notes {
@@ -3995,6 +4024,158 @@ th.is-sortable[aria-sort="descending"]::after {
   color: var(--color-ink-soft);
 }
 
+/* --- Plan table: four columns, each cell a main line and a small caption --- */
+#fields-table:not(.is-edit-cards) tbody td {
+  padding: 10px 14px;
+  vertical-align: top;
+}
+
+#fields-table:not(.is-edit-cards) thead th {
+  padding: 12px 14px;
+}
+
+/* Field and Soil take only what they need; Crop and Now share the rest. */
+#fields-table .fields-th-field,
+#fields-table .fields-th-soil {
+  width: 1%;
+  white-space: nowrap;
+}
+
+#fields-table .fields-th-crop {
+  width: 40%;
+}
+
+#fields-table .cell-main {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: var(--fs-lg);
+  font-weight: 600;
+}
+
+#fields-table .cell-sub {
+  display: block;
+  margin-top: 3px;
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  line-height: 1.35;
+  color: var(--color-ink-soft);
+}
+
+/* The field's area under its number, the plot and split notes smaller below. */
+#fields-table .field-area {
+  margin-top: 6px;
+  font-weight: 600;
+  color: var(--color-ink);
+}
+
+.fields-yield {
+  font-weight: 600;
+  color: var(--color-primary-dark);
+  cursor: help;
+}
+
+/* pH (or the lime level) under the treatment chips; rust when lime is due. */
+#fields-table .fields-ph {
+  margin-top: 5px;
+  font-variant-numeric: tabular-nums;
+  cursor: help;
+}
+
+/* Nitrogen under it: in the soil / the crop's target. */
+#fields-table .fields-n {
+  font-variant-numeric: tabular-nums;
+  cursor: help;
+}
+
+#fields-table .fields-ph.is-warn {
+  color: var(--color-rust);
+  font-weight: 700;
+}
+
+/* Now → next: the state on top, the next job and the plan badge in a row below. */
+.plan-next-cell .state-pills.now-next {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.plan-next-cell .now-next > button,
+.plan-next-cell .now-next .badge {
+  width: auto;
+}
+
+/* Jobs of the field's list done so far, one segment each. */
+.work-progress {
+  display: inline-flex;
+  gap: 2px;
+  margin-left: 6px;
+  vertical-align: middle;
+}
+
+.work-progress-seg {
+  width: 7px;
+  height: 4px;
+  border-radius: var(--radius-pill);
+  background-color: var(--color-border-strong);
+}
+
+.work-progress-seg.is-done {
+  background-color: var(--color-primary);
+}
+
+/* Header: one or two sort buttons per column ("Field · ha"). */
+.th-sort {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  color: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.th-sort:hover {
+  color: var(--color-primary-dark);
+}
+
+.th-sort:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+  border-radius: var(--radius-small);
+}
+
+.th-sort--sub {
+  font-weight: 600;
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.th-sort-sep {
+  margin: 0 6px;
+  color: var(--color-ink-faint);
+}
+
+.th-sort[data-sort-dir="ascending"],
+.th-sort[data-sort-dir="descending"] {
+  color: var(--color-ink);
+}
+
+.th-sort[data-sort-dir="ascending"]::after,
+.th-sort[data-sort-dir="descending"]::after {
+  margin-left: 4px;
+  font-size: 0.85em;
+}
+
+.th-sort[data-sort-dir="ascending"]::after { content: "\25B2"; }
+.th-sort[data-sort-dir="descending"]::after { content: "\25BC"; }
+
 /* Search box between the season title and its buttons. */
 .fields-search {
   display: flex;
@@ -4349,6 +4530,29 @@ tr.field-lease-row {
 
 tr.field-split-row.field-lease-row {
   box-shadow: inset 3px 0 0 var(--color-sky), inset 6px 0 0 var(--color-accent);
+}
+
+/* Meadows (green) and crops ready to harvest (amber): a tint over the zebra
+   stripes, and a stripe of their own unless the split or lease one is there. */
+#fields-body tr.field-meadow-row {
+  background-color: color-mix(in srgb, var(--color-primary) 11%, transparent);
+}
+
+#fields-body tr.field-harvest-row {
+  background-color: color-mix(in srgb, var(--color-accent) 12%, transparent);
+}
+
+#fields-body tr.field-meadow-row:not(.field-split-row):not(.field-lease-row) {
+  box-shadow: inset 4px 0 0 var(--color-primary);
+}
+
+#fields-body tr.field-harvest-row:not(.field-split-row):not(.field-lease-row) {
+  box-shadow: inset 4px 0 0 var(--color-accent);
+}
+
+#fields-body tr.field-meadow-row:hover,
+#fields-body tr.field-harvest-row:hover {
+  background-color: var(--color-primary-soft);
 }
 
 .field-edit-tr.field-lease-row .field-card {
@@ -5373,7 +5577,7 @@ select:focus-visible,
   }
 
   #fields-table:not(.is-edit-cards) {
-    min-width: 900px;
+    min-width: 760px;
   }
 
   .main-table-header-btns button,
@@ -5676,6 +5880,11 @@ select:focus-visible,
   border-bottom: none;
   font-weight: 700;
   color: var(--color-ink);
+}
+
+.data-table .supply-stock-row td {
+  border-bottom: none;
+  color: var(--color-ink-soft);
 }
 
 .data-table .supply-total-row td:first-child {
@@ -6795,6 +7004,17 @@ select:focus-visible,
 
 .feed-base-chip i { font-size: 0.85em; }
 
+/* "in game" on a mixer recipe the game has switched on. */
+.feed-base-chip-tag {
+  padding: 0 7px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-pill);
+  background-color: var(--color-surface-soft);
+  color: var(--color-ink-soft);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+}
+
 .feed-base-picks-hint {
   max-width: 70ch;
   margin: 6px 0 0;
@@ -6976,7 +7196,8 @@ select:focus-visible,
   display: flex;
   flex-direction: column;
   flex: 1 1 160px;
-  padding: 10px 14px;
+  gap: 2px;
+  padding: 8px 14px;
   border-radius: var(--radius-medium);
   background-color: var(--color-surface-alt);
 }
@@ -6990,7 +7211,15 @@ select:focus-visible,
   font-family: var(--font-display);
   font-weight: 700;
   font-size: var(--fs-3xl);
+  line-height: 1.1;
   color: var(--color-ink);
+}
+
+/* What the month's figure is based on (mods, days per month). */
+.feed-need-note {
+  font-size: var(--fs-xs);
+  line-height: 1.35;
+  color: var(--color-ink-faint);
 }
 
 .feed-ration-row {
@@ -7087,16 +7316,83 @@ select:focus-visible,
   letter-spacing: 0.02em;
 }
 
-.feed-ing-barn,
-.feed-ing-have {
-  font-size: var(--fs-sm);
-  color: var(--color-ink-soft);
-}
-
+/* "Enough / Missing" on the left, the litres over or short on the right. */
 .feed-ing-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 10px;
+  margin-top: 4px;
   font-size: var(--fs-xl);
   font-weight: 700;
   color: var(--color-primary);
+}
+
+.feed-ing-amount {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.feed-ing-amount-sub {
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  opacity: 0.85;
+}
+
+/* Need and stock as a label / value list, figures right-aligned. */
+.feed-ing-facts {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 12px;
+  margin: 4px 0 0;
+  padding-top: 8px;
+  border-top: 1px solid var(--color-border);
+  font-size: var(--fs-sm);
+}
+
+.feed-ing-facts dt {
+  color: var(--color-ink-soft);
+}
+
+.feed-ing-facts dd {
+  margin: 0;
+  text-align: right;
+  font-weight: 600;
+  color: var(--color-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The sum's last line: what's left over or missing, under a rule. */
+.feed-ing-facts .feed-ing-result {
+  padding-top: 6px;
+  border-top: 1px solid var(--color-border);
+  font-size: var(--fs-base);
+  font-weight: 700;
+  color: var(--color-primary);
+}
+
+.feed-ing-tile--short .feed-ing-facts .feed-ing-result {
+  color: var(--color-rust);
+}
+
+.feed-ing-tile--buy .feed-ing-facts .feed-ing-result {
+  color: var(--color-accent-dark);
+}
+
+.feed-ing-unit {
+  font-weight: 400;
+  color: var(--color-ink-soft);
+}
+
+.feed-ing-fact-sub {
+  display: block;
+  font-size: var(--fs-xs);
+  font-weight: 400;
+  color: var(--color-ink-faint);
 }
 
 .feed-ing-tile--short .feed-ing-status {
@@ -7105,12 +7401,6 @@ select:focus-visible,
 
 .feed-ing-tile--buy .feed-ing-status {
   color: var(--color-accent-dark);
-}
-
-.feed-ing-extra {
-  font-size: var(--fs-sm);
-  font-weight: 600;
-  opacity: 0.8;
 }
 
 .feed-ing-bar {
@@ -7831,16 +8121,11 @@ select:focus-visible,
   color: var(--color-primary);
 }
 
-/* Farm-wide figures on an ingredient tile (stock is shared by every barn). */
-.feed-ing-barn--all {
-  margin-top: -2px;
-}
-
+/* The status and bar of an ingredient eaten in several barns are farm-wide. */
 .feed-ing-scope {
+  margin: -2px 0 0;
   font-size: var(--fs-xs);
-  font-weight: 600;
-  opacity: 0.8;
-  white-space: nowrap;
+  color: var(--color-ink-faint);
 }
 
 .feed-mixer-name-wrap {
@@ -9394,16 +9679,6 @@ button.tillage-switch-option {
   box-shadow: inset 0 0 0 1px var(--color-border);
 }
 
-.badge--job .work-count {
-  margin-left: 4px;
-}
-
-.work-count {
-  font-family: var(--font-mono);
-  font-weight: 600;
-  opacity: 0.75;
-}
-
 .work-modal .modal-content.work-content {
   max-width: 520px;
   align-items: stretch;
@@ -9680,24 +9955,232 @@ button.field-open.has-callout .field-number-chip {
   button.field-open .field-number-chip { animation: none; }
 }
 
+/* The field window: nearly the whole window — the field's map on the left
+   (2/3 of its height, the legend and the field's numbers under it), the tiles
+   on the right with the chips that jump between their groups. */
+/* Below the titlebar (38 px and its 3 px stripe), which sits over the dialogs. */
+.modal.field-modal {
+  padding-top: 41px;
+  box-sizing: border-box;
+}
+
 .field-modal .modal-content.field-modal-content {
-  max-width: 620px;
-  max-height: 90vh;
-  overflow-y: auto;
+  width: calc(100vw - 48px);
+  max-width: none;
+  height: calc(100vh - 41px - 40px);
+  max-height: none;
+  padding: 18px 22px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
   align-items: stretch;
   justify-content: flex-start;
   text-align: left;
   gap: 12px;
+  container-type: inline-size;
+}
+
+.field-modal-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex: 0 0 auto;
+}
+
+.field-modal-head-text {
+  min-width: 0;
 }
 
 .field-modal-content h3 {
-  text-align: center;
+  text-align: left;
+  margin: 0;
+  overflow-wrap: anywhere;
 }
 
-.field-modal-body {
+.field-modal-head .modal-intro {
+  margin: 4px 0 0;
+  text-align: left;
+}
+
+.field-modal-close {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.field-modal-layout {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(380px, 2fr);
+  gap: 16px;
+}
+
+.field-modal-map {
+  min-height: 0;
+  overflow-y: auto;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-medium);
+  background-color: var(--color-surface);
+}
+
+.field-modal-map .fields-map-stage {
+  flex: 0 0 66%;
+  min-height: 240px;
+}
+
+.fields-map-values-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 8px;
+}
+
+.fields-map-value {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: var(--radius-small);
+  background-color: var(--color-surface-alt);
+  min-width: 0;
+}
+
+.fields-map-value[title] {
+  cursor: help;
+}
+
+.fields-map-value-label {
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-ink-soft);
+}
+
+.fields-map-value-num {
+  font-family: var(--font-mono);
+  font-weight: 600;
+  font-size: var(--fs-md);
+  color: var(--color-ink);
+  overflow-wrap: anywhere;
+}
+
+.field-modal-side {
+  min-height: 0;
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+
+.field-view-jump {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.field-view-jump .field-view-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.field-view-jump .field-view-tab:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.field-view-tab-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: var(--radius-pill);
+  background-color: var(--color-primary);
+  color: var(--color-surface);
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+}
+
+.field-view-tab-badge.is-warn {
+  background-color: var(--color-rust);
+}
+
+.field-modal-body {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.field-view-group {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.field-view-group:last-child {
+  padding-bottom: 12px;
+}
+
+/* Under the field window's map: what to do with the field on the map. */
+.fields-map-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+/* Each group's heading over its tiles, larger than the tiles' own titles. */
+.field-view-group-title.hub-panel-subtitle {
+  margin: 0;
+  padding: 0;
+  border-top: 0;
+  font-family: var(--font-display);
+  font-size: var(--fs-3xl);
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  color: var(--color-ink);
+}
+
+.field-view-group + .field-view-group {
+  padding-top: 18px;
+  border-top: 1px solid var(--color-border);
+}
+
+.field-view-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 10px;
+  align-items: start;
+}
+
+.field-view-tiles > .field-view-identity {
+  grid-column: 1 / -1;
+}
+
+/* A narrow window: the map on top, the tiles under it. */
+@container (max-width: 1000px) {
+  .field-modal-layout {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 42%) minmax(0, 1fr);
+  }
+  .field-modal-map .fields-map-stage {
+    flex: 1 0 200px;
+  }
+  .field-view-tiles {
+    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  }
 }
 
 .field-view-section p {
@@ -9762,14 +10245,6 @@ button.field-open.has-callout .field-number-chip {
 
 .field-view-lease-row .settings-field {
   flex: 1 1 120px;
-}
-
-.field-view-tabs {
-  justify-content: flex-start;
-}
-
-.field-view-pane:not([hidden]) {
-  display: contents;
 }
 
 .field-view-crop-grid {
@@ -11475,7 +11950,11 @@ button.field-open.has-callout .field-number-chip {
 .app-dialog-content.is-wide { max-width: 560px; }
 .app-dialog-html { width: 100%; max-height: 52vh; overflow-y: auto; text-align: left; font-size: var(--fs-sm); }
 .app-dialog-html p { white-space: normal; margin: 0 0 8px; }
-.feed-ing-status .gen-link-btn { display: block; margin: 4px 0 0; font-size: var(--fs-sm); }
+.feed-ing-tile .feed-to-generator,
+.feed-ing-tile .feed-to-fields { align-self: flex-start; margin: auto 0 0; padding-top: 4px; font-size: var(--fs-sm); }
+.feed-ing-tile .feed-to-fields + .feed-to-generator { margin-top: 0; }
+.feed-young-toggle { margin-top: 12px; }
+.feed-young-hint { margin: 4px 0 0; max-width: 72ch; font-size: var(--fs-sm); color: var(--color-ink-soft); text-align: left; }
 
 /* Yield loss from the field's state (link mod, supplies.js fieldYieldState). */
 .yield-loss.is-loss { color: var(--color-rust); font-weight: 700; }
@@ -11684,7 +12163,8 @@ button.field-open.has-callout .field-number-chip {
 
 /* Switching the fields view (switchFieldsView in fields-timeline.js) */
 .is-fields-switching #fields-table-wrap,
-.is-fields-switching #fields-timeline {
+.is-fields-switching #fields-timeline,
+.is-fields-switching #fields-map {
   view-transition-name: fields-view;
 }
 
@@ -11724,6 +12204,298 @@ button.field-open.has-callout .field-number-chip {
 
 .fields-timeline[hidden] {
   display: none;
+}
+
+/* The plan on the game map (field-map.js) */
+.fields-map {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  overflow: hidden;
+}
+
+.fields-map[hidden] {
+  display: none;
+}
+
+.fields-map-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+
+.fields-map-layers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.fields-map-layer {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--color-ink-soft);
+  font-family: var(--font-body);
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.fields-map-layer:hover {
+  color: var(--color-ink);
+  border-color: var(--color-primary);
+}
+
+.fields-map-layer[aria-pressed="true"] {
+  border-color: var(--color-primary);
+  background-color: var(--color-primary);
+  color: var(--color-surface-soft);
+}
+
+/* A Precision Farming layer this save has no data for: still opens, to say why. */
+.fields-map-layer.is-off:not([aria-pressed="true"]) {
+  border-style: dashed;
+  opacity: 0.7;
+}
+
+.fields-map-layer:focus-visible,
+.fields-map-zoom button:focus-visible,
+.fields-map-canvas:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+.fields-map-making {
+  color: var(--color-ink-soft);
+  font-size: var(--fs-sm);
+}
+
+.fields-map-stage {
+  position: relative;
+  flex: 1;
+  min-height: 380px;
+  border-radius: var(--radius-small);
+  background-color: var(--color-surface-alt);
+  overflow: hidden;
+}
+
+.fields-map-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+  touch-action: none;
+}
+
+.fields-map-canvas.is-clickable {
+  cursor: pointer;
+}
+
+.fields-map-canvas.is-dragging {
+  cursor: grabbing;
+}
+
+.fields-map-zoom {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 3px;
+  border-radius: var(--radius-small);
+  background-color: var(--color-surface-soft);
+  box-shadow: var(--shadow-hover);
+}
+
+.fields-map-zoom[hidden] {
+  display: none;
+}
+
+.fields-map-zoom button {
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--color-ink);
+  font-size: var(--fs-base);
+  cursor: pointer;
+}
+
+.fields-map-zoom button:hover {
+  background-color: var(--color-primary-soft);
+}
+
+.fields-map-status {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  color: var(--color-ink-soft);
+  font-size: var(--fs-md);
+  text-align: center;
+  text-wrap: balance;
+}
+
+.fields-map-status[hidden] {
+  display: none;
+}
+
+.fields-map-tip {
+  position: absolute;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-width: 280px;
+  padding: 7px 11px;
+  border-radius: var(--radius-small);
+  background-color: var(--color-ink);
+  color: var(--color-surface);
+  box-shadow: var(--shadow-card);
+  font-size: var(--fs-sm);
+  line-height: 1.4;
+  pointer-events: none;
+}
+
+.fields-map-tip[hidden] {
+  display: none;
+}
+
+.fields-map-tip .fill-icon {
+  width: 16px;
+  height: 16px;
+  margin-right: 4px;
+  vertical-align: -3px;
+}
+
+.fields-map-tip-faint {
+  opacity: 0.75;
+  font-size: var(--fs-xs);
+}
+
+.fields-map-crop {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  padding: 10px 12px;
+  border: 1px solid var(--color-accent);
+  border-radius: var(--radius-small);
+  background-color: var(--color-surface-alt);
+}
+
+.fields-map-crop[hidden] {
+  display: none;
+}
+
+.fields-map-crop-text {
+  flex: 1 1 280px;
+  min-width: 0;
+}
+
+.fields-map-crop-hint {
+  margin: 0;
+  color: var(--color-ink);
+  font-size: var(--fs-sm);
+}
+
+.fields-map-crop-sides {
+  margin: 4px 0 0;
+  color: var(--color-ink-soft);
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.fields-map-crop-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.fields-map-zoom button[aria-pressed="true"] {
+  background-color: var(--color-primary-soft);
+  color: var(--color-primary);
+}
+
+.fields-map-legend {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: var(--fs-sm);
+  color: var(--color-ink-soft);
+}
+
+.fields-map-legend[hidden],
+.fields-map-legend:empty {
+  display: none;
+}
+
+.fields-map-keys,
+.fields-map-notes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+}
+
+.fields-map-key,
+.fields-map-source {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.fields-map-key .fill-icon {
+  width: 18px;
+  height: 18px;
+}
+
+.fields-map-swatch {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 1px var(--color-border-strong);
+}
+
+.fields-map-swatch.is-faded {
+  background: var(--color-primary);
+  opacity: 0.4;
+}
+
+.fields-map-scale {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: 420px;
+}
+
+.fields-map-bar-gradient {
+  height: 12px;
+  border-radius: var(--radius-pill);
+  box-shadow: inset 0 0 0 1px var(--color-border);
+}
+
+.fields-map-scale-ends {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.fields-map-note {
+  margin: 0;
 }
 
 .timeline-scroll {
@@ -14036,6 +14808,23 @@ button.mm-badge {
   line-height: 1.5;
   color: var(--color-ink);
 }
+/* Christmas Eve: a short letter, read left to right, signed under it. */
+.advent-door-card.is-letter .advent-door-body {
+  width: 100%;
+  max-width: 56ch;
+  margin: 0 auto;
+  text-align: left;
+}
+.advent-door-card.is-letter .advent-door-body + .advent-door-body { margin-top: 6px; }
+.advent-door-card.is-letter .advent-door-sign {
+  width: 100%;
+  max-width: 56ch;
+  margin: 10px auto 0;
+  text-align: left;
+  font-size: var(--fs-md);
+  font-style: italic;
+  color: var(--color-ink-soft);
+}
 .advent-door-actions {
   display: flex;
   justify-content: space-between;
@@ -14406,7 +15195,16 @@ button.mm-badge {
   text-transform: uppercase;
   white-space: nowrap;
   cursor: pointer;
+  /* Long room status (room, online, whose save) gives way before the balance,
+     month and year do, and before the header wraps (zero basis): it shortens
+     with an ellipsis, the full text is in the tip. */
+  flex: 1 1 0;
+  max-width: max-content;
+  min-width: 9em;
+  overflow: hidden;
 }
+.mp-badge > i { flex-shrink: 0; }
+.mp-badge-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .live-link-badge[hidden] + .mp-badge { margin-left: 16px; }
 .mp-badge[hidden] { display: none; }
 .mp-badge.is-warn {

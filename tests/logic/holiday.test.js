@@ -132,6 +132,13 @@ test('advent: a door opens on its day, the opened ones are remembered per year',
         assert.ok(document.querySelector('#advent-grid .advent-door[data-day="7"]').classList.contains('is-open'));
         assert.deepStrictEqual(adventOpenedDays(2027), [], 'another year starts closed');
 
+        holidaySetPreview(true, new Date(2026, 11, 24, 12).toISOString());
+        adventRenderDoor(24);
+        assert.strictEqual(document.querySelectorAll('.advent-door-card.is-letter .advent-door-body').length, 3, 'the Christmas letter, a paragraph each');
+        assert.strictEqual(document.querySelector('.advent-door-sign').textContent, t('advent24Sign'));
+        for (const lang of ['en', 'pl', 'de']) assert.ok(TRANSLATIONS[lang].advent24Sign, lang + ' signature');
+        document.querySelector('[data-advent="back"]').click();
+
         holidaySetPreview(true, new Date(2026, 11, 27, 12).toISOString());
         assert.strictEqual(btn.hidden, true, 'gone after Christmas');
     } finally {

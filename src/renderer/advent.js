@@ -23,7 +23,7 @@ const ADVENT_DAYS = [
     { day: 21, icon: 'fa-up-right-and-down-left-from-center', show: 'mapscale' },
     { day: 22, icon: 'fa-recycle', show: 'supplies-fert', tip: true },
     { day: 23, icon: 'fa-floppy-disk', show: 'backup' },
-    { day: 24, icon: 'fa-tree', show: null }
+    { day: 24, icon: 'fa-tree', show: null, letter: true }
 ];
 // Where the doors sit: shuffled, like on a real calendar. 24 is the big one.
 const ADVENT_ORDER = [12, 6, 19, 9, 23, 15, 7, 21, 10, 17, 24, 13, 8, 20, 16, 11, 22, 14, 18];
@@ -154,11 +154,12 @@ function adventRenderDoor(day) {
     const canShow = adventCanShow(d.show);
     grid.hidden = true;
     doorView.hidden = false;
-    doorView.innerHTML = `<div class="advent-door-card${day === 24 ? ' is-eve' : ''}">
+    doorView.innerHTML = `<div class="advent-door-card${day === 24 ? ' is-eve' : ''}${d.letter ? ' is-letter' : ''}">
             <span class="advent-door-icon"><i class="fa-solid ${d.icon}" aria-hidden="true"></i></span>
             <span class="advent-door-date">${escapeHtml(adventDateText(day, year))}${d.tip ? ' · ' + escapeHtml(t('adventTipFs25')) : ''}</span>
             <h4 class="advent-door-title">${escapeHtml(t('advent' + day + 'Title'))}</h4>
-            <p class="advent-door-body">${escapeHtml(t('advent' + day + 'Body'))}</p>
+            ${t('advent' + day + 'Body').split('\n\n').map(p => `<p class="advent-door-body">${escapeHtml(p)}</p>`).join('')}
+            ${d.letter ? `<p class="advent-door-sign">${escapeHtml(t('advent' + day + 'Sign'))}</p>` : ''}
         </div>
         <div class="advent-door-actions">
             <button type="button" class="replay-tutorial-btn" data-advent="back"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i> ${escapeHtml(t('adventBack'))}</button>

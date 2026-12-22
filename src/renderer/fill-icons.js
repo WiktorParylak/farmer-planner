@@ -31,9 +31,12 @@ const FILL_ICON_SPECIES = ['cow', 'pig', 'sheep', 'goat', 'horse', 'chicken', 'b
 let fillIconIndex = null;
 // The open farm's map icons ({ normalised fill type: file URL }), set in loadFarmConfigs.
 let MAP_FILL_ICONS = {};
+// Its fill types that use one of the game's icons ({ normalised fill type: bundled icon }).
+let MAP_BASE_ICONS = {};
 
 function setMapFillIcons(res) {
     MAP_FILL_ICONS = {};
+    MAP_BASE_ICONS = (res && res.base) || {};
     const toUrl = require('url').pathToFileURL;
     Object.entries((res && res.icons) || {}).forEach(([k, p]) => { MAP_FILL_ICONS[k] = toUrl(p).href; });
 }
@@ -61,6 +64,10 @@ function fillIconKey(name) {
     const key = String(name).toLowerCase().replace(/[\s_-]+/g, '');
     const hit = FILL_ICON_ALIASES[key] || key;
     if (fillIconIndex.has(hit)) return hit;
+    if (fillIconIndex.has(MAP_BASE_ICONS[key])) return MAP_BASE_ICONS[key];
+    // A map's winter or spring kind of a game crop (WINTERWHEAT, BARLEY_WINTER).
+    const plain = key.replace(/^(winter|spring)|(winter|spring)$/, '');
+    if (plain !== key && fillIconIndex.has(plain)) return plain;
     const species = String(name).toLowerCase().split(/[\s_-]+/)[0];
     return FILL_ICON_SPECIES.includes(species) && fillIconIndex.has(species) ? species : null;
 }
