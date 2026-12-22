@@ -528,6 +528,11 @@ function renderFieldModal() {
             <h4 class="hub-panel-subtitle field-view-group-title" id="field-view-group-${id}">${t(label)}</h4>
             <div class="field-view-tiles">${tabs[id]}</div>
         </section>`).join('');
+    // A tile titled like its group (Work) doesn't say it twice.
+    body.querySelectorAll('.field-view-group').forEach(g => {
+        const name = g.querySelector('.field-view-group-title').textContent.trim().toLowerCase();
+        g.querySelectorAll('.field-view-tiles > * > h4:first-child').forEach(h => { if (h.textContent.trim().toLowerCase() === name) h.hidden = true; });
+    });
     fieldViewMarkGroup(fieldViewGroupInView() || fieldViewTab);
     if (typeof renderFieldWindowMap === 'function') renderFieldWindowMap(farm, field);
 }

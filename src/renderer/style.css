@@ -10111,15 +10111,16 @@ button.field-open.has-callout .field-number-chip {
   padding-bottom: 12px;
 }
 
-/* The chips name the groups; the title stays for screen readers. */
-.field-view-group-title {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
+/* Each group's heading over its tiles, larger than the tiles' own titles. */
+.field-view-group-title.hub-panel-subtitle {
   margin: 0;
+  padding: 0;
+  border-top: 0;
+  font-family: var(--font-display);
+  font-size: var(--fs-3xl);
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  color: var(--color-ink);
 }
 
 .field-view-group + .field-view-group {

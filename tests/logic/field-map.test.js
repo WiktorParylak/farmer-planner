@@ -330,7 +330,7 @@ test('field map: the picture can be lined up with the fields, kept per map, and 
     }
 });
 
-test('field map: the field window shows its field in the middle, and another field opens in its place', async () => {
+test('field map: the field window shows its field in the middle, locked on it', async () => {
     await freshFarm();
     const farm = getCurrentFarm();
     const idx = farm.fields.findIndex(f => String(f.number) === '1');
@@ -346,17 +346,21 @@ test('field map: the field window shows its field in the middle, and another fie
         assert.ok(box.querySelectorAll('.fields-map-layer').length === 7, 'the same layers');
         assert.ok(box.querySelector('[data-zoom="align"]').hidden, 'lining up the picture stays in the Map view');
         assert.ok(box.querySelector('.fields-map-values .fields-map-value'), 'the field\'s numbers under the map');
-        // Field 2 on this map: clicked, the window shows it.
+        // Field 2 on this map: no tooltip, a click leaves the window on field 1.
         const canvas = box.querySelector('.fields-map-canvas'), r = canvas.getBoundingClientRect();
         const [px, py] = fieldMapInScene(scene, () => fieldMapToScreen(fmap.data.info['2'].x, fmap.data.info['2'].z));
         assert.ok(px > 0 && px < r.width && py > 0 && py < r.height, 'field 2 is in view');
+        assert.strictEqual(fieldMapInScene(scene, () => fieldMapHitAt(px, py)), null, 'field 2 does not answer the mouse');
         const ev = type => new PointerEvent(type, { bubbles: true, clientX: r.left + px, clientY: r.top + py, button: 0, pointerId: 11 });
         canvas.dispatchEvent(ev('pointerdown'));
         canvas.dispatchEvent(ev('pointerup'));
-        assert.strictEqual(String(farm.fields[fieldModalIdx].number), '2');
-        await waitFor(() => scene.focus && scene.focus[0] === '2' && scene.view, 'field 2 in the middle');
-        const b2 = fmap.data.info['2'];
-        assert.ok(Math.abs(scene.view.cx - (b2.x0 + b2.x1) / 2) < 1, 'centred on field 2');
+        assert.strictEqual(String(farm.fields[fieldModalIdx].number), '1');
+        // No zooming out past the field's view, no moving off the field.
+        const fitZoom = scene.view.zoom;
+        fieldMapInScene(scene, () => { fieldMapZoomAt(r.width / 2, r.height / 2, 0.2); });
+        assert.strictEqual(scene.view.zoom, fitZoom, 'zoomed out no further');
+        fieldMapInScene(scene, () => { fmap.view.cx += 5000; fmap.view.cz -= 5000; fieldMapClampView(); });
+        assert.deepStrictEqual([scene.view.cx, scene.view.cz], [b.x1, b.z0], 'the middle stays on the field');
     } finally {
         document.getElementById('field-modal-close').click();
     }

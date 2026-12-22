@@ -417,6 +417,8 @@ function fieldMapFitFocus() {
     const scale = Math.min(cw / (2 * hw), ch / (2 * hz)) / 1.8;
     const zoom = scale / (Math.min(cw, ch) / fieldMapFrame().span);
     fmap.view = { cx, cz, zoom: Math.max(1, Math.min(FIELD_MAP_MAX_ZOOM, zoom)) };
+    // The view stays on the field: no zooming out past this, the middle within the field.
+    fmapScene.focusLock = { x0, z0, x1, z1, minZoom: fmap.view.zoom };
     fieldMapClampView();
 }
 
@@ -809,7 +811,7 @@ function fieldMapTipHtml(hit) {
             if (layer !== 'yield' && st.sampled < 0.999) html += `<span class="fields-map-tip-faint">${escapeHtml(t('fieldMapSampledShare').replace('{p}', Math.round(st.sampled * 100)))}</span>`;
         }
     }
-    if (entries.length && !fmap.isPast) html += `<span class="fields-map-tip-faint">${escapeHtml(t('fieldMapClickToOpen'))}</span>`;
+    if (entries.length && !fmap.isPast && !fmapScene.focus) html += `<span class="fields-map-tip-faint">${escapeHtml(t('fieldMapClickToOpen'))}</span>`;
     return html;
 }
 
@@ -923,7 +925,7 @@ function renderFieldWindowMap(farm, field) {
             fieldMapWire(box, scene);
         }
         const ids = gameFieldIds(field);
-        if (ids.join(',') !== scene.focusKey) { scene.focusKey = ids.join(','); scene.view = null; scene.hover = null; }
+        if (ids.join(',') !== scene.focusKey) { scene.focusKey = ids.join(','); scene.view = null; scene.hover = null; scene.focusLock = null; }
         scene.focus = ids.length ? ids : null;
         fmap.farm = farm;
         fmap.fields = farm.fields || [];
@@ -964,13 +966,21 @@ function fieldMapHitAt(px, py) {
     const { side, data } = d.idGrid;
     const id = data[Math.floor(v * side) * side + Math.floor(u * side)];
     if (!id) return null;
+    // The field window is about its own field: the ones around it don't answer the mouse.
+    if (fmapScene.focus && !fmapScene.focus.includes(String(id))) return null;
     return { id: String(id), cell: w => Math.floor(v * w) * w + Math.floor(u * w) };
+}
+
+// The field window's lock on its field (from fieldMapFitFocus); none while aligning the picture.
+function fieldMapFocusLock() {
+    return fmapScene.focus && !fmap.picEdit ? fmapScene.focusLock || null : null;
 }
 
 function fieldMapZoomAt(px, py, factor) {
     if (!fmap.view) return;
     const [wx, wz] = fieldMapToWorld(px, py);
-    fmap.view.zoom = Math.max(FIELD_MAP_MIN_ZOOM, Math.min(FIELD_MAP_MAX_ZOOM, fmap.view.zoom * factor));
+    const lock = fieldMapFocusLock();
+    fmap.view.zoom = Math.max(lock ? lock.minZoom : FIELD_MAP_MIN_ZOOM, Math.min(FIELD_MAP_MAX_ZOOM, fmap.view.zoom * factor));
     const { w, h } = fieldMapSize(), s = fieldMapScale();
     fmap.view.cx = wx - (px - w / 2) / s;
     fmap.view.cz = wz - (py - h / 2) / s;
@@ -981,6 +991,13 @@ function fieldMapZoomAt(px, py, factor) {
 // Keeps the view on the map: its edge doesn't move in past the screen's,
 // and a map smaller than the screen sits in the middle.
 function fieldMapClampView() {
+    const lock = fieldMapFocusLock();
+    if (lock) {
+        fmap.view.zoom = Math.max(lock.minZoom, fmap.view.zoom);
+        fmap.view.cx = Math.max(lock.x0, Math.min(lock.x1, fmap.view.cx));
+        fmap.view.cz = Math.max(lock.z0, Math.min(lock.z1, fmap.view.cz));
+        return;
+    }
     const fr = fieldMapFrame(), { w, h } = fieldMapSize(), s = fieldMapScale();
     const fit = (c, lo, hi, half) => (hi - lo <= 2 * half ? (lo + hi) / 2 : Math.max(lo + half, Math.min(hi - half, c)));
     fmap.view.cx = fit(fmap.view.cx, fr.x0, fr.x1, (w || 800) / s / 2);
@@ -1047,7 +1064,7 @@ function fieldMapWire(box, scene) {
         const hit = fieldMapHitAt(px, py);
         const changed = (hit && hit.id) !== (fmap.hover && fmap.hover.id);
         fmap.hover = hit;
-        canvas.classList.toggle('is-clickable', !!(hit && fmap.plan[hit.id] && !fmap.isPast));
+        canvas.classList.toggle('is-clickable', !!(hit && fmap.plan[hit.id] && !fmap.isPast && !fmapScene.focus));
         fieldMapShowTip(hit, px, py);
         if (changed) fieldMapDraw();
     });
