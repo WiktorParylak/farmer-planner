@@ -116,6 +116,15 @@ const VIEWS = {
     'news-badge': `FT.fakeNews(); setSetting('newsSeen', '[]'); renderNewsBadge(); exitBtn.click()`,
     'news': `FT.fakeNews(); setSetting('newsSeen', '[]'); exitBtn.click(); setTimeout(() => document.getElementById('news-btn').click(), 100)`,
     'news-poll': `FT.fakeNews(); setSetting('newsVotes', JSON.stringify({ 'test-next': ['a'] })); exitBtn.click(); setTimeout(() => showNewsWindow([newsPosts()[1]]), 100)`,
+    // The tramline editor's Select tool, a set with an area selected and something copied (no save needed).
+    'tramlines-editor-select': `exitBtn.click(); setTimeout(() => {
+        dashboardView.style.display = 'none'; document.getElementById('tramlines-view').hidden = false;
+        tl.saves = [{ dir: 'x', name: 'savegame1', title: 'Test map' }]; tl.saveDir = 'x'; tl.tab = 'editor';
+        tl.entries = [{ name: 'Field 7', mapSize: 4096, x: 100, y: 100, w: 4, h: 4 }];
+        tl.editor = { name: 'Field 7', entry: tl.entries[0], x: 96, y: 96, w: 8, h: 8, rgba: new Uint8ClampedArray(256), undo: [], mode: 'select', dirty: true, canvas: null, sel: { x0: 1, y0: 1, x1: 5, y1: 5 } };
+        tlClip = { w: 4, h: 4, rgba: new Uint8ClampedArray(64), mapSize: 4096 };
+        tlRenderSide();
+    }, 100)`,
     'mod-manager': `FT.fakeMods(); mm.tab = 'mods'; exitBtn.click(); setTimeout(() => document.getElementById('modmanager-btn').click(), 100)`,
     'mod-manager-compare': `FT.fakeMods(); FT.fakeSave(); mm.tab = 'compare'; exitBtn.click(); setTimeout(() => document.getElementById('modmanager-btn').click(), 100)`,
     'holiday-start': `holidaySetPreview(true, holidayDevDate('12-15')); exitBtn.click()`,
@@ -215,7 +224,7 @@ module.exports = async function ({ win, js, wait, consoleErrors, repo }) {
                 // Looking at a screen must not change the farm. A screen shown from
                 // the start screen (app settings) has no farm open: nothing to compare.
                 const fieldsAfter = await js('getCurrentFarm() && JSON.stringify(getCurrentFarm().fields)');
-                if (fieldsAfter && fieldsAfter !== fieldsBefore && name !== 'start-screen' && !name.startsWith('holiday-start') && !name.startsWith('holiday-advent') && name !== 'holiday-fireworks' && !name.startsWith('mod-manager') && !name.startsWith('news') && !name.startsWith('afc-editor')) issues.push('opening it changed the fields');
+                if (fieldsAfter && fieldsAfter !== fieldsBefore && name !== 'start-screen' && !name.startsWith('holiday-start') && !name.startsWith('holiday-advent') && name !== 'holiday-fireworks' && !name.startsWith('mod-manager') && !name.startsWith('tramlines') && !name.startsWith('news') && !name.startsWith('afc-editor')) issues.push('opening it changed the fields');
                 consoleErrors.filter(e => !/ResizeObserver loop/.test(e)).forEach(e => issues.push('console error: ' + e));
                 // The first capture after a change can return the frame before it.
                 // Two painted frames first (capped, a hidden page paints none).

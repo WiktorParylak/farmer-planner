@@ -145,6 +145,10 @@ window.FT = (() => {
 
     async function backToPlan() {
         if (!document.getElementById('modmanager-view').hidden) mmClose();
+        if (!document.getElementById('tramlines-view').hidden) {
+            tl.editor = null; tl.saves = []; tl.saveDir = ''; tl.entries = []; tl.tab = 'paste'; tlClip = null;
+            await tlClose();
+        }
         if (!document.getElementById('afced-view').hidden) {
             afcEd.edits = {};
             await afcEdClose();
