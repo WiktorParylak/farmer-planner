@@ -34,6 +34,7 @@ const tl = {
     pasteSel: new Set(),
     overlays: {},            // entry name -> canvas
     editor: null,            // { name, x, y, w, h, rgba, undo: [], mode }
+    returnTo: null,          // 'planner' | 'dashboard': where Back goes
     busy: false
 };
 
@@ -192,15 +193,43 @@ function tlEntryCanvas(entry) {
 // ---------- view ----------
 function tlOpen() {
     const view = document.getElementById('tramlines-view');
-    if (!view) return;
+    if (!view) return null;
+    // Opened over a farm (the field window's Paste tramlines) or the start screen: Back returns there.
+    tl.returnTo = plannerView && plannerView.style.display !== 'none' && currentFarmId != null ? 'planner' : 'dashboard';
     tl.saves = tlListSaves();
+    // A save outside the game folder of the tool's settings (the farm's own) still opens.
+    const want = tl.saveDir;
+    if (want && !tl.saves.some(s => s.dir === want) && fs.existsSync(path.join(want, 'densityMap_fruits.gdm'))) tl.saves.push({ dir: want, name: path.basename(want), num: 0, title: tlMapTitle(want) });
     if (!tl.saves.some(s => s.dir === tl.saveDir)) tl.saveDir = tl.saves.length ? tl.saves[0].dir : '';
     tlRefreshLibrary();
     if (dashboardView) dashboardView.style.display = 'none';
+    if (plannerView) plannerView.style.display = 'none';
     view.hidden = false;
     tlRenderSide();
     tlResizeCanvas();
-    tlEnsureLoaded();
+    return tlEnsureLoaded();
+}
+
+// From the field window: the Paste tab on the farm's save, zoomed to the field
+// (box: its world rectangle, mapSize: the map's world size), the library's
+// tramlines lying on it ticked.
+async function tlOpenForField(saveDir, box, mapSize) {
+    if (!fs.existsSync(path.join(saveDir, 'densityMap_fruits.gdm'))) {
+        await showNotice(t('tlTitle'), t('tlFieldNoSave'), true);
+        return false;
+    }
+    if (tl.saveDir !== saveDir) { tl.editor = null; tl.pasteSel.clear(); tl.loaded = null; }
+    tl.saveDir = saveDir;
+    tl.tab = 'paste';
+    await tlOpen();
+    if (!tl.loaded || !box || !mapSize) return true;
+    const k = tl.loaded.dim / mapSize, half = mapSize / 2;
+    const r = [(box.x0 + half) * k, (box.z0 + half) * k, (box.x1 + half) * k, (box.z1 + half) * k];
+    tl.entries.filter(e => e.mapSize === tl.loaded.dim && e.x < r[2] && e.x + e.w > r[0] && e.y < r[3] && e.y + e.h > r[1]).forEach(e => tl.pasteSel.add(e.name));
+    tlRenderSide();
+    tlZoomTo(r);
+    tlDraw();
+    return true;
 }
 
 // Unsaved editor changes: ask before throwing them away.
@@ -214,7 +243,10 @@ async function tlClose() {
     tl.editor = null;
     const view = document.getElementById('tramlines-view');
     if (view) view.hidden = true;
-    if (dashboardView) dashboardView.style.display = 'flex';
+    // Back to the screen it was opened from — never the start screen over an open farm.
+    if (tl.returnTo === 'planner' && currentFarmId != null && plannerView) plannerView.style.display = 'flex';
+    else if (dashboardView) dashboardView.style.display = 'flex';
+    tl.returnTo = null;
     tlStopWorker();
     tl.image = null;
     tl.mode = null; tl.groundFields = null;
@@ -1082,7 +1114,7 @@ function tlEditorKey(e) {
     const c = tlCanvas();
     if (!view || !side || !c) return;
     const openBtn = document.getElementById('tramlines-btn');
-    if (openBtn) openBtn.addEventListener('click', tlOpen);
+    if (openBtn) openBtn.addEventListener('click', () => tlOpen());
     document.getElementById('tl-back').addEventListener('click', tlClose);
     view.querySelectorAll('.tl-tab').forEach(b => b.addEventListener('click', () => {
         tl.tab = b.dataset.tltab;

@@ -1661,6 +1661,8 @@ const UI = {
     rotNewSeasonSkip: "Ohne Fruchtfolge",
     rotNewSeasonDone: "Aus der Fruchtfolge: {list}",
     tlTitle: "Fahrgassen",
+    fieldTlPaste: "Fahrgassen einfügen",
+    tlFieldNoSave: "Dieser Hof hat keinen Spielstand mit Fruchtkarte (densityMap_fruits.gdm), in den Fahrgassen eingefügt werden könnten. Verknüpfe den Hof zuerst mit seinem Spielstand.",
     tlBack: "Zurück",
     msTitle: "Karte skalieren",
     msHint: "Verdoppelt die Auflösung der Kartenebenen. Jedes Pixel einer Density Map oder eines Info Layers wird zu 2 × 2, die Höhenkarte bekommt neue Punkte dazwischen. Größe und Objekte der Karte bleiben gleich. Die App rührt deinen Mods-Ordner nicht an: Sie kopiert die Originale in einen Sicherungsordner und legt die skalierten Dateien in einen eigenen Ordner, fertig zum Kopieren in den Mod.",

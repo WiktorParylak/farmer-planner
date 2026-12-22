@@ -831,7 +831,8 @@ function fieldMapStageHtml(scene) {
             <div class="fields-map-tip" hidden></div>
         </div>
         <div class="fields-map-crop" hidden></div>
-        <div class="fields-map-legend"></div>${scene && scene.id === 'field' ? '<div class="fields-map-values"></div>' : ''}`;
+        <div class="fields-map-legend"></div>${scene && scene.id === 'field' ? `<div class="fields-map-values"></div>
+        <div class="fields-map-actions"><button type="button" class="settings-btn field-tl-paste"><i class="fa-solid fa-road" aria-hidden="true"></i> <span>${escapeHtml(t('fieldTlPaste'))}</span></button></div>` : ''}`;
 }
 
 // The field window, under the map: the field's averages from the save's layers
@@ -905,6 +906,9 @@ function fieldMapRefresh() {
     alignBtn.hidden = !fmap.img || fmapScene.id !== 'plan';
     const values = box.querySelector('.fields-map-values');
     if (values) values.innerHTML = fieldMapValuesHtml();
+    // Built once with the stage: its text follows the language.
+    const tlPaste = box.querySelector('.field-tl-paste span');
+    if (tlPaste) tlPaste.textContent = t('fieldTlPaste');
     if (fmapScene.id === 'plan') fieldMapAlignBar();
     box.querySelector('.fields-map-legend').hidden = !!fmap.picEdit;
     fieldMapDraw();
@@ -1016,6 +1020,19 @@ function fieldMapShowTip(hit, px, py) {
     tip.style.top = `${py + 14 + th > h ? Math.max(6, py - th - 10) : py + 14}px`;
 }
 
+// The field window's Paste tramlines: the tool on the farm's save, on this field.
+function fieldMapPasteTramlines() {
+    const farm = fmap.farm, d = fmap.data, ids = fmapScene.focus || [];
+    if (!farm || !farm.saveGamePath) { showNotice(t('tlTitle'), t('tlFieldNoSave'), true); return; }
+    let box = null;
+    ids.map(id => d && d.ok && d.info[id]).filter(Boolean).forEach(b => {
+        box = box ? { x0: Math.min(box.x0, b.x0), z0: Math.min(box.z0, b.z0), x1: Math.max(box.x1, b.x1), z1: Math.max(box.z1, b.z1) } : { x0: b.x0, z0: b.z0, x1: b.x1, z1: b.z1 };
+    });
+    const close = document.getElementById('field-modal-close');
+    if (close) close.click();
+    tlOpenForField(path.dirname(farm.saveGamePath), box, d && d.ok ? d.mapSize : 0);
+}
+
 // In the field window, another field of the plan opens in its place.
 function fieldMapOpen(id) {
     const entries = fmap.plan[id];
@@ -1103,6 +1120,7 @@ function fieldMapWire(box, scene) {
         e.preventDefault();
     });
     on(box, 'click', e => {
+        if (e.target.closest('.field-tl-paste')) { fieldMapPasteTramlines(); return; }
         const chip = e.target.closest('.fields-map-layer');
         if (chip) {
             if (chip.dataset.layer === fieldMapLayer()) return;

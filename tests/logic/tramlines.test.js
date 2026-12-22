@@ -171,3 +171,36 @@ test('tramlines: the editor moves, copies and pastes a selected area', async () 
         tl.editor = keep.editor; tlClip = keep.clip; showNotice = keep.notice;
     }
 });
+
+// The field window's Paste tramlines: the Paste tab on the farm's save, zoomed to the field.
+test('tramlines: Paste tramlines from the field window ticks the sets lying on the field', async () => {
+    const tmp = fs.mkdtempSync(path.join(require('os').tmpdir(), 'fp-tlfield-'));
+    const keep = { open: tlOpen, zoom: tlZoomTo, notice: showNotice, saveDir: tl.saveDir, loaded: tl.loaded, entries: tl.entries, tab: tl.tab, sel: new Set(tl.pasteSel) };
+    const notices = [], zooms = [];
+    try {
+        showNotice = async (title, body) => { notices.push(body); };
+        assert.strictEqual(await tlOpenForField(path.join(tmp, 'none'), null, 0), false);
+        assert.deepStrictEqual(notices, [t('tlFieldNoSave')], 'no save with a crop map: says so');
+
+        fs.writeFileSync(path.join(tmp, 'densityMap_fruits.gdm'), '');
+        tlOpen = async () => {
+            tl.loaded = { saveDir: tl.saveDir, dim: 4096 };
+            tl.entries = [
+                { name: 'on the field', mapSize: 4096, x: 2100, y: 2100, w: 50, h: 50 },
+                { name: 'elsewhere', mapSize: 4096, x: 100, y: 100, w: 50, h: 50 },
+                { name: 'other map', mapSize: 8192, x: 2100, y: 2100, w: 50, h: 50 }
+            ];
+        };
+        tlZoomTo = r => { zooms.push(r); };
+        // World 2048 m across, the field at 50..100 m east and south of the middle: pixels 2148..2248.
+        assert.strictEqual(await tlOpenForField(tmp, { x0: 50, z0: 50, x1: 100, z1: 100 }, 2048), true);
+        assert.strictEqual(tl.tab, 'paste');
+        assert.strictEqual(tl.saveDir, tmp);
+        assert.deepStrictEqual([...tl.pasteSel], ['on the field']);
+        assert.deepStrictEqual(zooms, [[2148, 2148, 2248, 2248]]);
+    } finally {
+        tlOpen = keep.open; tlZoomTo = keep.zoom; showNotice = keep.notice;
+        tl.saveDir = keep.saveDir; tl.loaded = keep.loaded; tl.entries = keep.entries; tl.tab = keep.tab; tl.pasteSel = keep.sel;
+        fs.rmSync(tmp, { recursive: true, force: true });
+    }
+});

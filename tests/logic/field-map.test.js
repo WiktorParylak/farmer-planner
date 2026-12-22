@@ -346,6 +346,7 @@ test('field map: the field window shows its field in the middle, locked on it', 
         assert.ok(box.querySelectorAll('.fields-map-layer').length === 7, 'the same layers');
         assert.ok(box.querySelector('[data-zoom="align"]').hidden, 'lining up the picture stays in the Map view');
         assert.ok(box.querySelector('.fields-map-values .fields-map-value'), 'the field\'s numbers under the map');
+        assert.ok(box.querySelector('.fields-map-actions .field-tl-paste'), 'Paste tramlines under the map');
         // Field 2 on this map: no tooltip, a click leaves the window on field 1.
         const canvas = box.querySelector('.fields-map-canvas'), r = canvas.getBoundingClientRect();
         const [px, py] = fieldMapInScene(scene, () => fieldMapToScreen(fmap.data.info['2'].x, fmap.data.info['2'].z));

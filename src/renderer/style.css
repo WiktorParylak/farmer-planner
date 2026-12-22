@@ -10111,6 +10111,14 @@ button.field-open.has-callout .field-number-chip {
   padding-bottom: 12px;
 }
 
+/* Under the field window's map: what to do with the field on the map. */
+.fields-map-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
 /* Each group's heading over its tiles, larger than the tiles' own titles. */
 .field-view-group-title.hub-panel-subtitle {
   margin: 0;
