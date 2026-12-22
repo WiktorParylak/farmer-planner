@@ -28,14 +28,42 @@ function suppliesOrganic() {
     return SUPPLY_ORGANIC_TYPES.includes(v) ? v : 'manure';
 }
 
+// Litres of a fill type in the farm's silos, sheds and pallets (big bags too) at
+// the last save, 0 when unknown. What's already in the machines isn't in it.
+function suppliesStock(farm, fillType) {
+    const e = farm && farm.storage && farm.storage.totals && farm.storage.totals[fillType];
+    return e ? STORAGE_SOURCES.reduce((s, k) => s + (e[k] || 0), 0) : 0;
+}
+
+function suppliesToBuy(need, stock) {
+    const left = need - stock;
+    return left >= 1 ? left : 0;
+}
+
+// A table's closing rows: the total needed and, with some of it in storage,
+// the stock and what's left to buy. The cost is always that of the last figure.
+function suppliesTotalRowsHtml(farm, input, need, span, fmtL, needRow) {
+    const stock = need > 0 ? suppliesStock(farm, input) : 0;
+    const buy = suppliesToBuy(need, stock);
+    const cost = marketCostHtml(farm, input, buy);
+    const first = needRow || (extra => `<tr class="supply-total-row"><td colspan="${span}">${t('suppliesTotal')}</td><td>${fmtL(need)}${extra}</td></tr>`);
+    if (!(stock > 0)) return first(cost);
+    return `${first('')}
+        <tr class="supply-stock-row"><td colspan="${span}">${t('suppliesInStorage')}</td><td>${fmtL(stock)}</td></tr>
+        <tr class="supply-total-row"><td colspan="${span}">${t('suppliesToBuy')}</td><td>${buy > 0 ? fmtL(buy) + cost : t('suppliesCardNothing')}</td></tr>`;
+}
+
 // What to buy, one card per product: seed, each crop planted with its own
-// harvest (potatoes, sugarcane), mineral fertilizer and lime. priceOf(fillType)
-// gives the price per 1000 l or null. cost is null when there's something to
-// buy but no price for it.
-function suppliesSummary(seed, fert, lime, priceOf) {
-    const card = (key, input, litres, fields) => {
+// harvest (potatoes, sugarcane), mineral fertilizer and lime. need = what the
+// fields take, litres = what's left to buy after the storage. priceOf(fillType)
+// gives the price per 1000 l or null, stockOf(fillType) the litres in storage.
+// cost is null when there's something to buy but no price for it.
+function suppliesSummary(seed, fert, lime, priceOf, stockOf = () => 0) {
+    const card = (key, input, need, fields) => {
+        const stock = stockOf(input);
+        const litres = suppliesToBuy(need, stock);
         const price = litres > 0 ? priceOf(input) : null;
-        return { key, input, litres, fields, cost: litres > 0 ? (price !== null ? litres * price / 1000 : null) : 0 };
+        return { key, input, need, stock, litres, fields, cost: litres > 0 ? (price !== null ? litres * price / 1000 : null) : 0 };
     };
     const seedTotals = seed.totals || {};
     const fieldsOf = input => new Set(seed.rows.filter(r => r.input === input).map(r => r.number)).size;
@@ -65,7 +93,7 @@ function renderSuppliesPanel(titleEl, bodyEl, modalEl) {
     const fert = buildSuppliesFertRows(farm, rates);
     const lime = buildSuppliesLimeRows(farm, rates);
     const market = getFarmMarket(farm);
-    const summary = suppliesSummary(seed, fert, lime, ft => marketInputPrice(farm, market, ft));
+    const summary = suppliesSummary(seed, fert, lime, ft => marketInputPrice(farm, market, ft), ft => suppliesStock(farm, ft));
 
     const fmtL = n => `${Math.round(n).toLocaleString(FIN_LOCALE())} l`;
     const fmtKg = n => `${Math.round(n).toLocaleString(FIN_LOCALE())} kg`;
@@ -95,12 +123,15 @@ function renderSuppliesPanel(titleEl, bodyEl, modalEl) {
     const cardIcon = c => c.key === 'seed' ? 'SEEDS' : c.key === 'fert' ? 'FERTILIZER' : c.key === 'lime' ? 'LIME' : c.input;
     html += `<div class="supply-cards">${summary.cards.map(c => {
         const empty = !(c.litres > 0);
+        const stockSub = c.need > 0 && c.stock > 0
+            ? `<span class="supply-card-sub">${t('suppliesCardStock').replace('{need}', fmtL(c.need)).replace('{stock}', fmtL(c.stock))}</span>` : '';
         return `<button type="button" class="supply-card${empty ? ' is-empty' : ''}${cardTab(c) === tab ? ' is-current' : ''}" data-supply-tab="${cardTab(c)}" data-supply-card="${escapeHtml(c.key)}">
             <span class="supply-card-label fill-label">${fillIconHtml(cardIcon(c))}${escapeHtml(cardLabel(c))}</span>
             ${empty
-                ? `<span class="supply-card-none">${t('suppliesCardNothing')}</span>`
+                ? `<span class="supply-card-none">${t(c.need > 0 ? 'suppliesCardEnough' : 'suppliesCardNothing')}</span>`
                 : `<span class="supply-card-value">${fmtL(c.litres)}</span>
                    <span class="supply-card-sub">${c.cost !== null ? `≈ ${finMoney(c.cost)} · ` : ''}${t('suppliesCardFields').replace('{n}', c.fields)}</span>`}
+            ${stockSub}
         </button>`;
     }).join('')}</div>`;
 
@@ -138,6 +169,7 @@ function renderSuppliesPanel(titleEl, bodyEl, modalEl) {
         t('suppliesHowMineral').replace('{d}', supplyRate(rates, 'nDensity')),
         t('suppliesSoilHint')
     ];
+    if (farm.storage) how.push(t('suppliesHowStock'));
     if (market) how.push(t('suppliesCostNote'));
     html += `<details class="supply-how"><summary>${t('suppliesHow')}</summary><ul>${how.map(s => `<li>${s}</li>`).join('')}</ul></details>`;
 
@@ -173,8 +205,7 @@ function suppliesSeedTabHtml(farm, seed, fmtL, num) {
                 <td>${num(r.rate)} ${t('suppliesSeedRateUnit')}</td>
                 <td>${fmtL(r.buffered)}</td></tr>`;
         });
-        return h + `</tbody><tfoot><tr class="supply-total-row">
-            <td colspan="4">${t('suppliesTotal')}</td><td>${fmtL(total)}${marketCostHtml(farm, input, total)}</td></tr></tfoot></table>`;
+        return h + `</tbody><tfoot>${suppliesTotalRowsHtml(farm, input, total, 4, fmtL)}</tfoot></table>`;
     };
     const bought = seed.rows.filter(r => r.input === MARKET_INPUT_FILLTYPES.seed);
     const own = seed.rows.filter(r => r.input !== MARKET_INPUT_FILLTYPES.seed);
@@ -222,14 +253,14 @@ function suppliesFertTabHtml(farm, fert, fmtL, fmtKg, num) {
             <td>${orgCell(r.orgRate, r.orgAbs, r.orgVolAbs[org])}</td>
             <td>${fmtL(r.mineralLAbs)}<span class="supply-sub">${fmtKg(r.mineralAbs)} N</span></td></tr>`;
     });
-    html += `</tbody><tfoot><tr class="supply-total-row">
+    const totalRow = cost => `<tr class="supply-total-row">
         <td colspan="3">${t('suppliesTotal')}</td>
         <td>${fmtKg(fert.totals.targetAbs)} N</td>
         <td>${fmtKg(fert.totals.existingAbs)} N</td>
         <td>${fert.totals.orgAbs > 0 ? `${fmtL(fert.totals.orgVolAbs[org])}<span class="supply-sub">${fmtKg(fert.totals.orgAbs)} N</span>` : '–'}</td>
-        <td>${fmtL(fert.totals.mineralLAbs)}<span class="supply-sub">${fmtKg(fert.totals.mineralAbs)} N</span>${marketCostHtml(farm, MARKET_INPUT_FILLTYPES.fertilizer, fert.totals.mineralLAbs)}</td>
-        </tr></tfoot></table>`;
-    return html;
+        <td>${fmtL(fert.totals.mineralLAbs)}<span class="supply-sub">${fmtKg(fert.totals.mineralAbs)} N</span>${cost}</td>
+        </tr>`;
+    return html + `</tbody><tfoot>${suppliesTotalRowsHtml(farm, MARKET_INPUT_FILLTYPES.fertilizer, fert.totals.mineralLAbs, 6, fmtL, totalRow)}</tfoot></table>`;
 }
 
 // Lime tab: fields below their soil's optimum pH. With Precision Farming in
@@ -245,10 +276,10 @@ function suppliesLimeTabHtml(farm, lime, fmtL) {
             <td>${r.fromGame ? `${r.ph.toFixed(2)} → ${r.optimal.toFixed(2)}` : t('suppliesLimeEstimate')}</td>
             <td>${fmtL(r.buffered)}</td></tr>`;
     });
-    return html + `</tbody><tfoot><tr class="supply-total-row"><td colspan="3">${t('suppliesTotal')}</td><td>${fmtL(lime.total)}${marketCostHtml(farm, MARKET_INPUT_FILLTYPES.lime, lime.total)}</td></tr></tfoot></table>`;
+    return html + `</tbody><tfoot>${suppliesTotalRowsHtml(farm, MARKET_INPUT_FILLTYPES.lime, lime.total, 3, fmtL)}</tfoot></table>`;
 }
 
-// Lime to buy this season, per planner field (buffer included).
+// Lime needed this season, per planner field (buffer included).
 function buildSuppliesLimeRows(farm, rates) {
     const buffer = 1 + (parseFloat(rates.bufferPct) || 0) / 100;
     const rows = [];

@@ -89,3 +89,40 @@ test('supplies: the margin prices seed potatoes as potatoes', async () => {
     const rate = fieldSeedRate('Potato', getFieldSoilMix('1', getSupplyRates()), getSupplyRates());
     assert.ok(Math.abs(c.seed - rate * 200 / 1000) < 1e-6, `${c.seed} vs ${rate * 0.2}`);
 });
+
+test('supplies: what lies in storage is taken off what to buy and its cost', () => {
+    const seed = { rows: [{ number: '1', input: 'SEEDS' }], totals: { SEEDS: 1000 } };
+    const fert = { rows: [{ hasPlan: true }], totals: { mineralLAbs: 500 } };
+    const farm = { storage: { totals: { SEEDS: { silo: 100, pallet: 300 }, FERTILIZER: { pallet: 800 } } } };
+    const s = suppliesSummary(seed, fert, { rows: [{}], total: 200 }, () => 1000, ft => suppliesStock(farm, ft));
+    const by = k => s.cards.find(c => c.key === k);
+    assert.deepStrictEqual([by('seed').need, by('seed').stock, by('seed').litres, by('seed').cost], [1000, 400, 600, 600]);
+    assert.deepStrictEqual([by('fert').litres, by('fert').cost], [0, 0], 'more than enough is never negative');
+    assert.strictEqual(by('lime').litres, 200, 'none in storage');
+    assert.strictEqual(s.costTotal, 800);
+    assert.strictEqual(suppliesStock({}, 'SEEDS'), 0, 'no save read yet');
+});
+
+test('supplies: the cards and tables show the stock, the need and what is left to buy', async () => {
+    const farm = await suppliesFarm([field({ number: '1', crop: 'Wheat' })]);
+    const body = document.getElementById('hub-panel-body');
+    const show = pallet => {
+        farm.storage = { places: [], totals: pallet ? { SEEDS: { pallet } } : {} };
+        saveFarmData(farm, { undo: false });
+        setSetting('suppliesTab', 'seed');
+        showPlannerView('plan');
+        showPlannerView('supplies');
+        return { card: body.querySelector('[data-supply-card="seed"]').textContent, foot: [...body.querySelectorAll('tfoot tr')].map(r => r.textContent) };
+    };
+    const need = buildSuppliesSeedRows(farm, getSupplyRates()).totals.SEEDS;
+    const litres = n => Math.round(n).toLocaleString(FIN_LOCALE()) + ' l';
+    const none = show(0);
+    assert.ok(none.card.includes(litres(need)) && none.foot.length === 1);
+    const some = show(50);
+    assert.ok(some.card.includes(litres(need - 50)) && some.card.includes(litres(50)), some.card);
+    assert.strictEqual(some.foot.length, 3);
+    assert.ok(some.foot[2].includes(t('suppliesToBuy')) && some.foot[2].includes(litres(need - 50)));
+    const enough = show(1e6);
+    assert.ok(enough.card.includes(t('suppliesCardEnough')));
+    assert.ok(enough.foot[2].includes(t('suppliesCardNothing')));
+});

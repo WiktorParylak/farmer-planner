@@ -48,7 +48,7 @@
 
 **Narzędzia**
 - Finanse miesiąc po miesiącu i sezon po sezonie, z przychodami i kosztami według kategorii.
-- Zaopatrzenie: ile nasion i nawozu kupić na sezon i ile to kosztuje.
+- Zaopatrzenie: ile nasion, nawozu i wapna kupić na sezon po odjęciu zapasów z magazynu i ile to kosztuje.
 - Plony i ceny: przewidywany zbiór, cena w tym miesiącu, przychód i marża na hektar, krzywa cen w roku i podwyższony popyt; z dzisiejszą wilgotnością pól z moda Moisture System.
 - Notatki przypięte do miesięcy, z tagami i listą do odhaczania.
 - Ścieżki technologiczne: zapisz ścieżki z pól jednego zapisu i wklej je do innego zapisu tej samej mapy.
@@ -128,7 +128,7 @@ Zapis ma tylko host (albo wynajęty serwer), ale nie trzeba przesyłać jego pli
 **Narzędzia (pasek po lewej)**
 - **Finanse** — saldo i kredyt miesiąc po miesiącu i sezon po sezonie; przychody, koszty i zysk operacyjny według kategorii jak na ekranie Finanse w grze, z inwestycjami osobno.
 - **Zwierzęta** — kafelek dla każdego budynku, zdjęcia ras z Twoich modów, stado według rasy i wieku, poziom paszy i na ile dni wystarczy, dzienne zapotrzebowanie, produkcja i reprodukcja (postęp ciąży, miesiące do porodu, zwierzęta niezapłodnione lub za młode). Budynkom można zmieniać nazwy. **Normy rasy** pokazują, ile jedna sztuka albo stado danej rasy zjada i daje na miesiąc w danym wieku.
-- **Zaopatrzenie** — lista zakupów na sezon: nasiona, sadzeniaki albo trzcina, nawóz mineralny i wapno, każde z kosztem po cenie z tego miesiąca, a tabele pole po polu w zakładkach.
+- **Zaopatrzenie** — lista zakupów na sezon: nasiona, sadzeniaki albo trzcina, nawóz mineralny i wapno, po odjęciu tego, co już leży w magazynie, każde z kosztem po cenie z tego miesiąca, a tabele pole po polu w zakładkach.
 - **Typ gleby pól** — gleby pól używane przez plany nawożenia.
 - **Notatki** — przypięte do miesięcy i pól, z tagami i listą zadań, która co rok w grze zaczyna się od nowa.
 - **Plony i ceny** — przewidywany zbiór każdej uprawy, cena w tym miesiącu z krzywej cen zapisu, przychód, środki i marża na hektar; ceny w roku z najlepszym miesiącem sprzedaży i podwyższony popyt w skupach. Z modem Moisture System także dzisiejsza wilgotność pól, jej idealny zakres i jak zmienia plon zbiorów w tym miesiącu; z modem-łącznikiem strata za stan każdego pola.

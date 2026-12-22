@@ -48,7 +48,7 @@
 
 **Tools**
 - Finance month by month and season by season, with income and costs by category.
-- Supplies: how much seed and fertilizer to buy this season, and what it costs.
+- Supplies: how much seed, fertilizer and lime to buy this season after what's in storage, and what it costs.
 - Yields and prices: predicted harvest, this month's price, revenue and margin per hectare, the price curve over the year and great demands; with today's field moisture from Moisture System.
 - Notes pinned to months, with tags and a checklist.
 - Tramlines: save the tramlines of your fields from one save and paste them into another save of the same map.
@@ -129,7 +129,7 @@ Only the host (or a rented server) has the save, so you don't have to send its f
 **Tools (left sidebar)**
 - **Finance** — balance and loan month by month and season by season; income, costs and operating profit by category as on the game's Finances screen, with investments apart.
 - **Animals** — one tile per building, breed pictures taken from your mods, herd by breed and age, feed level and how many days it lasts, daily needs, output, and reproduction (pregnancy progress, months to birth, animals not inseminated or too young). Buildings can be renamed. **Breed norms** show what one animal or a herd of a breed eats and gives per month at a given age.
-- **Supplies** — a shopping list for the season: seed, seed potatoes or sugarcane, mineral fertilizer and lime, each with its cost at this month's price, and the per-field tables in tabs.
+- **Supplies** — a shopping list for the season: seed, seed potatoes or sugarcane, mineral fertilizer and lime, less what's already in your storage, each with its cost at this month's price, and the per-field tables in tabs.
 - **Field soil type** — field soils used by the fertilization plans.
 - **Notes** — pinned to months and fields, with tags and a checklist that starts over every in-game year.
 - **Yields and prices** — predicted harvest per crop, this month's price from the save's price curve, revenue, inputs and margin per hectare; prices over the year with the best month to sell, and great demands at the selling points. With the Moisture System mod, also today's field moisture, its ideal range and how it changes the yield of this month's harvest; with the link mod, the loss from each field's state.

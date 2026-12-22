@@ -5882,6 +5882,11 @@ select:focus-visible,
   color: var(--color-ink);
 }
 
+.data-table .supply-stock-row td {
+  border-bottom: none;
+  color: var(--color-ink-soft);
+}
+
 .data-table .supply-total-row td:first-child {
   font-family: var(--font-body);
   text-transform: uppercase;
