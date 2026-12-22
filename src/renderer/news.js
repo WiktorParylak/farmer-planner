@@ -9,7 +9,7 @@
 // farmerplanner.pl/news/ through a local cache, colours and sizes only from
 // closed lists. Polls send one vote per install to news/vote.php.
 //
-// Publishing a post: see CLAUDE.md (website repo, public/news.json).
+// Publishing a post: see docs/dev/news.md (website repo, public/news.json).
 
 const NEWS_URL = 'https://farmerplanner.pl/news.json';
 const NEWS_BASE = 'https://farmerplanner.pl/news/';
