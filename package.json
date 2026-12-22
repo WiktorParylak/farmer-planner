@@ -52,8 +52,7 @@
       "!*.zip",
       "!*.tmp",
       "!Assets/*.{ai,vectorcraft,tmp}",
-      "!Assets/~*",
-      "!AUDIT_REPORT.md"
+      "!Assets/~*"
     ]
   },
   "devDependencies": {
