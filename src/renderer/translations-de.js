@@ -67,6 +67,7 @@ const UI = {
     whatsNewOk: "Verstanden",
     newsTitle: "Neuigkeiten",
     newsBtn: "Neuigkeiten",
+    instagramLink: "Farmer Planner auf Instagram",
     newsNext: "Weiter",
     newsPrev: "Zurück",
     newsClose: "Schließen",
