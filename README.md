@@ -37,6 +37,7 @@
 - A crop generator that plans the fields for what the farm needs over a year — feed and straw for the animals, inputs for productions and biogas — within the rotation and an area limit you set.
 - A season is a sowing year, July to June: it files what came off the fields and the money, and what still grows stays on.
 - A *What to do today* panel under the plan: this month's sowing, harvest, weeds, rolling, work steps, low feed, rain from the game's forecast and notes.
+- The plan on the game's own map: fields coloured by crop, next crop or ownership, or by Precision Farming's pH, nitrogen, soil and yield.
 - A summary of hectares per crop.
 
 **Synced with your game**
@@ -103,7 +104,8 @@ Only the host (or a rented server) has the save, so you don't have to send its f
 **Season plan**
 - Timeline view of the plan: one row per field from July to June, with sowing to harvest, catch crops and cuts, up to four seasons ahead from the crop rotation.
 - Field table: field number (several fields can be combined into one row, e.g. `69-70-71`), hectares, crop, sowing month, the next job in the colour of the field's state (to plant / plant now / overdue / planted; click it when the job is done, right-click to step back), plowed or no-till, lime and nitrogen chips. Click a column header to sort.
-- Field view (click the field number): crop, catch crop, rotation, soils with *Load from the game*, pH and lime, notes, the nitrogen plan (requirement, nitrogen in the soil and from manure, what mineral fertilizer still has to cover) and the work list to tick off.
+- Map view: the season's plan on the map the game's PDA shows, read from the map mod or the base game (DLC maps can't be read). Hover a field for its numbers, click it to open it.
+- Field view on the whole screen (click the field number), with the field on the game's map: crop, catch crop, rotation, soils with *Load from the game*, pH and lime, notes, the nitrogen plan (requirement, nitrogen in the soil and from manure, what mineral fertilizer still has to cover) and the work list to tick off.
 - Work done in the game ticks itself off: with the save connected, cultivating, ploughing, mulching, sowing, fertilizing, liming and rolling tick the matching steps. With ploughing required in the game, a field whose plough counter ran out gets *Plough* marked *required by the game*.
 - With the Farmer Planner Link mod: fields with stones get *Collect stones* with the share still covered, and the field view shows the expected yield with what the game takes off for fertilizer, ploughing, lime, mulching and rolling.
 - Your own field names (*Behind the barn*), kept across seasons, and a search box (**Ctrl+F**) that filters the fields by number, name or crop — handy on big farms.
