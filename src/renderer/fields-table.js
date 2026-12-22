@@ -869,10 +869,13 @@ function fieldDeepTilledNoWeeds(field, active = modEnabled('deepTillage')) {
 // idx: the field's index in farm.fields (for its soil mix, see getLimeStatus).
 function suggestedWork(field, idx, farm) {
     const steps = [];
-    // Green cover and forage are mown and baled, a crop grown for itself is harvested.
-    const catchSteps = isCatchOnlyCrop(field.catchCrop) || isCutCrop(field.catchCrop)
-        ? ['sowCatch', 'fertilize', 'mow', 'bale', 'harvestWrap']
-        : ['sowCatch', 'fertilize', 'harvest'];
+    // Green manure is only sown: the next crop's cultivating, ploughing or direct
+    // sowing turns it in. Green cover and forage are mown and baled, a crop grown
+    // for itself is harvested.
+    const catchSteps = isGreenManureCrop(field.catchCrop) ? ['sowCatch']
+        : isCatchOnlyCrop(field.catchCrop) || isCutCrop(field.catchCrop)
+            ? ['sowCatch', 'fertilize', 'mow', 'bale', 'harvestWrap']
+            : ['sowCatch', 'fertilize', 'harvest'];
     const catchFirst = field.catchCrop && catchCropComesFirst(field);
     if (catchFirst) steps.push(...catchSteps);
     const mainFrom = steps.length;
@@ -978,6 +981,8 @@ function withSowFromState(field, list) {
             return w.done ? w : { ...w, done: true };
         }
         if (w.done) return w;
+        // The ground the save shows is the main crop's seedbed, not the catch crop turned in.
+        if (w.part === 'catch' && GROUND_WORK_STEPS.includes(w.step)) return w;
         const found = det[w.step] === true
             || (w.step === 'weeds' && (field.weeds === 'done' || field.weeds === 'hoed'))
             || (w.step === 'roll' && !!field.rollingDone);
@@ -1089,7 +1094,8 @@ function renderWorkModal() {
     // With a catch crop a new step goes in the part picked for it.
     const options = (part, steps) => steps.map(s => `<option value="${part}:${s}">${escapeHtml(workStepLabel(field, { step: s }))}</option>`).join('');
     const mainSteps = WORK_STEPS.filter(s => s !== 'sowCatch' && (s !== 'roll' || cropNeedsRolling(field.crop)));
-    const catchSteps = ['sowCatch', 'fertilize', 'manure', 'mow', 'bale', 'harvestWrap', 'harvest', 'mulch'];
+    const catchSteps = isGreenManureCrop(field.catchCrop) ? ['sowCatch', 'cultivate', 'plow']
+        : ['sowCatch', 'fertilize', 'manure', 'mow', 'bale', 'harvestWrap', 'harvest', 'mulch'];
     const group = (part, key, steps) => `<optgroup label="${escapeHtml(t(key).replace('{crop}', translateCropName(part ? field.catchCrop : field.crop)))}">${options(part, steps)}</optgroup>`;
     document.getElementById('work-add-select').innerHTML = field.catchCrop
         ? (catchCropComesFirst(field)
@@ -2027,6 +2033,10 @@ const CATCH_ONLY_CROPS = ['Greenrye', 'Oilseedradish', 'Grass'];
 const CATCH_CROPS = [...CATCH_ONLY_CROPS, 'Buckwheat', 'Clover', 'Alfalfa', 'Silagemaize', 'Carrot', 'Beetroot', 'Parsnip', 'Beans', 'Greenbean'];
 function isCatchOnlyCrop(crop) {
     return CATCH_ONLY_CROPS.some(c => cropOrderKey(c) === cropOrderKey(crop || ''));
+}
+// Grown to be worked into the soil as fertilizer: nothing to mow, bale or harvest.
+function isGreenManureCrop(crop) {
+    return cropOrderKey(crop || '') === cropOrderKey('Oilseedradish');
 }
 function isCatchCropChoice(crop) {
     return CATCH_CROPS.some(c => cropOrderKey(c) === cropOrderKey(crop || ''));

@@ -66,7 +66,8 @@ test('work: joined game fields are merged once', () => {
     assert.ok(!steps(field({ number: '10' }), OCT).includes('merge'));
 });
 
-test('work: a catch crop sown before the harvest comes first, after it comes last', () => {
+test('work: a catch crop sown before the harvest comes first, after it comes last', async () => {
+    await freshFarm();   // loads the sowing calendar
     const harvest = CROP_CALENDAR.Wheat.OCTOBER;
     const at = n => ALL_MONTHS[(ALL_MONTHS.indexOf(harvest) + n + 12) % 12];
     const before = field({ catchCrop: 'Oilseedradish', catchSowingMonth: at(-1) });
@@ -74,13 +75,13 @@ test('work: a catch crop sown before the harvest comes first, after it comes las
     assert.strictEqual(catchCropComesFirst(before), true);
     assert.strictEqual(steps(before, OCT)[0], 'sowCatch');
     assert.strictEqual(catchCropComesFirst(after), false);
-    assert.strictEqual(steps(after, OCT).at(-1), 'harvestWrap');
+    assert.strictEqual(steps(after, OCT).at(-1), 'sowCatch');
 });
 
 test('work: a catch crop gets its own part, starting with its sowing', () => {
     const harvest = CROP_CALENDAR.Wheat.OCTOBER;
     const at = n => ALL_MONTHS[(ALL_MONTHS.indexOf(harvest) + n + 12) % 12];
-    [field({ catchCrop: 'Oilseedradish', catchSowingMonth: at(-1) }), field({ catchCrop: 'Oilseedradish', catchSowingMonth: at(1) })].forEach(f => {
+    [field({ catchCrop: 'Greenrye', catchSowingMonth: at(-1) }), field({ catchCrop: 'Greenrye', catchSowingMonth: at(1) })].forEach(f => {
         const list = suggestedWork(f, 0, OCT);
         const catchPart = list.filter(w => w.part === 'catch').map(w => w.step);
         assert.deepStrictEqual(catchPart, ['sowCatch', 'fertilize', 'mow', 'bale', 'harvestWrap']);
@@ -90,6 +91,21 @@ test('work: a catch crop gets its own part, starting with its sowing', () => {
         assert.ok(list.some(w => w.step === 'sow' && !w.part));
     });
     assert.ok(suggestedWork(field(), 0, OCT).every(w => !w.part), 'no catch crop, no parts');
+});
+
+test('work: oilseed radish is only sown and worked in, never mown or harvested', async () => {
+    const f = field({ catchCrop: 'Oilseedradish', catchSowingMonth: 'AUGUST' });
+    assert.deepStrictEqual(suggestedWork(f, 0, OCT).filter(w => w.part === 'catch').map(w => w.step), ['sowCatch']);
+    const farm = await freshFarm();
+    farm.fields[0] = { ...f, id: farm.fields[0].id };
+    saveFarmData(farm);
+    openWorkModal(0);
+    const offered = [...document.querySelectorAll('#work-add-select option')].map(o => o.value).filter(v => v.startsWith('catch:'));
+    assert.deepStrictEqual(offered, ['catch:sowCatch', 'catch:cultivate', 'catch:plow']);
+    document.getElementById('work-modal').style.display = 'none';
+    // The main crop's seedbed in the save doesn't tick off turning the radish in.
+    const list = withSowFromState({ ...f, workDetected: { cultivate: true } }, [{ step: 'cultivate', done: false, part: 'catch' }, { step: 'cultivate', done: false }]);
+    assert.deepStrictEqual(list.map(w => w.done), [false, true]);
 });
 
 test('work: a catch crop grown for itself is harvested, forage is mown', () => {

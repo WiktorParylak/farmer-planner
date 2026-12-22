@@ -22,6 +22,8 @@ Polska wersja listy zmian, pokazywana w aplikacji w oknie „Co nowego”. Wersj
 
 **Poprawki**
 - **Nagłówek planera z pokojem**: długa plakietka pokoju (pokój, gracze online, czyj zapis) nie ściska już salda, miesiąca i roku, aż łamały się na dwie linie — zamiast tego plakietka skraca się wielokropkiem, a pełny tekst jest w dymku.
+- **Rzodkiew oleista jako poplon** ([#44](https://github.com/WiktorParylak/farmer-planner/issues/44)): na liście jej prac nie ma już koszenia, belowania i owijania. To nawóz zielony, więc zostaje sam siew, a do gleby trafia przy kultywacji, orce albo siewie bezpośrednim następnej uprawy. Własna lista prac zachowuje swoje kroki; nową zrobi *Podpowiedz wg miesiąca*.
+- **Ikony pszenicy i jęczmienia ozimego** ([#45](https://github.com/WiktorParylak/farmer-planner/issues/45)): uprawa z mapy, która korzysta z ikony z gry, teraz ją pokazuje, a ozime i jare odmiany uprawy biorą w razie potrzeby jej zwykłą ikonę.
 
 ## 0.12.2 — 2026-12-19
 

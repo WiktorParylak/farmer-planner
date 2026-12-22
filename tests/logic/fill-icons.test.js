@@ -31,6 +31,8 @@ test('fill icons: crops, fill types and animal sub types find the game\'s icon',
     assert.ok(fillIconSrc('Oilseedradish').endsWith('/oilradish.png'));
     assert.ok(fillIconSrc('COW_HOLSTEIN').endsWith('/cow.png'));
     assert.strictEqual(fillIconSrc('Rye'), null, 'no base-game icon for a map crop');
+    ['Winterwheat', 'WHEAT_WINTER', 'Springwheat'].forEach(n => assert.ok(String(fillIconSrc(n)).endsWith('/wheat.png'), n));
+    assert.ok(String(fillIconSrc('Winterbarley')).endsWith('/barley.png'));
     assert.strictEqual(fillIconHtml('Rye'), '');
     assert.ok(/^<img class="fill-icon"[^>]*alt=""/.test(fillIconHtml('Wheat')));
 });
@@ -47,6 +49,7 @@ test('fill icons: a map mod\'s own icons come from its fillTypes, .png path read
         put('maps/fillTypes.xml', '<map><fillTypes>'
             + '<fillType name="WHEAT"><image hud="$dataS/menu/hud/fillTypes/hud_fill_wheat.png"/></fillType>'
             + '<fillType name="RYE"><image hud="maps/huds/hud_fill_rye.png"/></fillType>'
+            + '<fillType name="HARD_WHEAT"><image hud="$dataS/menu/hud/fillTypes/hud_fill_wheat.png"/></fillType>'
             + '<fillType name="../../EVIL"><image hud="maps/huds/hud_fill_rye.png"/></fillType>'
             + '<!-- <fillType name="OLD"><image hud="maps/huds/hud_fill_rye.png"/></fillType> -->'
             + '</fillTypes></map>');
@@ -71,6 +74,7 @@ test('fill icons: a map mod\'s own icons come from its fillTypes, .png path read
         assert.strictEqual(img.w, 64);
         assert.deepStrictEqual(Array.from(img.rgba.slice(0, 4)), [255, 0, 0, 255]);
         assert.ok(fillIconSrc('Wheat').startsWith('../../data/'), 'base-game icon stays the bundled one');
+        assert.ok(String(fillIconSrc('Hardwheat')).endsWith('/wheat.png'), 'a map crop with a game icon shows it');
         assert.strictEqual(fillIconSrc('OLD'), null, 'commented-out fill type is skipped');
         const cacheDir = path.dirname(path.dirname(require('url').fileURLToPath(rye)));
         assert.ok(!fs.existsSync(path.join(cacheDir, 'evil.png')) && !fs.existsSync(path.join(path.dirname(cacheDir), 'evil.png')), 'a fill type name can\'t leave the cache folder');

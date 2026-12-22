@@ -22,6 +22,8 @@ All notable changes to Farmer Planner. Installers for every version are on the [
 
 **Fixed**
 - **Planner header with a room**: a long room badge (room, players online, whose save) no longer squeezes the balance, month and year until they break onto two lines — the badge shortens with an ellipsis instead, its full text in the tooltip.
+- **Oilseed radish as a catch crop** ([#44](https://github.com/WiktorParylak/farmer-planner/issues/44)): its jobs no longer include mowing, baling and wrapping. It is green manure, so the list only has its sowing, and cultivating, ploughing or direct sowing the next crop works it in. A list of your own keeps its steps; *Suggest by month* makes a new one.
+- **Icons for winter wheat and winter barley** ([#45](https://github.com/WiktorParylak/farmer-planner/issues/45)): a map crop that uses one of the game's own icons now shows it, and winter and spring kinds of a crop fall back to that crop's icon.
 
 ## 0.12.2 — 2026-12-19
 
