@@ -14748,6 +14748,23 @@ button.mm-badge {
   line-height: 1.5;
   color: var(--color-ink);
 }
+/* Christmas Eve: a short letter, read left to right, signed under it. */
+.advent-door-card.is-letter .advent-door-body {
+  width: 100%;
+  max-width: 56ch;
+  margin: 0 auto;
+  text-align: left;
+}
+.advent-door-card.is-letter .advent-door-body + .advent-door-body { margin-top: 6px; }
+.advent-door-card.is-letter .advent-door-sign {
+  width: 100%;
+  max-width: 56ch;
+  margin: 10px auto 0;
+  text-align: left;
+  font-size: var(--fs-md);
+  font-style: italic;
+  color: var(--color-ink-soft);
+}
 .advent-door-actions {
   display: flex;
   justify-content: space-between;

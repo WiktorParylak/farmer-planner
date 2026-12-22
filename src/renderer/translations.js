@@ -6032,8 +6032,9 @@ Object.assign(TRANSLATIONS.en, {
     advent22Body: "Manure, slurry and digestate fertilize a field like bought fertilizer does. In Supplies, pick the organic fertilizer you spread and it counts how much you need.",
     advent23Title: "Back up your farm",
     advent23Body: "Before the holidays, keep a copy: the arrow next to a farm on the start screen saves the whole farm to one file, and Import backup brings it back.",
-    advent24Title: "Merry Christmas!",
-    advent24Body: "Thank you for planning your seasons with Farmer Planner this year. Have a peaceful Christmas and a good rest from the fields. From 27 December, look out for your year on the farm. — Wiktor",
+    advent24Title: "Merry Christmas! 🎄",
+    advent24Body: "This Christmas I wish you, above all, peace and joy. May it be a time for getting together and being close to the people you love.\n\nI hope some of you will give Farming a rest for a while, and for others it'll be a chance to finally play in peace. 😄\n\nThank you for using Farmer Planner and planning your farms with it. In the new year I wish you bumper harvests, good prices at the sell point and machines that never let you down!",
+    advent24Sign: "Wiktor, creator of Farmer Planner",
 
     yrBtn: "Your {year} on the farm",
     yrTitle: "Your {year} on the farm",
@@ -6124,8 +6125,9 @@ Object.assign(TRANSLATIONS.pl, {
     advent22Body: "Obornik, gnojowica i poferment nawożą pole tak jak kupiony nawóz. W Zaopatrzeniu wybierz nawóz naturalny, którego używasz, a policzy, ile go trzeba.",
     advent23Title: "Zrób kopię farmy",
     advent23Body: "Przed świętami zachowaj kopię: strzałka przy farmie na ekranie startowym zapisuje całą farmę do jednego pliku, a Importuj backup ją przywraca.",
-    advent24Title: "Wesołych Świąt!",
-    advent24Body: "Dziękuję, że w tym roku planujesz swoje sezony z Farmer Plannerem. Spokojnych Świąt i dobrego odpoczynku od pola. Od 27 grudnia zajrzyj tu po swój rok na farmie. — Wiktor",
+    advent24Title: "Wesołych Świąt! 🎄",
+    advent24Body: "Z okazji tegorocznych Świąt życzę Wam przede wszystkim spokoju i radości. Niech ten czas będzie dla Was czasem spotkań i bliskości.\n\nMam nadzieję, że niektórzy z Was odpuszczą na ten czas Farminga, a dla innych będzie to okazja, żeby w końcu spokojnie pograć. 😄\n\nDziękuję, że korzystacie z Farmer Plannera i planujecie z nim swoje gospodarstwa. W nowym roku życzę Wam obfitych plonów, dobrych cen w skupie i maszyn, które nigdy nie zawodzą!",
+    advent24Sign: "Wiktor, twórca Farmer Plannera",
 
     yrBtn: "Twój {year} na farmie",
     yrTitle: "Twój {year} na farmie",

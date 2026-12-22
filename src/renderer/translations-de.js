@@ -2778,8 +2778,9 @@ const UI = {
     advent22Body: "Mist, Gülle und Gärrest düngen ein Feld wie gekaufter Dünger. Wähle im Einkauf den organischen Dünger, den du ausbringst, und er rechnet aus, wie viel du brauchst.",
     advent23Title: "Sichere deinen Hof",
     advent23Body: "Mach vor den Feiertagen eine Kopie: Der Pfeil neben einem Hof auf dem Startbildschirm speichert den ganzen Hof in eine Datei, und Sicherung importieren holt ihn zurück.",
-    advent24Title: "Frohe Weihnachten!",
-    advent24Body: "Danke, dass du deine Saisons dieses Jahr mit Farmer Planner planst. Ruhige Weihnachten und eine gute Pause vom Feld. Ab dem 27. Dezember wartet hier dein Jahr auf dem Hof. — Wiktor",
+    advent24Title: "Frohe Weihnachten! 🎄",
+    advent24Body: "Zu Weihnachten wünsche ich euch vor allem Ruhe und Freude. Möge diese Zeit eine Zeit der Begegnungen und der Nähe sein.\n\nIch hoffe, dass einige von euch das Farming über die Feiertage ruhen lassen, und für andere ist es die Gelegenheit, endlich in Ruhe zu spielen. 😄\n\nDanke, dass ihr Farmer Planner nutzt und eure Höfe damit plant. Für das neue Jahr wünsche ich euch reiche Ernten, gute Preise an der Verkaufsstelle und Maschinen, die euch nie im Stich lassen!",
+    advent24Sign: "Wiktor, Entwickler von Farmer Planner",
 
     yrBtn: "Dein {year} auf dem Hof",
     yrTitle: "Dein {year} auf dem Hof",
