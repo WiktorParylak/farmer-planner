@@ -11945,7 +11945,11 @@ button.field-open.has-callout .field-number-chip {
 .app-dialog-content.is-wide { max-width: 560px; }
 .app-dialog-html { width: 100%; max-height: 52vh; overflow-y: auto; text-align: left; font-size: var(--fs-sm); }
 .app-dialog-html p { white-space: normal; margin: 0 0 8px; }
-.feed-ing-tile .feed-to-generator { align-self: flex-start; margin: auto 0 0; padding-top: 4px; font-size: var(--fs-sm); }
+.feed-ing-tile .feed-to-generator,
+.feed-ing-tile .feed-to-fields { align-self: flex-start; margin: auto 0 0; padding-top: 4px; font-size: var(--fs-sm); }
+.feed-ing-tile .feed-to-fields + .feed-to-generator { margin-top: 0; }
+.feed-young-toggle { margin-top: 12px; }
+.feed-young-hint { margin: 4px 0 0; max-width: 72ch; font-size: var(--fs-sm); color: var(--color-ink-soft); text-align: left; }
 
 /* Yield loss from the field's state (link mod, supplies.js fieldYieldState). */
 .yield-loss.is-loss { color: var(--color-rust); font-weight: 700; }

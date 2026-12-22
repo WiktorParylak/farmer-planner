@@ -52,3 +52,22 @@ test('feed mixer: the recipe chips in the feed planner save the pick', async () 
     assert.strictEqual(chips().find(c => c.getAttribute('aria-pressed') === 'true').dataset.recipe, 'pigfoodA');
     assert.ok(document.querySelector('#hub-panel-body .feed-mixer-ration-note').textContent.includes(t('feedRationMixerNotePicked').split('{recipe}')[0].split('{name}')[1]));
 });
+
+test('feed mixer: the barn needs the recipe\'s crops, not the trough\'s food groups', async () => {
+    const farm = await freshFarm();
+    const plan = getFeedPlan(farm);
+    setBarnRation(plan, 'dev-pigbarn', 'PIG', 'mixer:dev-pigmixer');
+    const ration = resolveRation('PIG', plan, 'dev-pigbarn');
+    const recipeCrops = ration.mixer.recipe.inputs.map(i => i.fillType).filter(ft => FEED_FILLTYPE_CATEGORY[ft]);
+    assert.deepStrictEqual(ration.ingredients.map(i => i.fillTypes[0]).sort(), [...new Set(recipeCrops)].sort());
+    const barn = farm.animalBuildings.find(b => b.id === 'dev-pigbarn');
+    // Straw bedding stays as it is: it isn't part of the feed.
+    const keys = Object.keys(buildBarnFeedNeed(barn, plan, farm).byCategory).filter(k => k !== 'STRAW');
+    assert.ok(keys.length && keys.every(k => isFeedPickKey(k)), keys.join());
+    // Each one is named after its crop, and the balance has a row for it.
+    const maize = keys.find(k => feedKeyFillTypes(k)[0] === 'MAIZE');
+    if (maize) assert.strictEqual(feedCategoryLabel(maize), feedFillTypeName('MAIZE'));
+    const balance = buildFeedBalance(buildFeedDemand(farm, plan), buildFeedSupply(farm, plan, getSupplyRates()), plan, 1,
+        feedStockCategoriesFor(farm, plan), feedBarnStockCategoriesFor(farm, plan));
+    keys.forEach(k => assert.ok(feedBalanceFor(k, balance), k));
+});

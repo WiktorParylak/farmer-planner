@@ -293,7 +293,7 @@ function feedPickFillTypes() {
 // ingredients that picked it and its usual category, so nothing counts twice.
 const feedRoutesByPlan = new WeakMap();
 function feedPickRoutes(farm, plan) {
-    if (!plan || !(plan.customFeeds.some(f => (f.ingredients || []).some(i => isFeedPickKey(feedIngredientKey(i)))) || feedPlanHasBasePicks(plan))) return null;
+    if (!plan || !(plan.customFeeds.some(f => (f.ingredients || []).some(i => isFeedPickKey(feedIngredientKey(i)))) || feedPlanHasBasePicks(plan) || feedPlanUsesMixer(plan))) return null;
     if (feedRoutesByPlan.has(plan)) return feedRoutesByPlan.get(plan);
     const need = buildFeedDemand(farm, plan).byCategory;
     const weights = {};
@@ -309,6 +309,12 @@ function feedPickRoutes(farm, plan) {
     const routes = Object.keys(weights).length ? weights : null;
     feedRoutesByPlan.set(plan, routes);
     return routes;
+}
+
+// A feed mixer picked as any barn's or species' ration (its crops are pick keys).
+function feedPlanUsesMixer(plan) {
+    const ids = [...Object.values(plan.rations || {}), ...Object.values(plan.barnRations || {}).flatMap(r => Object.values(r || {}))];
+    return ids.some(id => String(id).startsWith('mixer:'));
 }
 
 // Crops picked for a built-in ration's ingredient (chickens' grain: wheat
@@ -357,6 +363,9 @@ function getFeedPlan(farm) {
         strawFields: { ...(saved.strawFields || {}) },
         chaffYield: parseFloat(saved.chaffYield) > 0 ? parseFloat(saved.chaffYield) : Math.round((cropAgronomy('Maize', 'yield') || 9200) * 4),
         strawYield: parseFloat(saved.strawYield) > 0 ? parseFloat(saved.strawYield) : null,
+        // The young born over the year eat too (barnYoungYearNeed); sold at youngSellAge months, if set.
+        countYoung: saved.countYoung !== false,
+        youngSellAge: parseFloat(saved.youngSellAge) > 0 ? parseFloat(saved.youngSellAge) : null,
         mixer: normalizeMixerPlan(saved.mixer)
     };
 }
@@ -573,22 +582,25 @@ function mixerRation(mixer, type, plan) {
     const recipe = mixerRecipeFor(mixer, product, plan);
     const picked = !!recipe && recipe !== mixerGameRecipe(mixer, product);
     const out = recipe ? recipe.outputs.filter(o => o.fillType === product).reduce((s, o) => s + o.amount, 0) : 0;
-    const byCat = {};
+    // One ingredient per crop the recipe takes (maize, wheat, soy…), not the
+    // trough's food groups: that's what the player grows and loads.
+    const byFill = {};
     if (recipe && out > 0) {
         // Only ingredients that are a feed category count — water, oils and a
         // map's intermediate products (crushed cereal…) aren't grown on fields.
         recipe.inputs.forEach(i => {
             const c = FEED_FILLTYPE_CATEGORY[i.fillType];
             if (!c) return;
-            byCat[c] = (byCat[c] || 0) + i.amount / out * 100;
+            const own = byFill[i.fillType] || (byFill[i.fillType] = { category: c, fillTypes: [i.fillType], pct: 0 });
+            own.pct += i.amount / out * 100;
         });
     }
-    const ingredients = Object.keys(byCat).length
-        ? Object.entries(byCat).map(([category, pct]) => ({ category, pct }))
+    const ingredients = Object.keys(byFill).length
+        ? Object.values(byFill)
         : ((ANIMAL_FOOD_GROUPS[type] || {}).mix || { ingredients: [] }).ingredients;
     return {
         id: 'mixer:' + mixer.id, name: t('feedRationMixer') + ' · ' + mixerDisplayName(getCurrentFarm(), mixer), efficiency: 100,
-        ingredients, absolute: !!Object.keys(byCat).length,
+        ingredients, absolute: !!Object.keys(byFill).length,
         mixer: { id: mixer.id, name: mixerDisplayName(getCurrentFarm(), mixer), product, recipeEnabled: !!(recipe && recipe.enabled), recipe, recipeKey: recipe ? mixerRecipeKey(mixer, recipe) : '', picked }
     };
 }
@@ -616,7 +628,8 @@ function feedStockSplitOverride(plan) {
     const ration = resolveRation('PIG', plan);
     const override = {};
     if (ration && ration.mixer && ration.absolute) {
-        override.PIGFOOD = Object.fromEntries(ration.ingredients.map(i => [i.category, i.pct / 100]));
+        override.PIGFOOD = {};
+        ration.ingredients.forEach(i => { const k = feedIngredientKey(i); override.PIGFOOD[k] = (override.PIGFOOD[k] || 0) + i.pct / 100; });
     }
     return override;
 }
@@ -954,6 +967,67 @@ function clusterYearNeed(farm, c, needType) {
     return projectedClusterMonths(c).reduce((sum, s) => sum + animalMonthNeed(farm, { ...s, subType: c.subType }, needType), 0) * c.numAnimals;
 }
 
+// Months (1…11) in which a female cluster gives birth over the coming year.
+// The base game saves no insemination: a healthy female old enough is always
+// carrying and starts again after each birth. With EAS only an inseminated one
+// carries, and it needs inseminating again after the birth.
+function clusterBirthMonths(c) {
+    const def = getReproductionDef(c.subType);
+    if (!def || def.supported === false || !(parseFloat(def.durationMonth) > 0)) return [];
+    const minAge = parseFloat(def.minAgeMonth) || 0;
+    const delta = 100 / parseFloat(def.durationMonth);
+    const again = c.isInseminated === undefined;
+    let carrying = again || !!c.isInseminated || (parseFloat(c.reproduction) || 0) > 0;
+    let age = parseFloat(c.age) || 0, progress = parseFloat(c.reproduction) || 0;
+    const births = [];
+    for (let m = 1; m < FEED_PERIODS_PER_YEAR; m++) {
+        age++;
+        if (!carrying || age < minAge) continue;
+        progress += delta;
+        if (progress >= 100) { births.push(m); progress = 0; carrying = again; }
+    }
+    return births;
+}
+
+// The young a barn's herd has over the coming year (clusterBirthMonths says
+// when, breedingRules how many per mother), each eating
+// from its birth month to the year's end — or until plan.youngSellAge, when
+// the player sells them. Base game: only into the barn's free places and only
+// from mothers healthy enough; EAS: no cap. The young don't breed within the
+// year. Off with plan.countYoung = false.
+// -> Map(cluster -> { heads, food, straw })
+function barnYoungYearNeed(farm, building, plan) {
+    const out = new Map();
+    if (!plan || plan.countYoung === false || !building) return out;
+    const clusters = building.clusters || [];
+    const pl = building.placeable;
+    const heads = clusters.reduce((sum, c) => sum + c.numAnimals, 0);
+    let free = pl && pl.maxNumAnimals > 0 ? Math.max(0, pl.maxNumAnimals - heads) : null;
+    const straw = barnGetsStraw(farm, building);
+    const sellAge = plan.youngSellAge > 0 ? plan.youngSellAge : null;
+    clusters.forEach(c => {
+        if (!ANIMAL_NEEDS_DATA[c.subType] || !(c.numAnimals > 0)) return;
+        const st = reproductionStatus(c);
+        if (!st || st.kind === 'male') return;
+        const rules = breedingRules(farm, c.subType);
+        if (rules.minHealth > 0 && typeof c.health === 'number' && c.health < rules.minHealth) return;
+        let young = 0, food = 0, bedding = 0;
+        clusterBirthMonths(c).forEach(m => {
+            let n = c.numAnimals * rules.perMother;
+            if (rules.capByPlaces && free !== null) { n = Math.min(n, free); free -= n; }
+            if (!(n > 0)) return;
+            young += n;
+            const months = Math.min(FEED_PERIODS_PER_YEAR - m, sellAge || Infinity);
+            for (let age = 0; age < months; age++) {
+                food += animalMonthNeed(farm, { subType: c.subType, age }, 'food') * n;
+                if (straw) bedding += animalMonthNeed(farm, { subType: c.subType, age }, 'straw') * n;
+            }
+        });
+        if (young > 0) out.set(c, { heads: young, food, straw: bedding });
+    });
+    return out;
+}
+
 // Saved breeding plans (farm.breedingPlans) that add animals: a known breed,
 // and no herd of it yet in the plan's barn (a new barn always adds).
 function breedingPlansToAdd(farm) {
@@ -986,18 +1060,20 @@ function buildFeedDemand(farm, plan) {
     const byCategory = {};
     const bySpecies = {};
     let unknownSubTypes = 0;
-    ((farm && farm.animalBuildings) || []).forEach(b => (b.clusters || []).forEach(c => {
+    ((farm && farm.animalBuildings) || []).forEach(b => { const youngOf = barnYoungYearNeed(farm, b, plan); (b.clusters || []).forEach(c => {
         const type = animalTypeOf(c.subType);
         if (!type || !ANIMAL_NEEDS_DATA[c.subType]) { unknownSubTypes++; return; }
         const s = bySpecies[type] || (bySpecies[type] = { head: 0, food: 0, straw: 0 });
-        const food = clusterYearNeed(farm, c, 'food');
+        const young = youngOf.get(c);
+        const food = clusterYearNeed(farm, c, 'food') + (young ? young.food : 0);
         s.head += c.numAnimals;
         s.food += food;
-        if (barnGetsStraw(farm, b)) s.straw += clusterYearNeed(farm, c, 'straw');
+        if (young) s.young = (s.young || 0) + young.heads;
+        if (barnGetsStraw(farm, b)) s.straw += clusterYearNeed(farm, c, 'straw') + (young ? young.straw : 0);
         // Each barn's own ration splits its food into ingredients.
         const ration = resolveRation(type, plan, b.id);
         if (ration) splitByRecipe(food, ration, byCategory);
-    }));
+    }); });
     // Saved breeding plans for animals the barn doesn't have yet: a herd
     // bought at buyAge and sold at sellAge, bought again, all year round.
     // A plan on a herd the barn has is already counted above.
@@ -1034,6 +1110,8 @@ function defaultFieldUse(crop) {
 function buildFeedSupply(farm, plan, rates) {
     const rows = [];
     const byCategory = {};
+    // What fields set to sale (and straw left on the field) would give as feed.
+    const saleByCategory = {};
     const routes = feedPickRoutes(farm, plan);
     // A catch crop (green rye for silage…) is its own row with its own use.
     const entries = [];
@@ -1073,27 +1151,39 @@ function buildFeedSupply(farm, plan, rates) {
         if (use !== 'sale' && !uses[use]) use = Object.keys(uses)[0];
         const factor = fieldExpectedYield(f, i, crop, rates, farm, 0).factor;
 
-        let litres = 0;
-        const rowCategories = {};
-        const category = use === 'sale' ? null : uses[use];
-        if (category) {
+        const yieldOf = u => {
+            const category = uses[u];
             let rate;
             if (category === 'ROUGHAGE') rate = (getCropYieldRate(crop) || 0) * cutsPerYear(crop);
-            else if (use === 'silage') rate = FEED_SILAGE_OWN_YIELD.includes(crop) ? (getCropYieldRate(crop) || 0) : plan.chaffYield;
+            else if (u === 'silage') rate = FEED_SILAGE_OWN_YIELD.includes(crop) ? (getCropYieldRate(crop) || 0) : plan.chaffYield;
             else rate = getCropYieldRate(crop) || 0;
-            litres = area * rate * factor;
-            const split = route && category !== 'ROUGHAGE' && use !== 'silage' ? route : { [category]: 1 };
-            Object.entries(split).forEach(([c, share]) => { byCategory[c] = (byCategory[c] || 0) + litres * share; rowCategories[c] = (rowCategories[c] || 0) + litres * share; });
+            const litres = area * rate * factor;
+            const split = route && category !== 'ROUGHAGE' && u !== 'silage' ? route : { [category]: 1 };
+            return { litres, split };
+        };
+        let litres = 0;
+        const rowCategories = {};
+        if (use !== 'sale' && uses[use]) {
+            const y = yieldOf(use);
+            litres = y.litres;
+            Object.entries(y.split).forEach(([c, share]) => { byCategory[c] = (byCategory[c] || 0) + litres * share; rowCategories[c] = (rowCategories[c] || 0) + litres * share; });
+        } else if (use === 'sale') {
+            // Each tile: what this field would give of it (maize as grain on one, as chaff on another).
+            Object.keys(uses).forEach(u => {
+                const y = yieldOf(u);
+                Object.entries(y.split).forEach(([c, share]) => { saleByCategory[c] = (saleByCategory[c] || 0) + y.litres * share; });
+            });
         }
 
         const strawRate = plan.strawYield || cropStrawRate(crop);
         const strawPossible = cropStrawRate(crop) !== null;
         const straw = strawPossible && plan.strawFields[key] ? area * strawRate * factor : 0;
         if (straw > 0) byCategory.STRAW = (byCategory.STRAW || 0) + straw;
+        else if (strawPossible) saleByCategory.STRAW = (saleByCategory.STRAW || 0) + area * strawRate * factor;
 
         rows.push({ key, idx: i, number: (f.number || '').toString().trim() || ('#' + (i + 1)), crop, isCatch, area, use, uses: Object.keys(uses), litres, byCategory: rowCategories, strawPossible, straw });
     });
-    return { rows, byCategory };
+    return { rows, byCategory, saleByCategory };
 }
 
 // Area-weighted soil yield factor across the farm, for the "≈ X ha" hint.
@@ -1529,6 +1619,8 @@ function buildFeedBalance(demand, supply, plan, avgFactor, stockByCategory = {},
         const ref = AVAILABLE_CROPS.find(crop => picks.includes(genCropFillType(null, crop)));
         rows.push({ id: c, need: d[c], have: s[c] || 0, stock: st[c] || 0, barn: barn(c), perHa: ref ? (getCropYieldRate(ref) || 0) * avgFactor : 0 });
     });
+    const sale = supply.saleByCategory || {};
+    rows.forEach(r => { r.sale = sale[r.id] || 0; });
     return rows;
 }
 
@@ -1551,6 +1643,9 @@ function rerenderFeedPlan() {
 
 function feedCategoryLabel(c) {
     if (!isFeedPickKey(c)) return t('feedCat_' + c);
+    // One crop (a mixer's ingredient, a single pick): just its name.
+    const fills = feedKeyFillTypes(c);
+    if (fills.length === 1) return feedFillTypeName(fills[0]);
     // Without the category's usual crops in brackets: this list replaces them.
     const name = t('feedCat_' + feedKeyCategory(c)).replace(/\s*\(.*\)\s*$/, '');
     return `${name}: ${feedKeyFillTypes(c).map(ft => feedFillTypeName(ft)).join(', ')}`;
@@ -1589,23 +1684,26 @@ function feedBalanceFor(category, balanceRows) {
 function buildBarnFeedNeed(building, plan, farm) {
     const byCategory = {};
     const heads = {};
-    let food = 0, bedding = 0, foodNow = 0;
+    let food = 0, bedding = 0, foodNow = 0, youngHeads = 0, youngFood = 0;
     const straw = barnGetsStraw(farm, building);
+    const youngOf = barnYoungYearNeed(farm, building, plan);
     (building.clusters || []).forEach(c => {
         const type = animalTypeOf(c.subType);
         if (!type) return;
         heads[type] = (heads[type] || 0) + c.numAnimals;
         if (!ANIMAL_NEEDS_DATA[c.subType]) return;
         const ration = resolveRation(type, plan, building.id);
-        const f = clusterYearNeed(farm, c, 'food');
-        const b = straw ? clusterYearNeed(farm, c, 'straw') : 0;
+        const young = youngOf.get(c);
+        const f = clusterYearNeed(farm, c, 'food') + (young ? young.food : 0);
+        const b = straw ? clusterYearNeed(farm, c, 'straw') + (young ? young.straw : 0) : 0;
+        if (young) { youngHeads += young.heads; youngFood += young.food; }
         food += f;
         foodNow += clusterMonthNeed(farm, c, 'food');
         bedding += b;
         if (ration) splitByRecipe(f, ration, byCategory);
         if (b > 0) byCategory.STRAW = (byCategory.STRAW || 0) + b;
     });
-    return { byCategory, heads, food, bedding, foodNow };
+    return { byCategory, heads, food, bedding, foodNow, youngHeads, youngFood };
 }
 
 function feedIsShort(row) {
@@ -1646,7 +1744,7 @@ function renderFeedIngredientTile(categories, barnLitres, row, num) {
         ? fact(t('feedNeedAllBarns'), perYear(need), `${t('feedThisBarn')} ${num(barnLitres)} l`)
         : fact(t('feedNeedYear'), perYear(need));
     facts += fact(t('feedStockLabel'), `${num(row ? row.stock : 0)} l`, row && row.barn > 0 ? `${t('feedInBarns')} ${num(row.barn)} l` : '');
-    if (!row || !row.buyOnly) facts += fact(t('feedFromFields'), `${num(row ? row.have : 0)} l`);
+    if (!row || !row.buyOnly) facts += fact(t('feedFromFields'), `${num(row ? row.have : 0)} l`, row && row.sale > 0 ? t('feedFromFieldsSale').replace('{l}', num(row.sale)) : '');
     facts += fact(resultLabel, result, state === 'short' && row.perHa > 0 ? `≈ ${(-diff / row.perHa).toFixed(1)} ha` : '', 'feed-ing-result');
     return `<div class="feed-ing-tile feed-ing-tile--${state}">
         <div class="feed-ing-head">
@@ -1656,6 +1754,7 @@ function renderFeedIngredientTile(categories, barnLitres, row, num) {
         <div class="feed-ing-status"><span>${status}</span></div>
         <div class="feed-ing-bar"><div class="feed-ing-bar-fill" style="width:${pct}%"></div></div>
         <dl class="feed-ing-facts"${farmWide ? ` title="${escapeHtml(t('feedBalanceAllBarns'))}"` : ''}>${facts}</dl>
+        ${row && row.sale > 0 && (state === 'short' || !(row.have > 0)) ? `<button type="button" class="gen-link-btn feed-to-fields">${t('feedSetFields')}</button>` : ''}
         ${state === 'short' ? `<button type="button" class="gen-link-btn feed-to-generator">${t('genFeedLink')}</button>` : ''}
     </div>`;
 }
@@ -1857,7 +1956,7 @@ function renderFeedPlanPanel(titleEl, bodyEl, modalEl) {
         html += `<div class="hub-panel-subtitle">${t('feedIngredients')}</div>`;
         if (barnNeed.food > 0 || barnNeed.bedding > 0) {
             html += `<div class="feed-need-summary">
-                <div class="feed-need-item"><span class="feed-need-label">${t('feedYearNeedFood')}</span><span class="feed-need-value">${num(barnNeed.food)} l</span></div>
+                <div class="feed-need-item"><span class="feed-need-label">${t('feedYearNeedFood')}</span><span class="feed-need-value">${num(barnNeed.food)} l</span>${barnNeed.youngHeads > 0 ? `<span class="feed-need-note">${t('feedYoungIncluded').replace('{n}', num(barnNeed.youngHeads)).replace('{l}', num(barnNeed.youngFood))}</span>` : ''}</div>
                 ${barnNeed.bedding > 0 ? `<div class="feed-need-item"><span class="feed-need-label">${t('feedStrawBedding')}</span><span class="feed-need-value">${num(barnNeed.bedding)} l</span></div>` : ''}
                 <div class="feed-need-item"><span class="feed-need-label">${t('feedYearNeedMonth')}</span><span class="feed-need-value">${num(barnNeed.foodNow)} l</span><span class="feed-need-note">${feedScaleNote(farm)}</span></div>
             </div>`;
@@ -1901,7 +2000,13 @@ function renderFeedPlanPanel(titleEl, bodyEl, modalEl) {
         <div class="supply-opt-grid feed-params">
             <label>${t('feedChaffYield')}<input type="number" class="feed-input feed-param" data-param="chaffYield" min="0" step="100" value="${plan.chaffYield}"></label>
             <label>${t('feedStrawYield')}<input type="number" class="feed-input feed-param" data-param="strawYield" min="0" step="100" value="${plan.strawYield || ''}" placeholder="${t('feedStrawYieldAuto')}"></label>
-        </div>`;
+            <label>${t('feedYoungSellAge')}<input type="number" class="feed-input feed-param" data-param="youngSellAge" min="0" step="1" value="${plan.youngSellAge || ''}" placeholder="${t('feedYoungSellAgeKeep')}" ${plan.countYoung ? '' : 'disabled'}></label>
+        </div>
+        <label class="barn-straw-toggle feed-young-toggle">
+            <input type="checkbox" class="feed-young-check" ${plan.countYoung ? 'checked' : ''}>
+            <span>${t('feedCountYoung')}</span>
+        </label>
+        <p class="feed-young-hint">${t('feedCountYoungHint')}</p>`;
 
     // Editing an existing feed (or no barns to hang a new one on) happens here.
     const editorHere = feedEditorDraft && (feedEditorDraft.id || !buildings.length);
@@ -2640,10 +2745,20 @@ function wireFeedPlanPanel(bodyEl) {
     }
     const settings = bodyEl.querySelector('.feed-settings');
     if (settings) settings.addEventListener('toggle', () => { feedSettingsOpen = settings.open; });
+    // "Set the feed fields": open the settings at the fields table.
+    bodyEl.querySelectorAll('.feed-to-fields').forEach(el => el.addEventListener('click', () => {
+        if (!settings) return;
+        settings.open = true;
+        feedSettingsOpen = true;
+        const table = settings.querySelector('table') || settings;
+        table.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    }));
     bodyEl.querySelectorAll('.feed-use-select').forEach(el => el.addEventListener('change', () =>
         update(p => { p.fieldUse[el.dataset.key] = el.value; })));
     bodyEl.querySelectorAll('.feed-straw-check').forEach(el => el.addEventListener('change', () =>
         update(p => { if (el.checked) p.strawFields[el.dataset.key] = true; else delete p.strawFields[el.dataset.key]; })));
+    bodyEl.querySelectorAll('.feed-young-check').forEach(el => el.addEventListener('change', () =>
+        update(p => { p.countYoung = el.checked; })));
     bodyEl.querySelectorAll('.feed-param').forEach(el => el.addEventListener('change', () =>
         update(p => { const v = parseFloat(el.value); p[el.dataset.param] = v > 0 ? v : null; })));
 

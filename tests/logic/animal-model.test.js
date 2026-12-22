@@ -16,7 +16,8 @@ test('animal model: the barn, the feed planner and Today agree on a barn\'s food
     assert.ok(b, 'the test farm has a barn with known animals');
     const known = b.clusters.filter(c => ANIMAL_NEEDS_DATA[c.subType] && animalTypeOf(c.subType));
     const perDay = known.reduce((s, c) => s + clusterDayNeed(farm, c, 'food'), 0);
-    const need = buildBarnFeedNeed({ ...b, clusters: known }, getFeedPlan(farm), farm);
+    // The herd itself; the young born over the year are feed-young.test.js's.
+    const need = buildBarnFeedNeed({ ...b, clusters: known }, { ...getFeedPlan(farm), countYoung: false }, farm);
     assert.ok(Math.abs(need.foodNow / feedDaysPerPeriod(farm) - perDay) < 1e-6, `${need.foodNow} vs ${perDay}`);
     const year = known.reduce((s, c) => s + clusterYearNeed(farm, c, 'food'), 0);
     assert.ok(Math.abs(need.food - year) < 1e-6);
